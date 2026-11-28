@@ -507,7 +507,7 @@ export class OutputRecorder {
 const _live = new Set<ChildProcess>();
 
 /**
- * The run folders to remove when the command line is stopped
+ * The folders to remove when the command line is stopped or exits: run folders, and `serve`'s cache folder (see registerRunFolder())
  */
 const _folders = new Set<string>();
 
@@ -552,7 +552,8 @@ export function getLiveProcessCount(): number {
 }
 
 /**
- * Registers a run folder to remove when the command line is stopped (see cleanUpSync())
+ * Registers a folder to remove when the command line is stopped or exits (see cleanUpSync()): a run folder, or any other temporary folder the
+ * command line must not leave behind, as `serve`'s cache folder, which a dev server's own `SIGTERM` listener may exit before `serve` removes
  * @param folder Absolute path of the folder
  */
 export function registerRunFolder(folder: string): void {
@@ -560,7 +561,15 @@ export function registerRunFolder(folder: string): void {
 }
 
 /**
- * Unregisters a run folder, once removed
+ * Gets the folders registered with registerRunFolder(), and not yet unregistered
+ * @returns Their absolute paths
+ */
+export function getRegisteredRunFolders(): string[] {
+  return [..._folders];
+}
+
+/**
+ * Unregisters a folder registered with registerRunFolder(), once removed
  * @param folder Absolute path of the folder
  */
 export function unregisterRunFolder(folder: string): void {
@@ -568,7 +577,8 @@ export function unregisterRunFolder(folder: string): void {
 }
 
 /**
- * Cleans up synchronously, as the command line does when it is stopped or exits: kills every process group, and removes every run folder
+ * Cleans up synchronously, as the command line does when it is stopped or exits: kills every process group, and removes every registered folder (see
+ * registerRunFolder())
  */
 export function cleanUpSync(): void {
   killProcessGroups();
@@ -592,8 +602,8 @@ const _SIGNALS: readonly [NodeJS.Signals, number][] = [
 ];
 
 /**
- * Installs the command line's clean-up: on exit, and on `SIGINT`, `SIGTERM` and `SIGHUP`, every process group is killed and every run folder
- * removed, and a signal exits with 128 plus its number; unless something else listens to the signal (`serve`, which stops by itself, cleaning up),
+ * Installs the command line's clean-up: on exit, and on `SIGINT`, `SIGTERM` and `SIGHUP`, every process group is killed and every registered folder
+ * (see registerRunFolder()) removed, and a signal exits with 128 plus its number; unless something else listens to the signal (`serve`, which stops by itself, cleaning up),
  * which then only gets the process groups killed. Only the command line's entry point calls it: the library installs no signal handlers.
  */
 export function installCleanUp(): void {

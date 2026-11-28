@@ -15,6 +15,7 @@ import {
   ISSUES_EVENT,
   SHOWCASES_EVENT,
   createHostWatcher,
+  getUnusedMapsFolders,
   createIgnored,
   getWatchTargets,
   getRestartWarnings,
@@ -356,6 +357,23 @@ describe('cli/serve', () => {
     });
   });
 
+  describe('getUnusedMapsFolders', () => {
+    // Which of serve's per-run source map folders no served showcase frame refers to (D956 in .workflow/PLAN-P30-serve-memory.md), on hand-written
+    // frames.
+
+    it('Keeps the folders a served showcase frame keeps a file in, and gives the others', () => {
+      const run1 = join('/cache', 'maps-1');
+      const run2 = join('/cache', 'maps-10');
+      const frames = new Map<string, ShowcaseFrame>([
+        ['README.md#1', { folder: 'showcases/README.md/1', page: 'index.html', files: [{ path: 'index.html', content: '' }], reads: [] }],
+        ['README.md#2', { folder: 'showcases/README.md/2', page: 'index.html', files: [{ path: 'a.js.map', disk: join(run2, 'a.js.map') }], reads: [] }],
+      ]);
+      // A folder whose name starts another's is still told apart
+      expect(getUnusedMapsFolders([run1, run2], frames)).toEqual([run1]);
+      expect(getUnusedMapsFolders([run1, run2], new Map())).toEqual([run1, run2]);
+    });
+  });
+
   describe('createHostWatcher', () => {
     // When the host watcher reloads or sends events, what it writes, and which data, showcase frames, issues and matcher it keeps; the tabs' hashes
     // come from a fake `hashFiles`.
@@ -515,6 +533,40 @@ describe('cli/serve', () => {
       expect(watcher.getIssues()).toEqual(issues);
       expect(record.events).toEqual([[ISSUES_EVENT, issues]]);
       expect(record.stderr).toBe('error: showroom.json: Broken\n');
+    });
+
+    it('Settles after every run, with the showcase frames served from then on, whatever its path', async () => {
+      // D956 (.workflow/PLAN-P30-serve-memory.md): serve removes the source map folders no served frame refers to, so each path must settle
+      const host = _host('first', [], 1);
+      const initial = await _initial(host);
+      const settled: ReadonlyMap<string, ShowcaseFrame>[] = [];
+      const onSettled = (frames: ReadonlyMap<string, ShowcaseFrame>) => void settled.push(frames);
+      const passed = { passed: true, trusted: true, host, issues: [] };
+      // Built: the new frames
+      const built = _watcher(initial, [passed], { build: _build('second'), onSettled });
+      await built.watcher.update();
+      expect(settled.at(-1)).toBe(built.watcher.getFrames());
+      expect(settled.at(-1)!.get('README.md#1')!.files[0].content).toBe('second');
+      // A build that throws, and a failed check: the previous frames
+      const thrown = _watcher(initial, [passed], { build: () => Promise.reject(new Error('broken')), onSettled });
+      await thrown.watcher.update();
+      expect(settled.at(-1)).toBe(initial.frames);
+      const failed = _watcher(initial, [{ passed: false, trusted: true, issues: [{ severity: 'error', message: 'bad' }] }], { onSettled });
+      await failed.watcher.update();
+      expect(settled.at(-1)).toBe(initial.frames);
+      // Closed meanwhile: the frames served when it closed
+      let release: (() => void) | undefined;
+      const closing = _watcher(initial, [passed], {
+        build: (next) => new Promise((done) => (release = () => void _build('third')(next).then(done))),
+        onSettled,
+      });
+      const running = closing.watcher.update();
+      await vi.waitFor(() => expect(release).toBeDefined());
+      const closed = closing.watcher.close();
+      release!();
+      await Promise.all([running, closed]);
+      expect(settled.at(-1)).toBe(initial.frames);
+      expect(settled).toHaveLength(4);
     });
 
     it('Writes and sends the issues only when they changed', async () => {

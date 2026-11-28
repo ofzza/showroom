@@ -544,7 +544,8 @@ describe('adapters/showcase/ts', () => {
           'import.meta.env.PROD': 'false',
         },
         resolve: { conditions: ['module', 'browser', 'development'] },
-        build: { minify: false, sourcemap: 'inline' },
+        // Development source maps are separate files, never inline, so serve can keep them on disk (D951 in .workflow/PLAN-P30-serve-memory.md)
+        build: { minify: false, sourcemap: true },
       });
     });
 

@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Alias, Plugin } from 'vite';
+import type { ShowcaseBuildFile } from '../adapters/showcase/index.js';
 import type { HostInformation, LinkedFile, ShowcaseView, VirtualFile } from '../host/index.js';
 import { LINKED_FILES_FOLDER } from '../linked-files/index.js';
 import { MERMAID_FOLDER, getMermaidDir, getShowcaseFrameHash, type ShowcaseFrame } from '../showcases/index.js';
@@ -122,7 +123,7 @@ const _FRAMES = new Map<string, ShowcaseFrame>([
  * @returns The hash
  */
 function _hash(id: string): string {
-  return getShowcaseFrameHash(_FRAMES.get(id)!.files);
+  return getShowcaseFrameHash(_FRAMES.get(id)!.files as ShowcaseBuildFile[]);
 }
 
 /**
@@ -480,6 +481,25 @@ describe('vite', () => {
     ]);
   });
 
+  it('Refuses to emit a file kept on disk, which build never makes', () => {
+    const frames = new Map<string, ShowcaseFrame>([
+      ['README.md#1', { folder: 'showcases/README.md/1', page: 'index.html', files: [{ path: 'index.js.map', disk: '/maps/index.js.map' }], reads: [] }],
+    ]);
+    const context = {
+      emitFile: () => {},
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    };
+    expect(() =>
+      _callWith(
+        context,
+        createShowcaseFramesPlugin(() => frames),
+        'generateBundle',
+      ),
+    ).toThrow('index.js.map is on disk');
+  });
+
   describe('createShowcaseFramesMiddleware', () => {
     // The dev server's middleware, called with fake requests and responses, on the showcase frames above.
 
@@ -546,6 +566,44 @@ describe('vite', () => {
       expect(getContentType('data.bin')).toBe('application/octet-stream');
       expect(getContentType('README')).toBe('application/octet-stream');
       expect(getContentType('toString')).toBe('application/octet-stream');
+    });
+
+    it('Serves a file kept on disk from its recorded path, HEAD included, and a 404 once it is gone', async () => {
+      // D951, D956 (.workflow/PLAN-P30-serve-memory.md): serve keeps the source maps of its showcase frames on disk
+      const scratch = await createScratchFolder();
+      try {
+        const disk = join(scratch.path, 'index.js.map');
+        await writeFile(disk, '{"version":3}');
+        const frames = new Map<string, ShowcaseFrame>([
+          ['README.md#1', { folder: 'showcases/README.md/1', page: 'index.html', files: [{ path: 'index.js.map', disk }], reads: [] }],
+        ]);
+        const fetch = (url: string, method = 'GET') =>
+          new Promise<{ statusCode: number; headers: Record<string, unknown>; body: Buffer | string | undefined }>((done) => {
+            const response = { statusCode: 0, headers: {} as Record<string, unknown>, body: undefined as Buffer | string | undefined };
+            createShowcaseFramesMiddleware(() => frames)(
+              { url, method } as IncomingMessage,
+              {
+                set statusCode(code: number) {
+                  response.statusCode = code;
+                },
+                setHeader: (name: string, value: unknown) => void (response.headers[name] = value),
+                end: (body?: Buffer | string) => {
+                  response.body = body;
+                  done(response);
+                },
+              } as unknown as ServerResponse,
+              () => done({ statusCode: -1, headers: {}, body: undefined }),
+            );
+          });
+        const map = await fetch('/showcases/README.md/1/index.js.map');
+        expect(map).toMatchObject({ statusCode: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+        expect(String(map.body)).toBe('{"version":3}');
+        expect(await fetch('/showcases/README.md/1/index.js.map', 'HEAD')).toMatchObject({ statusCode: 200, body: undefined });
+        await scratch.remove();
+        expect(await fetch('/showcases/README.md/1/index.js.map')).toMatchObject({ statusCode: 404 });
+      } finally {
+        await scratch.remove();
+      }
     });
 
     it('Is added to the dev server by the plugin', () => {

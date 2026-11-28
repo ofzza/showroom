@@ -1,14 +1,14 @@
 /**
- * Showcase builds: building every showcase of a host repository into its showcase frame, in memory, or its recording, with its showcase adapter, and
- * adding the frame script to each showcase frame page; the host copy, synced before any build when a showcase adapter uses it; checking what showcase
+ * Showcase builds: building every showcase of a host repository into its showcase frame, in memory (its source maps on disk, when given a folder for
+ * them), or its recording, with its showcase adapter, and adding the frame script to each showcase frame page; the host copy, synced before any build when a showcase adapter uses it; checking what showcase
  * adapters return, a recording's `runtime` check, and placing their errors in the documentation. Used by `check --showcases`, `serve` and `build`.
  * Node code, internal, never re-exported.
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ShowcaseAdapter, ShowcaseBuildFile, ShowcaseBuildIssue, ShowcaseConsoleLine, ShowcaseRecording } from '../adapters/showcase/index.js';
 import {
@@ -30,7 +30,44 @@ import { getFolder } from '../markdown/index.js';
 // #region Showcase frames
 
 /**
- * Represents a built showcase frame, in memory: its files, with the frame script in its page
+ * Represents a file of a built showcase frame kept on disk instead of in memory (a source map, see BuildShowcasesOptions' `mapsFolder`)
+ */
+export interface ShowcaseFrameDiskFile {
+  /**
+   * POSIX-style path of the file, relative to the showcase frame's folder
+   */
+  path: string;
+  /**
+   * Absolute path of the file on disk
+   */
+  disk: string;
+  /**
+   * Never set: the content is on disk
+   */
+  content?: undefined;
+}
+
+/**
+ * Represents a file of a built showcase frame: its content in memory, or its path on disk
+ */
+export type ShowcaseFrameFile = ShowcaseBuildFile | ShowcaseFrameDiskFile;
+
+/**
+ * Checks if a showcase frame's file is kept on disk
+ * @param file The file
+ * @returns True if its content is on disk, not in memory
+ */
+export function isShowcaseFrameDiskFile(file: ShowcaseFrameFile): file is ShowcaseFrameDiskFile {
+  return 'disk' in file && typeof file.disk === 'string';
+}
+
+/**
+ * Extension of the source map files a showcase frame's files may hold, which buildShowcases() keeps on disk when given a folder for them
+ */
+export const SOURCE_MAP_EXTENSION = '.map';
+
+/**
+ * Represents a built showcase frame: its files, with the frame script in its page, in memory but for its source maps when they are kept on disk
  */
 export interface ShowcaseFrame {
   /**
@@ -42,9 +79,14 @@ export interface ShowcaseFrame {
    */
   page: string;
   /**
-   * Files of the showcase frame, by POSIX-style path relative to its folder; the page's content is a string
+   * Files of the showcase frame, by POSIX-style path relative to its folder; the page's content is a string, in memory
    */
-  files: ShowcaseBuildFile[];
+  files: ShowcaseFrameFile[];
+  /**
+   * Hash of the showcase frame's content, as getShowcaseFrameHash() gives it for its files as built (before any is kept on disk); buildShowcases()
+   * always sets it, and it is computed from the files when left out, which must then all be in memory
+   */
+  hash?: string;
   /**
    * POSIX-style paths, relative to the host repository's root, of the files the build read
    */
@@ -99,9 +141,63 @@ export function getShowcaseFrameHash(files: readonly ShowcaseBuildFile[]): strin
  * @param frame The showcase frame
  * @returns The relative URL
  */
-export function getShowcaseFrameUrl(frame: Pick<ShowcaseFrame, 'folder' | 'page' | 'files'>): string {
+export function getShowcaseFrameUrl(frame: Pick<ShowcaseFrame, 'folder' | 'page' | 'files' | 'hash'>): string {
   const path = `${frame.folder}/${frame.page}`.split('/').map(encodeURIComponent).join('/');
-  return `${path}?${HASH_PARAMETER}=${getShowcaseFrameHash(frame.files)}`;
+  return `${path}?${HASH_PARAMETER}=${frame.hash ?? getShowcaseFrameHash(_getFilesInMemory(frame.files))}`;
+}
+
+/**
+ * Gets a showcase frame's files, all in memory
+ * @param files The files
+ * @returns The same files; throws if any is kept on disk, whose content no hash may leave out
+ */
+function _getFilesInMemory(files: readonly ShowcaseFrameFile[]): ShowcaseBuildFile[] {
+  return files.map((file) => {
+    if (isShowcaseFrameDiskFile(file)) throw new Error(`The showcase frame's file ${file.path} is on disk, and its hash was not kept`);
+    return file;
+  });
+}
+
+/**
+ * Gets the path a showcase frame's file is kept at on disk: `<folder>/<showcase frame's folder>/<file's path>`, each POSIX-style path joined segment
+ * by segment
+ * @param folder Absolute path of the folder holding the files kept on disk
+ * @param frameFolder POSIX-style path of the showcase frame's folder (see getShowcaseFrameFolder())
+ * @param path POSIX-style path of the file, relative to the showcase frame's folder
+ * @returns The absolute path
+ */
+export function getShowcaseFrameDiskPath(folder: string, frameFolder: string, path: string): string {
+  return join(folder, ...frameFolder.split('/'), ...path.split('/'));
+}
+
+/**
+ * Keeps a showcase frame's source maps on disk: writes each file ending in `.map` (never its page) to its path in a folder (see
+ * getShowcaseFrameDiskPath()), and keeps only that path; a file that can't be written stays in memory
+ * @param folder Absolute path of the folder holding the files kept on disk
+ * @param frameFolder POSIX-style path of the showcase frame's folder
+ * @param page POSIX-style path of the showcase frame's page among its files
+ * @param files Files of the showcase frame, all in memory
+ * @returns Its files, its source maps on disk
+ */
+export async function keepSourceMapsOnDisk(
+  folder: string,
+  frameFolder: string,
+  page: string,
+  files: readonly ShowcaseBuildFile[],
+): Promise<ShowcaseFrameFile[]> {
+  return Promise.all(
+    files.map(async (file): Promise<ShowcaseFrameFile> => {
+      if (file.path === page || !file.path.endsWith(SOURCE_MAP_EXTENSION)) return file;
+      const disk = getShowcaseFrameDiskPath(folder, frameFolder, file.path);
+      try {
+        await mkdir(dirname(disk), { recursive: true });
+        await writeFile(disk, file.content);
+        return { path: file.path, disk };
+      } catch (_err) {
+        return file;
+      }
+    }),
+  );
 }
 
 // #endregion
@@ -536,6 +632,11 @@ export interface BuildShowcasesOptions {
    * the package's if not given (see getMermaidDir())
    */
   mermaidDir?: string;
+  /**
+   * Absolute path of a folder to keep the showcase frames' source maps in, on disk, instead of in memory (see keepSourceMapsOnDisk()); `serve`
+   * gives one of its own per run, so they never fill its memory. Left out, every file stays in memory.
+   */
+  mapsFolder?: string;
 }
 
 /**
@@ -608,7 +709,8 @@ function _getModulePath(root: string, path: string): string | undefined {
  * The files to watch are the custom showcase adapter modules, every showcase's included files (an included virtual file's documentation file), and
  * the files each build read. Without trust, it builds nothing and loads nothing: every showcase has no checks and no issues, and the files to watch
  * are the custom showcase adapter modules and the included files. A built-in showcase adapter's showcase frame that uses the shared Mermaid bundle
- * gets its import map right after the frame script, the bundle's entry point's hash read once per run.
+ * gets its import map right after the frame script, the bundle's entry point's hash read once per run. Given a folder for them, the showcase frames'
+ * source maps are written there as each showcase is built, and only their paths kept.
  * @param options What to build
  * @returns The showcase frames and recordings of the showcases that built, the errors and warnings of each (placed, and as shown), the checks each
  * ran, and the run's own issues
@@ -622,6 +724,7 @@ export async function buildShowcases({
   session,
   outDir,
   mermaidDir = getMermaidDir(),
+  mapsFolder,
 }: BuildShowcasesOptions): Promise<BuildShowcasesResult> {
   const issues: CheckIssue[] = [];
   const errors = new Map<string, CheckIssue[]>();
@@ -760,7 +863,11 @@ export async function buildShowcases({
         const scripted = files.map((file) =>
           file.path === page ? { path: file.path, content: insertFrameScript(file.content as string, script, importMap) } : file,
         );
-        frames.set(showcase.id, { folder: getShowcaseFrameFolder(showcase), page, files: scripted, reads: checked.reads, ...(mermaid ? { mermaid } : {}) });
+        // Its hash is of its files as built, so its URL is the same whether its source maps are kept on disk or not
+        const frameFolder = getShowcaseFrameFolder(showcase);
+        const hash = getShowcaseFrameHash(scripted);
+        const kept = mapsFolder === undefined ? scripted : await keepSourceMapsOnDisk(mapsFolder, frameFolder, page, scripted);
+        frames.set(showcase.id, { folder: frameFolder, page, files: kept, hash, reads: checked.reads, ...(mermaid ? { mermaid } : {}) });
       }
     }
   } finally {

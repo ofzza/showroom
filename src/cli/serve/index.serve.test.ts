@@ -5,11 +5,12 @@
 import { afterEach, describe, expect, inject, it } from 'vitest';
 import { copyFixture, createCanaryHost, type ScratchFolder } from '../../testing/index.js';
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { ShownShowcase } from '../../app/host/index.js';
 import type { CheckOptions } from '../check/index.js';
-import { getCacheFolder } from '../../processes/index.js';
+import { getCacheFolder, getRegisteredRunFolders } from '../../processes/index.js';
 import { serve } from './index.js';
 
 /**
@@ -272,7 +273,11 @@ describe('cli/serve (serve)', () => {
     expect(response.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
     const code = await response.text();
     expect(code).toContain('"development"');
-    expect(code).toContain('//# sourceMappingURL=data:application/json;');
+    // Its source map is a file of its own beside it, served from serve's cache folder on disk (D951, D956 in .workflow/PLAN-P30-serve-memory.md)
+    const mapName = /\/\/# sourceMappingURL=([^\s/]+\.map)\s*$/.exec(code)![1];
+    const map = await fetch(new URL(`showcases/README.md/1/assets/${mapName}`, url));
+    expect(map.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect((JSON.parse(await map.text()) as { sources: string[] }).sources).toContain('README.showcase-1.ts');
     const css = /<link rel="stylesheet" crossorigin href="\.\/(assets\/[^"]+)"/.exec(page)![1];
     expect(await (await fetch(new URL(`showcases/README.md/1/${css}`, url))).text()).toContain('color: teal');
     const logo = /new URL\("(logo-[\w-]+\.svg)", import\.meta\.url\)/.exec(code)![1];
@@ -280,6 +285,19 @@ describe('cli/serve (serve)', () => {
     expect(svg.headers.get('content-type')).toBe('image/svg+xml');
     const lazy = /"\.\/(lazy-[\w-]+\.js)"/.exec(code)![1];
     expect(await (await fetch(new URL(`showcases/README.md/1/assets/${lazy}`, url))).text()).toContain('"later"');
+  });
+
+  it('Keeps its cache folder, with the source maps, registered for the command line to remove, and removes it once stopped', async () => {
+    // D952, D957 (.workflow/PLAN-P30-serve-memory.md): Vite's own SIGTERM listener may exit before serve's finally, so the command line removes it
+    const served = await start('showcase-ts');
+    // Its folder is the one registered; a test stopping serve soon after it starts may leave Vite's late optimizer output behind (O147)
+    const folder = getRegisteredRunFolders().find((path) => dirname(path) === tmpdir() && basename(path).startsWith('showroom-'));
+    expect(folder).toBeDefined();
+    // One run's source maps folder, the first run's
+    expect((await readdir(folder!)).filter((name) => name.startsWith('maps-'))).toHaveLength(1);
+    expect(await served.stop()).toBe(0);
+    expect(getRegisteredRunFolders()).not.toContain(folder);
+    expect(await readdir(tmpdir())).not.toContain(basename(folder!));
   });
 
   it('Serves jsonschema showcase frames, and the shared Mermaid bundle their import maps reach', async () => {

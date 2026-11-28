@@ -106,11 +106,14 @@ describe('adapters/showcase/angular (integration)', () => {
   it("Builds in development mode, with Angular's development checks, and source maps naming the TypeScript sources", async () => {
     const { frames, errors, warnings } = await _build(join(FIXTURES, 'showcase-angular'), 'development');
     expect({ errors: Object.fromEntries(errors), warnings }).toEqual({ errors: {}, warnings: [] });
-    const entry = _file(frames.get('README.md#1')!, /showroom-mount-[\w-]+\.js$/).content;
+    const frame = frames.get('README.md#1')!;
+    const { path, content: entry } = _file(frame, /showroom-mount-[\w-]+\.js$/);
     expect(entry).toContain('ngDevMode');
-    const map = /\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([\w+/=]+)/.exec(entry);
-    expect(map).not.toBeNull();
-    const sources = (JSON.parse(Buffer.from(map![1], 'base64').toString('utf8')) as { sources: string[] }).sources;
+    // Its map is a separate file beside it, as for every development build (D951 in .workflow/PLAN-P30-serve-memory.md)
+    expect(entry).toMatch(/\/\/# sourceMappingURL=[^\s/]+\.js\.map\s*$/);
+    const map = frame.files.find((file) => file.path === `${path}.map`)?.content;
+    expect(typeof map).toBe('string');
+    const sources = (JSON.parse(map as string) as { sources: string[] }).sources;
     expect(sources).toEqual(expect.arrayContaining(['README.showcase-1.ts', 'src/counter.component.ts']));
   });
 

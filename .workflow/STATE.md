@@ -3,9 +3,9 @@
 ## Next session: start here
 
 - **Stage:** implementation: _`P29`_ reloading a showcase frame ([PLAN-P29-reload.md](./PLAN-P29-reload.md)) is implemented (2026-11-27); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D959`_, _`S20`_, _`P31`_, _`O147`_, _`L24`_, _`R71`_, _`H1`_, _`K33`_
+- **Next free:** _`D959`_, _`S20`_, _`P31`_, _`O148`_, _`L24`_, _`R71`_, _`H1`_, _`K33`_
 - **Working on:** _`P29`_ reloading a showcase frame, drafted with _`D947`_ and _`R70`_ on _`S12`_ (SPEC-S12-showcase-views.md), and _`D948`_, _`D949`_.
-- **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) approved 2026-11-28; next: implementing it (step 1, Vite `^8.4.0`).
+- **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; next: exploring a proper fix for its open point _`O147`_ (Vite's optimizer writing into `serve`'s cache folder after it is removed), then deciding with the user: fix, known open issue, or a middle ground.
 - **Next step:** the user's choice; blox's _`P4.2`_ waits for a release carrying _`P24`_ and _`P25`_ (`PUBLISH.md`, on the user's word).
 
 ## Open questions
@@ -68,7 +68,8 @@
 
 ## Running
 
-- `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
+- `showroom serve` of this repository with _`P30`_'s code (http://localhost:5176/, background task `bx2pjioy4`, `serve-dogfood-p30.log`), started 2026-11-28 for _`P30`_'s checkpoint.
+- `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
 
 ## History
 
@@ -537,3 +538,5 @@
 - 2026-11-28: Resumed at the user's word ("I finish it myself (Rec.)"): the rest of _`P30`_'s review done by the agent, with no more subagents.
 - 2026-11-28: _`P30`_'s review finished by the agent (record: `./.workflow/.temp/review-p30/REVIEW.md`): fixes applied as _`D956`_–_`D958`_ (option chosen: "Apply all (Rec.)"), skips #9, #13 accepted ("Accept skips (Rec.)"), #11 "Widen the JSDoc (Rec.)".
 - 2026-11-28: _`P30`_ approved (option chosen: "Approve and commit (Rec.)").
+- 2026-11-28: _`P30`_ implemented (uncommitted); `npm run ci` green (`ci-p30.log`); _`D955`_'s proof on the copy of blox passed (4 rebuilds, heap peaks 2.8–2.95 GB of 4.19 GB, exit code 143, its temporary folder removed).
+- 2026-11-28: _`P30`_ approved at its checkpoint (option chosen: "Approve and commit"); _`O147`_: the user asked to explore a proper fix first ("Let's explore \"fixing it property\" and then, depending on the cost we'll decide to fix, or just log as open issue, or find some middleground.").

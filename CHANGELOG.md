@@ -8,9 +8,16 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 - **A showcase can be reloaded**: a showcase block's header bar has a reload button (a circular arrow, at its right end) wherever its showcase frame runs, loading it again from its first state, for a showcase that does something when it starts or keeps state as it is used; its console starts afresh, and the block keeps its height (see README.md › Showcase views).
 
+### Changed
+
+- **`showroom serve`'s showcases have their source maps as files of their own**, each beside its chunk, rather than inline; `serve` keeps them on disk in its temporary folder rather than in memory (see README.md › `ts` showcases).
+- **Vite 8.4.0 or later**: `vite` is raised to `^8.4.0`, which no longer keeps every build in memory.
+
 ### Fixed
 
 - **A code block's copy button no longer covers its vertical scrollbar**: in a showcase's `source` and `markdown` views, and in the showcase sidebar, the copy button sits left of the scrollbar.
+- **`showroom serve` no longer runs out of memory on a large host repository after a change**: with many `ts`, `react` or `angular` showcases, a run after a change (e.g. a package rebuilt) could exhaust the heap, as every build stayed in memory and the showcase frames held their source maps inline.
+- **`showroom serve` removes its temporary folder when stopped with `SIGTERM`**: Vite's dev server exited before `serve` could remove it.
 
 ## 0.1.0-alpha.5 (2026-11-25)
 

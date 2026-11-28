@@ -584,7 +584,8 @@ export interface TsBuildConfigurationOptions {
 /**
  * Gets a `ts` showcase's Vite configuration: inline, reading nothing from the host repository's Vite, PostCSS or environment configuration, with
  * relative URLs (`base: './'`), and the mode pinned (never through `process.env.NODE_ENV`, which Vite sets once per process): `define`, the resolve
- * conditions, minifying and source maps (inline, their sources relative to the root) all follow it. The bundle stays in memory.
+ * conditions, minifying and source maps (in development, each chunk's its own `.map` file among the files, its sources relative to the root) all
+ * follow it. The bundle stays in memory.
  * @param options Options of the configuration
  * @returns Vite's inline configuration
  */
@@ -628,7 +629,8 @@ export function getTsBuildConfiguration({
       copyPublicDir: false,
       reportCompressedSize: false,
       minify: !development,
-      sourcemap: development ? 'inline' : false,
+      // Separate files, never inline, so `serve` can keep them on disk rather than in memory (see buildShowcases()'s `mapsFolder`)
+      sourcemap: development,
       modulePreload: { polyfill: false },
       rolldownOptions: {
         input: entry,

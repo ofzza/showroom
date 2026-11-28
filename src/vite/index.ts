@@ -1,7 +1,7 @@
 /**
  * The Vite configuration of the showroom, shared by `showroom serve` and `showroom build`: Vite's root is the application's folder inside
- * the package (`dist/app/`), the shown host information is served as a virtual module, the showcase frames are served from memory or emitted into
- * the build, the shared Mermaid bundle is served from the package or copied into the build while a showcase frame uses it, the linked files are
+ * the package (`dist/app/`), the shown host information is served as a virtual module, the showcase frames are served from memory (their source
+ * maps from disk, in `serve`) or emitted into the build, the shared Mermaid bundle is served from the package or copied into the build while a showcase frame uses it, the linked files are
  * served from the host repository or copied into the build, and React is always `showroom`'s own copy. Internal: not re-exported.
  */
 
@@ -24,6 +24,7 @@ import {
   getMermaidDir,
   getShowcaseFrameHash,
   getShowcaseFrameUrl,
+  isShowcaseFrameDiskFile,
   type ShowcaseFrame,
 } from '../showcases/index.js';
 
@@ -361,9 +362,10 @@ function _send(request: IncomingMessage, response: ServerResponse, contentType: 
 }
 
 /**
- * Creates the dev server's middleware serving the showcase frames from memory, at the paths `build` writes them to, with `Cache-Control: no-store`.
- * It answers only the requests inside a showcase frame's folder: a file of the showcase frame, or a 404 for a missing one; every other request
- * (e.g. the showroom's own `showcases/index.js`) goes on to Vite.
+ * Creates the dev server's middleware serving the showcase frames from memory, at the paths `build` writes them to, with `Cache-Control: no-store`;
+ * a file kept on disk (a source map) is read from its recorded path on each request, never from a path the request names. It answers only the
+ * requests inside a showcase frame's folder: a file of the showcase frame, or a 404 for a missing one (or one on disk that can't be read); every
+ * other request (e.g. the showroom's own `showcases/index.js`) goes on to Vite.
  * @param getFrames Gets the showcase frames to serve, by showcase id; called on every request, so they can change while serving
  * @returns The middleware
  */
@@ -376,6 +378,13 @@ export function createShowcaseFramesMiddleware(getFrames: () => ReadonlyMap<stri
       if (!path.startsWith(`${frame.folder}/`)) continue;
       const file = frame.files.find((candidate) => candidate.path === path.slice(frame.folder.length + 1));
       if (!file) return _notFound(request, response);
+      if (isShowcaseFrameDiskFile(file)) {
+        readFile(file.disk).then(
+          (content) => _send(request, response, getContentType(file.path), content),
+          () => _notFound(request, response),
+        );
+        return;
+      }
       const content = typeof file.content === 'string' ? Buffer.from(file.content, 'utf8') : Buffer.from(file.content);
       return _send(request, response, getContentType(file.path), content);
     }
@@ -398,6 +407,8 @@ export function createShowcaseFramesPlugin(getFrames: () => ReadonlyMap<string, 
     generateBundle() {
       for (const frame of getFrames().values()) {
         for (const file of frame.files) {
+          // `build` never keeps files on disk (it gives buildShowcases() no folder for them)
+          if (isShowcaseFrameDiskFile(file)) this.error(`The showcase frame's file ${frame.folder}/${file.path} is on disk, which build never emits`);
           this.emitFile({ type: 'asset', fileName: `${frame.folder}/${file.path}`, source: file.content });
         }
       }

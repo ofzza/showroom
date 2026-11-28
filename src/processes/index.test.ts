@@ -20,6 +20,7 @@ import {
   isValidEnvironmentName,
   OUTPUT_LIMIT,
   OutputRecorder,
+  getRegisteredRunFolders,
   registerRunFolder,
   resolveCommand,
   runProcess,
@@ -266,11 +267,13 @@ describe('processes', () => {
       const folder = join(scratch.path, 'run-folder');
       await mkdir(folder);
       registerRunFolder(folder);
+      expect(getRegisteredRunFolders()).toContain(folder);
       const other = runProcess({ executable: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: scratch.path, env: {}, timeLimit: 30000 });
       await new Promise((resolve) => setTimeout(resolve, 200));
       cleanUpSync();
       expect((await other).recording.signal).toBe('SIGKILL');
       expect(existsSync(folder)).toBe(false);
+      expect(getRegisteredRunFolders()).not.toContain(folder);
       expect(getLiveProcessCount()).toBe(0);
     });
 

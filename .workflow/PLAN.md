@@ -337,7 +337,7 @@ None (_`D61`_).
 
 ## `serve`'s memory on large hosts
 
-- _`P30`_ `serve`'s memory on large hosts (approved 2026-11-28): blox's `serve` running out of heap after a rebuild; Vite `^8.4.0`, development source maps as separate files on disk, the cache folder removed however `serve` stops; one segment. [See `serve`'s memory on large hosts](./PLAN-P30-serve-memory.md)
+- _`P30`_ `serve`'s memory on large hosts (approved 2026-11-28, implemented 2026-11-28): blox's `serve` running out of heap after a rebuild; Vite `^8.4.0`, development source maps as separate files on disk, the cache folder removed however `serve` stops; one segment. [See `serve`'s memory on large hosts](./PLAN-P30-serve-memory.md)
 
 ## Known open issues
 

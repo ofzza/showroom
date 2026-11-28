@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MERMAID_ENTRY_FILE as BUILT_MERMAID_ENTRY_FILE } from '../../build/mermaid/index.js';
 import { check } from '../cli/check/index.js';
@@ -23,11 +23,14 @@ import {
   MERMAID_SPECIFIER,
   MERMAID_ENTRY_FILE,
   getRecordingFailure,
+  getShowcaseFrameDiskPath,
   getShowcaseFrameFolder,
   getShowcaseFrameHash,
   getShowcaseFrameUrl,
   getShownIssue,
   insertFrameScript,
+  isShowcaseFrameDiskFile,
+  keepSourceMapsOnDisk,
   RECORDING_FAILURE_QUOTE_LENGTH,
   isValidBuildPath,
 } from './index.js';
@@ -109,6 +112,63 @@ describe('showcases', () => {
       ).not.toBe(hash);
       // Each length is hashed, so moving text between a path and its content changes the hash
       expect(getShowcaseFrameHash([{ path: 'a', content: 'bc' }])).not.toBe(getShowcaseFrameHash([{ path: 'ab', content: 'c' }]));
+    });
+  });
+
+  describe('Source maps kept on disk', () => {
+    // Tests keeping a showcase frame's source maps on disk (`serve`'s `mapsFolder`, D951 and D956 in .workflow/PLAN-P30-serve-memory.md) in a
+    // scratch folder: where they go, what stays in memory, and the URL's hash, kept from the files as built.
+
+    let scratch: ScratchFolder | undefined;
+
+    afterEach(async () => {
+      await scratch?.remove();
+      scratch = undefined;
+    });
+
+    it("Puts a file at its showcase frame's folder and its path, joined segment by segment", () => {
+      expect(getShowcaseFrameDiskPath('/maps', 'showcases/docs/my notes #1.md/3', 'assets/index.js.map')).toBe(
+        join('/maps', 'showcases', 'docs', 'my notes #1.md', '3', 'assets', 'index.js.map'),
+      );
+    });
+
+    it('Writes the source maps to disk, and keeps every other file, the page included, in memory', async () => {
+      scratch = await createScratchFolder();
+      const files = [
+        { path: 'index.html', content: '<script src="./assets/index.js"></script>' },
+        { path: 'assets/index.js', content: 'run();\n//# sourceMappingURL=index.js.map' },
+        { path: 'assets/index.js.map', content: '{"version":3}' },
+        { path: 'logo.png', content: new Uint8Array([1, 2]) },
+      ];
+      const kept = await keepSourceMapsOnDisk(scratch.path, 'showcases/README.md/1', 'index.html', files);
+      expect(kept.map((file) => [file.path, isShowcaseFrameDiskFile(file)])).toEqual([
+        ['index.html', false],
+        ['assets/index.js', false],
+        ['assets/index.js.map', true],
+        ['logo.png', false],
+      ]);
+      const disk = getShowcaseFrameDiskPath(scratch.path, 'showcases/README.md/1', 'assets/index.js.map');
+      expect(kept[2]).toEqual({ path: 'assets/index.js.map', disk });
+      expect(await readFile(disk, 'utf8')).toBe('{"version":3}');
+      expect(kept.filter((file) => !isShowcaseFrameDiskFile(file))).toEqual([files[0], files[1], files[3]]);
+    });
+
+    it("Keeps a source map in memory when it can't be written", async () => {
+      // A file where its folder would be: the write fails, and the frame still serves it, from memory
+      scratch = await createScratchFolder();
+      await writeFile(join(scratch.path, 'showcases'), '');
+      const files = [
+        { path: 'index.html', content: '<p>x</p>' },
+        { path: 'index.js.map', content: '{}' },
+      ];
+      expect(await keepSourceMapsOnDisk(scratch.path, 'showcases/README.md/1', 'index.html', files)).toEqual(files);
+    });
+
+    it("Gives a showcase frame's URL its kept hash, and refuses to hash files on disk", () => {
+      const frame = { folder: 'showcases/README.md/1', page: 'index.html', files: [{ path: 'index.html', content: '<p>x</p>' }] };
+      expect(getShowcaseFrameUrl({ ...frame, hash: '0123abcd' })).toBe('showcases/README.md/1/index.html?hash=0123abcd');
+      const files = [...frame.files, { path: 'index.js.map', disk: '/maps/index.js.map' }];
+      expect(() => getShowcaseFrameUrl({ ...frame, files })).toThrow('index.js.map is on disk');
     });
   });
 

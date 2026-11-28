@@ -1,6 +1,6 @@
 # _`P30`_ `serve`'s memory on large hosts
 
-approved 2026-11-28 (option chosen: "Approve and commit (Rec.)")
+approved 2026-11-28 (option chosen: "Approve and commit (Rec.)"); implemented 2026-11-28 (option chosen: "Approve and commit"); _`O147`_ left open, to explore a proper fix (the user: "Let's explore \"fixing it property\" and then, depending on the cost we'll decide to fix, or just log as open issue, or find some middleground.")
 
 blox's bug report (2026-11-28): `showroom serve --trust` on blox (177 showcases: 75 `react`, 56 `angular`, 37 `ts` built) runs out of heap (`Ineffective mark-compacts near heap limit`, about 4 GB) in the run after a package's `dist/` is rebuilt. Reproduced and measured on a copy of blox, and its fixes spiked (`./.workflow/.temp/oom-blox/FINDINGS.md`, 2026-11-28). This segment takes the fixes the user chose after the spikes (fix 3: Vite `^8.4.0`; fix 1: development source maps as separate files on disk; the cache folder `serve` leaves behind), and records the others as known open issues (_`L22`_, _`L23`_). It fulfils no part of the specification: `serve` (_`D4`_ (SPEC.md)) must keep working on a host the size of blox. One segment, with no child segments; its choices were settled 2026-11-28 (Q1–Q4, as recommended).
 
@@ -28,6 +28,7 @@ What the spikes measured, on the copy of blox (168 showcase frames, development 
   - `src/processes/` or `src/cli/serve/`: the cache folder registered and unregistered (unit); Vite's `process.exit()` itself is not reproduced in a test (it would end the test process).
 - _`D954`_ (`live`, refined by _`D958`_): **Documentation**: `README.md` (development mode's source maps), `CHANGELOG.md` (`## Unreleased`: › Changed, the Vite floor and the development source maps as separate files; › Fixed, `serve` running out of memory on large hosts after a rebuild, and its cache folder left behind on `SIGTERM`), `AGENTS.md` (the toolchain line; Testing's lines on the changed tests; a gotcha on development maps kept on disk in `serve`, and one on Vite's `SIGTERM` listener), `CONTRIBUTE.md` (the `ts` showcase adapter's build, the showcase frames in `serve`), the JSDoc and file headers of the modules touched; _`D254`_ (PLAN-P7.1-ts.md)'s status (`changed by D951 (PLAN-P30-serve-memory.md)`).
 - _`D955`_ (`live`, refined by _`D957`_; Q4 "Run it on blox copy (Rec.)" (rejected: tests only)): **Proof on the copy of blox**: once the repository is green, `serve` built from this segment's code runs on `./.workflow/.temp/oom-blox/`'s copy of blox under the default heap limit, with the same 4 simulated `angular` package rebuilds as Spike A (200 s apart), its heap logged; it passes when all 4 runs end without running out of heap, and the cache folder is gone after `SIGTERM`. Its numbers go into this decision's evidence and the checkpoint. A failure stops the segment and goes back to planning (_`L23`_ is the next fix).
+  - Evidence: run 2026-11-28 (`./.workflow/.temp/oom-blox/p30-proof/`: `run.sh`, `mem.log`, `serve.log`), with this segment's `dist/` (Vite 8.4.0, rolldown 1.3.4), Node v26.13.0, the default heap limit (4192 MB), 168 showcase frames: all 4 runs after the simulated rebuilds ended without running out of heap; heap peaks: first build 1993 MB, the runs after rebuilds 1–4: 2949, 2838, 2929, 2803 MB (Spike AB, Vite 8.4.0 with `drop-nm`: 2249, then 3097, 3376, 3211, 3367 MB), about 1.2 GB under the limit at worst; `SIGTERM` after the fourth: exit code 143, and its temporary folder empty afterwards (`showroom-mMsfSO` before). Passed.
 
 - _`D956`_ (`live`; refines _`D951`_; review 2026-11-28 #1, #2, #4–#7, fixes accepted, option chosen: "Apply all (Rec.)"): **The maps on disk, in detail**:
   - The frame's hash is computed in `buildShowcases()` before its maps move to disk, over every file as built (frame script inserted), and kept on the frame (`ShowcaseFrame.hash`); `getShowcaseFrameUrl()` uses it, so a frame's URL is the same whether its maps are kept in memory or on disk.
@@ -54,7 +55,7 @@ What the spikes measured, on the copy of blox (168 showcase frames, development 
 
 ## Open points
 
-(none)
+- [ ] _`O147`_ From _`P30`_'s step 2, the `serve` tier, 2026-11-28: after `serve` stops, its cache folder can come back holding only Vite's `deps_temp_*` (its dependency optimizer writing late, after `serve` removed the folder), seen when a test stops `serve` soon after it starts (a `showroom-*` folder left in the tier's temporary folder, `./.workflow/.temp/p30-serve-debug.log`). Existing behaviour, not caused by _`P30`_, but against _`D952`_'s goal; to settle at the checkpoint (e.g. keeping the folder registered until the process exits, so the command line's clean-up removes what comes back; or leaving it as a known open issue).
 
 ## Review notes
 

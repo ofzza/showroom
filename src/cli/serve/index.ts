@@ -1,5 +1,6 @@
 /**
- * Serve: `showroom serve`, previewing the showroom with Vite's dev server, with every showcase built into its showcase frame, served from memory;
+ * Serve: `showroom serve`, previewing the showroom with Vite's dev server, with every showcase built into its showcase frame, served from memory but
+ * for its source maps, kept on disk in its cache folder;
  * after a change, it checks and builds again, and reloads the page, or sends it the showcases' updates. Internal: loaded by main() with a
  * dynamic `import()`, so library users and `showroom check` never load Vite, and not re-exported.
  */
@@ -15,8 +16,9 @@ import type { CliOutput } from '../index.js';
 import type { ShownHostInformation, ShownShowcase } from '../../app/host/index.js';
 import { readConfiguration } from '../../configuration/index.js';
 import { createRunSession, type RunSession } from '../../host-copy/index.js';
+import { registerRunFolder, unregisterRunFolder } from '../../processes/index.js';
 import type { HostInformation } from '../../host/index.js';
-import { buildShowcases, getBuildShowcasesIssues, type BuildShowcasesResult, type ShowcaseFrame } from '../../showcases/index.js';
+import { buildShowcases, getBuildShowcasesIssues, isShowcaseFrameDiskFile, type BuildShowcasesResult, type ShowcaseFrame } from '../../showcases/index.js';
 import { RESOLVED_HOST_MODULE_ID, getAppDir, getShownHostInformation, getTabFileHashes, getViteConfiguration, type ShownBuild } from '../../vite/index.js';
 
 // #region Ignored paths
@@ -228,6 +230,12 @@ export interface HostWatcherOptions {
    * True if the host repository is trusted, as the first check decided, for the whole session; not trusted if not given
    */
   trusted?: boolean;
+  /**
+   * Called at the end of every run, whatever its path (built, a build that threw, a failed check, closed meanwhile, or failed), with the showcase
+   * frames served from then on, so what no served frame refers to can go (see getUnusedMapsFolders())
+   * @param frames The showcase frames served
+   */
+  onSettled?: (frames: ReadonlyMap<string, ShowcaseFrame>) => void;
 }
 
 /**
@@ -386,7 +394,11 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
       try {
         do {
           again = false;
-          await run();
+          try {
+            await run();
+          } finally {
+            options.onSettled?.(state.frames);
+          }
         } while (again && !closed);
       } finally {
         running = undefined;
@@ -413,6 +425,17 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
       await running?.catch(() => undefined);
     },
   };
+}
+
+/**
+ * Gets the folders of source maps (see BuildShowcasesOptions' `mapsFolder`) that no showcase frame served refers to, which can be removed
+ * @param folders Absolute paths of the folders made so far, and not removed
+ * @param frames The showcase frames served
+ * @returns The folders no file of theirs is kept in
+ */
+export function getUnusedMapsFolders(folders: Iterable<string>, frames: ReadonlyMap<string, ShowcaseFrame>): string[] {
+  const disk = [...frames.values()].flatMap(({ files }) => files.filter(isShowcaseFrameDiskFile).map((file) => file.disk));
+  return [...folders].filter((folder) => !disk.some((path) => path.startsWith(`${folder}${sep}`)));
 }
 
 // #endregion
@@ -540,6 +563,8 @@ async function _getLoadedModules(root: string): Promise<{ name: string; path: st
  * @param trust True if the host repository is trusted
  * @param session The run session, kept across runs
  * @param outDir Output folder given on the command line, if any
+ * @param mapsFolder Folder of this run's own to keep the showcase frames' source maps in
+ * @param outDir Output folder given on the command line, if any
  * @param mermaidDir Folder of the shared Mermaid bundle; the package's if not given
  * @returns The outcome of building them; throws if the configuration can't be read
  */
@@ -548,12 +573,13 @@ async function _buildShowcases(
   host: HostInformation,
   trust: boolean,
   session: RunSession,
+  mapsFolder: string,
   outDir?: string,
   mermaidDir?: string,
 ): Promise<BuildShowcasesResult> {
   const { configuration, errors } = await readConfiguration(root);
   if (!configuration) throw new Error(errors?.join('; ') ?? 'The configuration could not be read');
-  return buildShowcases({ root, host, configuration, mode: 'development', trust, session, outDir, mermaidDir });
+  return buildShowcases({ root, host, configuration, mode: 'development', trust, session, outDir, mermaidDir, mapsFolder });
 }
 
 /**
@@ -601,11 +627,33 @@ export async function serve({
   };
   // One run session for the whole session, keeping the host copy and the showcases' own folders across runs
   const session = createRunSession({ passEnv });
-  const build = (host: HostInformation) => _buildShowcases(root, host, trusted, session, outDir, mermaidDir);
+  // Vite's cache and each run's source maps live in a fresh folder of its own, removed on exit, also by the command line's clean-up, as Vite's own
+  // `SIGTERM` listener may exit the process before the `finally` below removes it
+  const cacheDir = await mkdtemp(join(tmpdir(), 'showroom-'));
+  registerRunFolder(cacheDir);
+  const removeCacheDir = async () => {
+    await rm(cacheDir, { recursive: true, force: true });
+    unregisterRunFolder(cacheDir);
+  };
+  // Each run's source maps go into a folder of its own, removed once no showcase frame served refers to it
+  const mapsFolders = new Set<string>();
+  const settle = (frames: ReadonlyMap<string, ShowcaseFrame>) => {
+    for (const folder of getUnusedMapsFolders(mapsFolders, frames)) {
+      mapsFolders.delete(folder);
+      void rm(folder, { recursive: true, force: true });
+    }
+  };
+  const build = async (host: HostInformation) => {
+    const mapsFolder = await mkdtemp(join(cacheDir, 'maps-'));
+    mapsFolders.add(mapsFolder);
+    return _buildShowcases(root, host, trusted, session, mapsFolder, outDir, mermaidDir);
+  };
   let built: Awaited<ReturnType<typeof runBuild>>;
   try {
     built = await runBuild(first.host, build, new Map());
+    settle(built.frames);
   } catch (err) {
+    await removeCacheDir();
     await session.dispose();
     throw err;
   }
@@ -618,8 +666,6 @@ export async function serve({
   };
   output.stderr(formatIssues(initial.issues));
 
-  // Vite's cache lives in a fresh folder of its own, removed on exit
-  const cacheDir = await mkdtemp(join(tmpdir(), 'showroom-'));
   let server: ViteDevServer | undefined;
   let watcher: HostWatcher | undefined;
   try {
@@ -651,6 +697,7 @@ export async function serve({
       check: checkAgain,
       build,
       trusted,
+      onSettled: settle,
       readMatcher: () => readIgnoreMatcher(root, outDir),
       hashFiles: (host) => getTabFileHashes(root, host),
       watch: (paths, matcher) => watchTargets(getWatchTargets(paths, matcher)),
@@ -701,7 +748,7 @@ export async function serve({
   } finally {
     await watcher?.close();
     await server?.close();
-    await rm(cacheDir, { recursive: true, force: true });
+    await removeCacheDir();
     await session.dispose();
   }
 }

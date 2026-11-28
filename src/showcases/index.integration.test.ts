@@ -2,7 +2,7 @@
  * Integration tests of the showcase builds: buildShowcases() on fixture host repositories, with real showcase adapters
  */
 
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -13,27 +13,27 @@ import { getFrameScript } from '../frame/index.js';
 import { createScratchFolder, FIXTURES, SCRATCH_ROOT } from '../testing/index.js';
 import { createRunSession } from '../host-copy/index.js';
 import { getCacheFolder } from '../processes/index.js';
-import { buildShowcases, type BuildShowcasesResult } from './index.js';
+import { buildShowcases, getShowcaseFrameUrl, isShowcaseFrameDiskFile, type BuildShowcasesOptions, type BuildShowcasesResult } from './index.js';
 
 /**
  * Checks a fixture, then builds its showcases
  * @param name Name of the fixture
  * @returns The outcome of buildShowcases()
  */
-async function _build(name: string) {
+async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder'> = {}) {
   const root = join(FIXTURES, name);
   const { host } = await check(root, { trust: true });
   const { configuration } = await readConfiguration(root);
   if (!host || !configuration) throw new Error(`The fixture "${name}" doesn't pass the check`);
-  return buildShowcases({ root, host, configuration, trust: true });
+  return buildShowcases({ root, host, configuration, trust: true, ...options });
 }
 
 describe('showcases (integration)', () => {
   // Builds the showcases of the `showcase-frames` fixture (html pages, a fragment including its folder's virtual file, a linked page including its
   // stylesheet, a named virtual file and a named showcase next to each, and a custom showcase adapter's page with assets) and of the `showcase-build-errors` fixture (a custom
   // showcase adapter failing with errors, one throwing, one returning an invalid result, a showcase that builds, one whose check fails beside its
-  // files, and one naming a check it doesn't list). The fixtures are only read;
-  // the build's temporary folder is in the project's own OS temp folder.
+  // files, and one naming a check it doesn't list), and of the `showcase-ts` fixture in development mode, its source maps kept on disk in a scratch
+  // folder. The fixtures are only read; the build's temporary folder is in the project's own OS temp folder.
 
   it('Builds every showcase frame, with the frame script in its page', async () => {
     const { frames, errors, issues, watched } = await _build('showcase-frames');
@@ -162,6 +162,32 @@ describe('showcases (integration)', () => {
         },
       ],
     });
+  });
+
+  it('Keeps the source maps on disk when given a folder for them, with the same URLs as in memory', async () => {
+    // D951, D956 (.workflow/PLAN-P30-serve-memory.md): serve's frames hold no source map in memory, and a frame's URL doesn't depend on where they are
+    const scratch = await createScratchFolder();
+    try {
+      const inMemory = await _build('showcase-ts', { mode: 'development' });
+      const onDisk = await _build('showcase-ts', { mode: 'development', mapsFolder: scratch.path });
+      expect([...onDisk.frames.keys()]).toEqual([...inMemory.frames.keys()]);
+      for (const [id, frame] of onDisk.frames) {
+        const memory = inMemory.frames.get(id)!;
+        expect(getShowcaseFrameUrl(frame)).toBe(getShowcaseFrameUrl(memory));
+        const maps = frame.files.filter((file) => file.path.endsWith('.map'));
+        expect(maps.every(isShowcaseFrameDiskFile)).toBe(true);
+        for (const map of maps.filter(isShowcaseFrameDiskFile)) {
+          expect(map.disk.startsWith(scratch.path)).toBe(true);
+          expect(await readFile(map.disk, 'utf8')).toBe(memory.files.find((file) => file.path === map.path)!.content);
+        }
+        expect(frame.files.filter((file) => !file.path.endsWith('.map')).every((file) => !isShowcaseFrameDiskFile(file))).toBe(true);
+      }
+      expect([...onDisk.frames.values()].flatMap((frame) => frame.files).filter(isShowcaseFrameDiskFile).length).toBeGreaterThan(0);
+      // Without the folder, every file stays in memory
+      expect([...inMemory.frames.values()].flatMap((frame) => frame.files).some(isShowcaseFrameDiskFile)).toBe(false);
+    } finally {
+      await scratch.remove();
+    }
   });
 
   it("Removes its temporary folder, in the project's own OS temp folder", async () => {

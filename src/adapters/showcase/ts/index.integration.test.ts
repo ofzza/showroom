@@ -2,7 +2,7 @@
  * Integration tests of the ts showcase adapter: buildShowcases() on fixture host repositories with ts showcases, built with Vite
  */
 
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { check } from '../../../cli/check/index.js';
@@ -113,15 +113,22 @@ describe('adapters/showcase/ts (integration)', () => {
     ]);
   });
 
-  it('Builds in development mode: unminified, with inline source maps naming their sources relative to the root', async () => {
+  it('Builds in development mode: unminified, with separate source maps naming their sources relative to the root', async () => {
     const { frames, errors } = await _build('showcase-ts', 'development');
     expect(errors.size).toBe(0);
-    const entry = _file(frames.get('README.md#1')!, /^assets\/README\.showcase-1-[\w-]+\.js$/).content;
+    const frame = frames.get('README.md#1')!;
+    const { path, content: entry } = _file(frame, /^assets\/README\.showcase-1-[\w-]+\.js$/);
     expect(entry).toContain('console.log(later(), "development", "development")');
     expect(entry).toContain('this.value = 1');
-    const map = /\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([\w+/=]+)/.exec(entry);
-    expect(map).not.toBeNull();
-    const sources = (JSON.parse(Buffer.from(map![1], 'base64').toString('utf8')) as { sources: string[] }).sources;
+    // The chunk names its map by a URL relative to itself, which serve hands out beside it (D951 in .workflow/PLAN-P30-serve-memory.md)
+    expect(entry).not.toContain('sourceMappingURL=data:');
+    const url = /\/\/# sourceMappingURL=(\S+)\s*$/.exec(entry);
+    expect(url).not.toBeNull();
+    const mapPath = posix.join(posix.dirname(path), url![1]);
+    expect(mapPath).toBe(`${path}.map`);
+    const map = frame.files.find((file) => file.path === mapPath)?.content;
+    expect(typeof map).toBe('string');
+    const sources = (JSON.parse(map as string) as { sources: string[] }).sources;
     expect(sources).toEqual(expect.arrayContaining(['README.showcase-1.ts', 'util.ts', 'docs/shared.ts', 'docs/index.ts', 'lib/index.js']));
     expect(sources.every((source) => !source.startsWith('..') && !source.startsWith('/'))).toBe(true);
   });
