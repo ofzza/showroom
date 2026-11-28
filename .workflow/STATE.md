@@ -3,9 +3,9 @@
 ## Next session: start here
 
 - **Stage:** implementation: _`P29`_ reloading a showcase frame ([PLAN-P29-reload.md](./PLAN-P29-reload.md)) is implemented (2026-11-27); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D959`_, _`S20`_, _`P31`_, _`O148`_, _`L24`_, _`R71`_, _`H1`_, _`K33`_
+- **Next free:** _`D960`_, _`S20`_, _`P31`_, _`O148`_, _`L25`_, _`R71`_, _`H1`_, _`K33`_
 - **Working on:** _`P29`_ reloading a showcase frame, drafted with _`D947`_ and _`R70`_ on _`S12`_ (SPEC-S12-showcase-views.md), and _`D948`_, _`D949`_.
-- **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; next: exploring a proper fix for its open point _`O147`_ (Vite's optimizer writing into `serve`'s cache folder after it is removed), then deciding with the user: fix, known open issue, or a middle ground.
+- **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** the user's choice; blox's _`P4.2`_ waits for a release carrying _`P24`_ and _`P25`_ (`PUBLISH.md`, on the user's word).
 
 ## Open questions
@@ -14,6 +14,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 - `./.workflow/.temp/oom-blox/` (blox's bug report, the copy of blox it was reproduced on, the scripts and logs); ask before deleting it.
 - `./.workflow/.temp/ci-copy-button.log`, `serve-dogfood-copy-button.log`, `copy-button-format/` (formatting backup); ask before deleting them.
 - `./.workflow/.temp/p29-format/` (formatting backups, and the fixtures' snapshot before CI), `ci-p29.log`, `ci-p29-serve.log`, `ci-p29-e2e.log`, `serve-dogfood-p29.log`; ask before deleting them.
@@ -540,3 +541,5 @@
 - 2026-11-28: _`P30`_ approved (option chosen: "Approve and commit (Rec.)").
 - 2026-11-28: _`P30`_ implemented (uncommitted); `npm run ci` green (`ci-p30.log`); _`D955`_'s proof on the copy of blox passed (4 rebuilds, heap peaks 2.8–2.95 GB of 4.19 GB, exit code 143, its temporary folder removed).
 - 2026-11-28: _`P30`_ approved at its checkpoint (option chosen: "Approve and commit"); _`O147`_: the user asked to explore a proper fix first ("Let's explore \"fixing it property\" and then, depending on the cost we'll decide to fix, or just log as open issue, or find some middleground.").
+- 2026-11-28: _`O147`_ explored (`./.workflow/.temp/o147-spike/`): a race in Vite's dependency optimizer (the scan's run never cancelled on close); keeping `serve`'s cache folder registered until exit removed its leftover in 8 of 8 runs (unpatched: 4 of 8 left about 50 MB).
+- 2026-11-28: _`O147`_ resolved by _`D959`_: deferred as _`L24`_ (option chosen: "Known open issue"); a Vite bug report drafted, reproduced without `showroom` (option chosen: "Draft it (Rec.)").
