@@ -3,8 +3,9 @@
 ## Next session: start here
 
 - **Stage:** implementation: _`P29`_ reloading a showcase frame ([PLAN-P29-reload.md](./PLAN-P29-reload.md)) is implemented (2026-11-27); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D950`_, _`S20`_, _`P30`_, _`O147`_, _`L22`_, _`R71`_, _`H1`_, _`K33`_
+- **Next free:** _`D959`_, _`S20`_, _`P31`_, _`O147`_, _`L24`_, _`R71`_, _`H1`_, _`K33`_
 - **Working on:** _`P29`_ reloading a showcase frame, drafted with _`D947`_ and _`R70`_ on _`S12`_ (SPEC-S12-showcase-views.md), and _`D948`_, _`D949`_.
+- **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) approved 2026-11-28; next: implementing it (step 1, Vite `^8.4.0`).
 - **Next step:** the user's choice; blox's _`P4.2`_ waits for a release carrying _`P24`_ and _`P25`_ (`PUBLISH.md`, on the user's word).
 
 ## Open questions
@@ -13,6 +14,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/oom-blox/` (blox's bug report, the copy of blox it was reproduced on, the scripts and logs); ask before deleting it.
 - `./.workflow/.temp/ci-copy-button.log`, `serve-dogfood-copy-button.log`, `copy-button-format/` (formatting backup); ask before deleting them.
 - `./.workflow/.temp/p29-format/` (formatting backups, and the fixtures' snapshot before CI), `ci-p29.log`, `ci-p29-serve.log`, `ci-p29-e2e.log`, `serve-dogfood-p29.log`; ask before deleting them.
 - `./.workflow/.temp/p28-format/` (formatting backups), `ci-p28.log`, `serve-dogfood-p28.log`; ask before deleting them.
@@ -66,9 +68,7 @@
 
 ## Running
 
-- `showroom serve` of this repository with the copy button fast path's code (http://localhost:5173/, PID 205723, `serve-dogfood-copy-button.log`), started 2026-11-27 for its checkpoint.
-- `showroom serve` of this repository with _`P29`_'s code (http://localhost:5177/, PID 1794602, `serve-dogfood-p29.log`), started 2026-11-27 for _`P29`_'s checkpoint.
-- `showroom serve` of this repository (http://localhost:5176/, `serve-dogfood-p28.log`) and of `p27-check/host` (http://localhost:5175/, `serve-p27-check.log`), started 2026-11-25 at the user's request, kept running across tasks until the user agrees to shut them down (stopped only while a CI run rebuilds `dist/`). Their PIDs: 976812 (5176) and 976814 (5175), started 2026-11-25 14:23. The port 5173 one (PID 1789672) had ended by 2026-11-27, with exit code 143 (SIGTERM).
+- `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
 
 ## History
 
@@ -526,3 +526,14 @@
 - 2026-11-27: _`P29`_ implemented (uncommitted); `npm run ci` green but for _`O146`_ (the `showcase-cs` e2e test, failing on the fixtures' stray .NET build output).
 - 2026-11-27: _`O146`_ resolved at the user's word ("Remove and rerun (Rec.)"): the fixtures' stray .NET build output removed, `project.assets.json` restored, `npm run ci:test-e2e` green; _`P29`_ approved at its checkpoint (option chosen: "Approve and commit").
 - 2026-11-27: Fast path: a code block that scrolls vertically (filling its parent, or a showcase view) moves its copy button left by the scrollbar's room (16 px), always, CSS only (option chosen: "CSS offset (Recommended)").
+- 2026-11-28: blox's `serve` heap exhaustion reproduced on a copy of blox (crash in the cycle after one simulated rebuild of a package's `dist/`), and measured: two sets of frames held per cycle, large development frames, and every Vite build retained upstream (`FINDINGS.md`).
+- 2026-11-28: A stop (processes ended by a `pgrep -f` pattern instead of by PID, all the agent's own) reported; resumed at the user's word ("Resume").
+- 2026-11-28: Spikes for blox's `serve` heap exhaustion (Vite 8.4.0, source map variants, partial rebuilds with the simple rule, and Vite 8.4.0 with `node_modules` sources dropped from the maps in `serve`) run on the copy of blox; results in `./.workflow/.temp/oom-blox/FINDINGS.md`.
+- 2026-11-28: `serve`'s cache folder left on `SIGTERM` traced to Vite's own `SIGTERM` listener calling `process.exit()` (on a copy of the `minimal` fixture); _`P30`_ drafted, and _`L22`_, _`L23`_ recorded.
+- 2026-11-28: _`P30`_'s choices: Q1 "In buildShowcases (Rec.)", Q2 "Serve's cache, per run (Rec.)", Q3 "Register for exit clean-up (Rec.)", Q4 "Run it on blox copy (Rec.)".
+- 2026-11-28: A stop reported: _`P30`_'s zero-context reviewer attempted a Bash call (`echo not-used`), denied, nothing ran; stray-write check clean; review incomplete.
+- 2026-11-28: Resumed at the user's word ("Go on as proposed ..."): a second reviewer for the rest of _`P30`_'s review.
+- 2026-11-28: A second stop reported: _`P30`_'s second reviewer attempted a Bash call (`echo`), denied, nothing ran; stray-write check clean; it had no Grep or Glob tools.
+- 2026-11-28: Resumed at the user's word ("I finish it myself (Rec.)"): the rest of _`P30`_'s review done by the agent, with no more subagents.
+- 2026-11-28: _`P30`_'s review finished by the agent (record: `./.workflow/.temp/review-p30/REVIEW.md`): fixes applied as _`D956`_–_`D958`_ (option chosen: "Apply all (Rec.)"), skips #9, #13 accepted ("Accept skips (Rec.)"), #11 "Widen the JSDoc (Rec.)".
+- 2026-11-28: _`P30`_ approved (option chosen: "Approve and commit (Rec.)").
