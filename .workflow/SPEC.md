@@ -257,6 +257,12 @@ approved 2026-11-24 (option chosen: "Approve and commit (Rec.)"), after its zero
 
 [See Overlays over the page](./SPEC-S19-overlays.md)
 
+## _`S20`_ Source excerpts
+
+approved 2026-11-29 (option chosen: "Approve and commit (Rec.)")
+
+[See Source excerpts](./SPEC-S20-source-excerpts.md)
+
 ## Pitfalls
 
 [See Pitfalls](./SPEC-pitfalls.md)

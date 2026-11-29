@@ -3,10 +3,10 @@
 ## Next session: start here
 
 - **Stage:** implementation: _`P29`_ reloading a showcase frame ([PLAN-P29-reload.md](./PLAN-P29-reload.md)) is implemented (2026-11-27); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D960`_, _`S20`_, _`P31`_, _`O148`_, _`L25`_, _`R71`_, _`H1`_, _`K33`_
+- **Next free:** _`D975`_, _`S21`_, _`P31`_, _`O149`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
 - **Working on:** _`P29`_ reloading a showcase frame, drafted with _`D947`_ and _`R70`_ on _`S12`_ (SPEC-S12-showcase-views.md), and _`D948`_, _`D949`_.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** the user's choice; blox's _`P4.2`_ waits for a release carrying _`P24`_ and _`P25`_ (`PUBLISH.md`, on the user's word).
+- **Next step:** _`S20`_ source excerpts ([SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)) is drafted, its choices Q1–Q4 settled (_`D966`_, _`D972`_–_`D974`_), with _`R71`_ on _`S12`_; approved with _`S12`_'s re-approval and the Glossary's "Source excerpt" and "Region". Next: _`P32`_ (its plan), and _`P31`_ (`serve` on host rebuilds, from blox's report, `./.workflow/.temp/stale-errors-repro/FINDINGS.md`: restart a run on a change made during it, show a run in progress, stop without waiting for the run in progress).
 
 ## Open questions
 
@@ -14,6 +14,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/stale-errors-repro/` (blox's stale-errors report reproduced: the minimal host, the drivers, the logs, `FINDINGS.md`); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 - `./.workflow/.temp/oom-blox/` (blox's bug report, the copy of blox it was reproduced on, the scripts and logs); ask before deleting it.
 - `./.workflow/.temp/ci-copy-button.log`, `serve-dogfood-copy-button.log`, `copy-button-format/` (formatting backup); ask before deleting them.
@@ -543,3 +544,7 @@
 - 2026-11-28: _`P30`_ approved at its checkpoint (option chosen: "Approve and commit"); _`O147`_: the user asked to explore a proper fix first ("Let's explore \"fixing it property\" and then, depending on the cost we'll decide to fix, or just log as open issue, or find some middleground.").
 - 2026-11-28: _`O147`_ explored (`./.workflow/.temp/o147-spike/`): a race in Vite's dependency optimizer (the scan's run never cancelled on close); keeping `serve`'s cache folder registered until exit removed its leftover in 8 of 8 runs (unpatched: 4 of 8 left about 50 MB).
 - 2026-11-28: _`O147`_ resolved by _`D959`_: deferred as _`L24`_ (option chosen: "Known open issue"); a Vite bug report drafted, reproduced without `showroom` (option chosen: "Draft it (Rec.)").
+- 2026-11-29: 0.1.0-alpha.6 published (`/ig-repo publish`): `npm run build` and `npm run ci` green, the package contents and the consumer smoke test checked (`./.workflow/.temp/publish-smoke-alpha6/`), `develop` pushed with the tag `v0.1.0-alpha.6` (GitHub CI green), `master` fast-forwarded and pushed (the showroom deployed), published under `alpha` with `--ignore-scripts` (the user's 2FA code given at once, CI having passed on the commit), `latest` moved to it, and a GitHub prerelease made.
+- 2026-11-29: blox's report of stale build errors in `serve` after a host rebuild (0.1.0-alpha.6) reproduced on the `oom-blox` copy, without touching blox: not permanent, cleared one full run (about 2.5 minutes) after the build; the user accepted the finding (option chosen: "Accept the finding") and chose a fix of three parts for a new plan segment (options chosen: "Restart runs on change", "Show run in progress", "Stop without waiting").
+- 2026-11-29: _`S20`_ source excerpts drafted from the user's proposal, critiqued (regions added, paths relative to the documentation file, implicit inclusion, repeated `source` views); _`S12`_ revised (_`R71`_); Q1 (option chosen: "Anchored, broad (Rec.)", with any whitespace around the comment punctuation), Q2 (the user: "Can we use GitHub slugifier rules"), Q3 ("After include='s (Rec.)"), Q4 ("Allow mixing (Rec.)"); _`K33`_ raised.
+- 2026-11-29: _`S20`_ approved, _`S12`_ re-approved with it (option chosen: "Approve and commit (Rec.)"); the Glossary gains "Source excerpt" and "Region" (option chosen: "Add both (Rec.)").
