@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { FluentProvider, SSRProvider, webLightTheme } from '@fluentui/react-components';
 import type { DocumentationFile } from '../../host/index.js';
-import { getShowcaseSources, scanMarkdown } from '../../markdown/index.js';
+import { getShowcaseSources, isSourceView, scanMarkdown } from '../../markdown/index.js';
 import type { LoadedShowcase, ShownShowcase, ShownVirtualFile } from '../host/index.js';
 import { Markdown } from '../markdown/index.js';
 import { ThemeContext, type ThemeName } from '../theme/index.js';
@@ -144,7 +144,7 @@ describe('app/showcases', () => {
         '```css showcase file=a.css\na {}\n```\n\n```css showcase file=b.css view=markdown\nb {}\n```\n\n```css showcase file=c.css view=none\nc {}\n```';
       const sources = getShowcaseSources(content);
       const virtualFiles = scanMarkdown(_PATH, content)
-        .virtualFiles.filter(({ views }) => views?.[0] !== 'source')
+        .virtualFiles.filter(({ views }) => views?.[0] && !isSourceView(views[0]))
         .map(({ path, offset, views }) => ({ path, documentation: _PATH, offset, views: views!, markdown: sources.get(offset)! }));
       const html = _render(content, [], 'light', virtualFiles);
       // a.css stays an ordinary code block; b.css shows its fence, marker included; c.css is gone

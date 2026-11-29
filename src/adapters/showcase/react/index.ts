@@ -5,7 +5,7 @@
  */
 
 import { basename, resolve } from 'node:path';
-import type { Showcase, ShowcaseView } from '../../../host/index.js';
+import type { Showcase, ShowcaseViewName } from '../../../host/index.js';
 import type { ShowcaseAdapter, ShowcaseBuildRequest, ShowcaseBuildResult, ShowcaseHostCheck, ShowcaseValidation } from '../index.js';
 import { buildTsShowcase, REACT_ENTRY, SHOWCASE_FRAME_ROOT_ID, TS_ENTRY, validateTsShowcaseOptions, type GeneratedModule } from '../ts/index.js';
 import {
@@ -160,7 +160,7 @@ export class ReactShowcaseAdapter implements ShowcaseAdapter {
   /**
    * Its default showcase views: the rendered component
    */
-  readonly defaultViews: readonly ShowcaseView[] = ['demo'];
+  readonly defaultViews: readonly ShowcaseViewName[] = ['demo'];
 
   /**
    * Parsed source files shared between this run's type checks, released in close()

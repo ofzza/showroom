@@ -26,16 +26,21 @@ import type {
   NavigationItem,
   ProjectInformation,
   Showcase,
-  ShowcaseView,
+  ShowcaseSourceView,
+  ShowcaseViewName,
   VirtualFile,
 } from '../../host/index.js';
+import { resolveExcerpt } from '../../excerpts/index.js';
 import { isText, LINKED_FILE_SIDEBAR_LIMIT } from '../../linked-files/index.js';
 import {
+  formatView,
   getFolder,
   isMarkdownPath,
+  isSourceView,
   resolvePath,
   scanMarkdown,
   splitLink,
+  toShowcaseView,
   type MarkdownHeading,
   type MarkdownLink,
   type ScannedShowcase,
@@ -331,7 +336,10 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
   trusted = await _checkShowcases(root, configuration, context, showcases, virtualFiles, issues, options.trust ?? false, report);
   const included = await _checkIncludes(root, documentation, showcases, virtualFiles, outputFolder.relativePath, issues);
   await _checkLinks(root, links, issues);
-  const linkedFiles = await _collectLinkedFiles(root, documentation, links, showcases, included, outputFolder.relativePath, issues);
+  const excerpts = _getExcerpts(showcases, virtualFiles);
+  const wanted = new Set(excerpts.map(({ view }) => view.path));
+  const { linkedFiles, texts } = await _collectLinkedFiles(root, documentation, links, showcases, included, outputFolder.relativePath, issues, wanted);
+  await _resolveExcerpts(root, excerpts, { documentation, virtualFiles, included, linkedFiles, texts }, issues);
 
   // Resolve the navigation showroom.json configures, if any
   let navigation: NavigationItem[] | undefined;
@@ -437,7 +445,7 @@ async function _checkShowcases(
   const listed = configuration.customShowcaseAdapters ?? {};
 
   // The default views the configuration sets, each for a showcase adapter there is
-  const configured = new Map<string, ShowcaseView[]>();
+  const configured = new Map<string, ShowcaseViewName[]>();
   for (const [name, views] of Object.entries(configuration.showcaseViews ?? {})) {
     configured.set(name, typeof views === 'string' ? [views] : views);
     if (!getShowcaseAdapterNames().includes(name) && !Object.hasOwn(listed, name)) {
@@ -575,8 +583,8 @@ async function _checkShowcases(
  * @param error Reports an error at the showcase
  * @returns The showcase with its views, or undefined after an error
  */
-function _resolveViews(showcase: ScannedShowcase, defaults: ShowcaseView[], error: (message: string) => void): Showcase | undefined {
-  const resolved: Showcase = Object.assign(showcase, { views: showcase.views ?? defaults });
+function _resolveViews(showcase: ScannedShowcase, defaults: readonly ShowcaseViewName[], error: (message: string) => void): Showcase | undefined {
+  const resolved: Showcase = Object.assign(showcase, { views: showcase.views ?? defaults.map((name) => toShowcaseView(name, showcase.entry)) });
   // A linked showcase shown inline shows its tabs in the showcase sidebar, whatever its views
   if (resolved.views.includes('none') && resolved.tabs.length > 1 && resolved.display === 'block') {
     error(`A showcase shown with the view "none" can't have "include=", as nothing would show its tabs`);
@@ -584,7 +592,8 @@ function _resolveViews(showcase: ScannedShowcase, defaults: ShowcaseView[], erro
   }
   // Overlays are drawn over the page around a shown showcase frame: only a `demo` view shows one (an inline showcase's too, in the sidebar)
   if (resolved.overlays && !resolved.views.includes('demo')) {
-    error(`A showcase without the view "demo" can't have "overlays", as nothing shows its showcase frame (its views: ${resolved.views.join(', ')})`);
+    const views = resolved.views.map((view) => formatView(view, showcase.documentation, showcase.entry)).join(', ');
+    error(`A showcase without the view "demo" can't have "overlays", as nothing shows its showcase frame (its views: ${views})`);
     return undefined;
   }
   return resolved;
@@ -604,7 +613,7 @@ async function _validateShowcase(
   showcase: ScannedShowcase,
   name: string,
   adapter: ShowcaseAdapter,
-  configured: ReadonlyMap<string, ShowcaseView[]>,
+  configured: ReadonlyMap<string, ShowcaseViewName[]>,
   used: Map<string, Showcase[]>,
   error: (message: string) => void,
 ): Promise<void> {
@@ -640,7 +649,7 @@ async function _validateShowcase(
  * @param views The views set
  * @param issues Issues to add the error to
  */
-function _checkRecordedViews(name: string, views: readonly ShowcaseView[], issues: CheckIssue[]): void {
+function _checkRecordedViews(name: string, views: readonly ShowcaseViewName[], issues: CheckIssue[]): void {
   if (!views.includes('demo')) return;
   const message = `"showcaseViews" gives "${name}" the view "demo", but it records its showcases, which have no showcase frame`;
   issues.push({ severity: 'error', message, path: CONFIGURATION_FILE_NAME });
@@ -791,6 +800,109 @@ async function _getEntryKind(path: string): Promise<'file' | 'folder' | 'missing
 
 // #endregion
 
+// #region Excerpts
+
+/**
+ * Represents a `source` view showing an excerpt, with where its marker is
+ */
+interface _Excerpt {
+  /**
+   * The view, its excerpt's lines filled in place once resolved
+   */
+  view: ShowcaseSourceView & { excerpt: NonNullable<ShowcaseSourceView['excerpt']> };
+  /**
+   * POSIX-style path of the documentation file holding the marker
+   */
+  documentation: string;
+  /**
+   * Line of the marker, from 1
+   */
+  line: number;
+  /**
+   * POSIX-style path of the showcase's entry point (or of the virtual file), which a plain `source` view shows
+   */
+  own: string;
+}
+
+/**
+ * Gets every `source` view showing an excerpt: the showcases' and the virtual files' with no showcase adapter
+ * @param showcases Showcases, as scanned (only a marker's views hold excerpts)
+ * @param virtualFiles Virtual files
+ * @returns The excerpts, in the showcases' then the virtual files' order
+ */
+function _getExcerpts(showcases: readonly ScannedShowcase[], virtualFiles: readonly VirtualFile[]): _Excerpt[] {
+  const holders = [
+    ...showcases.map(({ views, documentation, line, entry }) => ({ views, documentation, line, own: entry })),
+    ...virtualFiles.map(({ views, documentation, line, path }) => ({ views, documentation, line, own: path })),
+  ];
+  return holders.flatMap(({ views, ...where }) =>
+    (views ?? []).flatMap((view) => (isSourceView(view) && view.excerpt ? [{ view: view as _Excerpt['view'], ...where }] : [])),
+  );
+}
+
+/**
+ * Represents the files `check` found that an excerpt can show, and those whose failure is reported already
+ */
+interface _ExcerptFiles {
+  /**
+   * Documentation files, shown from their content
+   */
+  documentation: readonly DocumentationFile[];
+  /**
+   * Virtual files, shown from their content
+   */
+  virtualFiles: readonly VirtualFile[];
+  /**
+   * The included files: those that failed are reported already
+   */
+  included: _IncludedFiles;
+  /**
+   * The linked files, which the showroom shows only when text
+   */
+  linkedFiles: readonly LinkedFile[];
+  /**
+   * The text of the text linked files excerpts show, by path, as _collectLinkedFiles() read it
+   */
+  texts: ReadonlyMap<string, string>;
+}
+
+/**
+ * Resolves every excerpt, filling its lines (see resolveExcerpt()): of a virtual file's or a documentation file's content, or of a text linked
+ * file's. An excerpt of any other file is an error, as the showroom can't show it (a linked file that isn't text or is larger than the showcase
+ * sidebar's limit, a file `check` left out), but for a file whose failure is reported already (an included file that failed, a linked entry point
+ * that is missing or a folder), which is never read. Each error is at the marker's line, and leaves the excerpt with no lines.
+ * @param root Path of the host repository's root
+ * @param excerpts The excerpts
+ * @param files The files excerpts can show
+ * @param issues Issues to add the errors to
+ */
+async function _resolveExcerpts(root: string, excerpts: readonly _Excerpt[], files: _ExcerptFiles, issues: CheckIssue[]): Promise<void> {
+  const contents = new Map([...files.documentation, ...files.virtualFiles].map((file) => [file.path, file.content]));
+  const linked = new Map(files.linkedFiles.map((file) => [file.path, file]));
+  for (const { view, documentation, line, own } of excerpts) {
+    const written = `"${formatView(view, documentation, own)}"`;
+    const error = (message: string): void => void issues.push({ severity: 'error', message, path: documentation, line });
+    const text = contents.get(view.path) ?? files.texts.get(view.path);
+    if (text === undefined) {
+      if (files.included.failed.has(view.path) || (await _getEntryKind(join(root, view.path))) !== 'file') continue;
+      error(
+        linked.has(view.path)
+          ? `The view ${written} shows an excerpt of "${view.path}", which isn't text or is larger than 1 MB, so the showroom can't show it`
+          : `The view ${written} shows an excerpt of "${view.path}", which the showroom doesn't copy, so it can't show it`,
+      );
+      continue;
+    }
+    const resolved = resolveExcerpt(text, view.excerpt.selectors);
+    if ('error' in resolved) {
+      error(`The view ${written} picks no lines of "${view.path}": ${resolved.error}`);
+      continue;
+    }
+    view.excerpt.lines = resolved.lines;
+  }
+}
+
+// #endregion
+
 // #region Links
 
 /**
@@ -846,7 +958,7 @@ async function _checkLinks(root: string, links: _FoundLink[], issues: CheckIssue
  * Collects the linked files: the files the links, images and linked showcases' entry points name, and the included real files that passed their
  * check, ignored or not, except documentation files, folders and missing files (warned or errored about already). A file in the output folder, which `build` empties, and a file whose real path (following
  * symbolic links) is outside the host repository are warned about, and left out. Each file's text-ness is decided from its content, read only up
- * to the showcase sidebar's limit.
+ * to the showcase sidebar's limit; the text of the files an excerpt shows is kept from that same read (D1002).
  * @param root Path of the host repository's root
  * @param documentation Documentation files
  * @param links Links and images, with the documentation file holding each
@@ -854,7 +966,8 @@ async function _checkLinks(root: string, links: _FoundLink[], issues: CheckIssue
  * @param included The included files: those that passed are linked files too, and those that failed are left out with no warning
  * @param outputFolder POSIX-style path of the output folder, relative to the root
  * @param issues Issues to add the warnings to
- * @returns The linked files, sorted by path
+ * @param wanted POSIX-style paths of the files whose text to keep, where they are text linked files (the files excerpts show)
+ * @returns The linked files, sorted by path, and the text of the wanted ones that are text
  */
 async function _collectLinkedFiles(
   root: string,
@@ -864,7 +977,8 @@ async function _collectLinkedFiles(
   included: _IncludedFiles,
   outputFolder: string,
   issues: CheckIssue[],
-): Promise<LinkedFile[]> {
+  wanted: ReadonlySet<string> = new Set(),
+): Promise<{ linkedFiles: LinkedFile[]; texts: Map<string, string> }> {
   // The paths named, with where each was first named: the included files that passed first, which no warning concerns
   const named = new Map<string, { documentation: string; line: number }>(included.passed);
   const documentationPaths = new Set(documentation.map((file) => file.path.toLowerCase()));
@@ -879,6 +993,7 @@ async function _collectLinkedFiles(
 
   // The files among them
   const linkedFiles: LinkedFile[] = [];
+  const texts = new Map<string, string>();
   const realRoot = await realpath(root);
   for (const [path, { documentation: from, line }] of named) {
     const warn = (message: string): void => void issues.push({ severity: 'warning', message, path: from, line });
@@ -894,9 +1009,12 @@ async function _collectLinkedFiles(
       warn(`Linked file "${path}" is outside the host repository (through a symbolic link); it isn't copied into the showroom`);
       continue;
     }
-    linkedFiles.push({ path, size: info.size, text: info.size <= LINKED_FILE_SIDEBAR_LIMIT && isText(await _readStart(join(root, path), info.size)) });
+    const content = info.size <= LINKED_FILE_SIDEBAR_LIMIT ? await _readStart(join(root, path), info.size) : undefined;
+    const text = content !== undefined && isText(content);
+    if (text && wanted.has(path)) texts.set(path, new TextDecoder().decode(content));
+    linkedFiles.push({ path, size: info.size, text });
   }
-  return linkedFiles.sort((a, b) => _compare(a.path, b.path));
+  return { linkedFiles: linkedFiles.sort((a, b) => _compare(a.path, b.path)), texts };
 }
 
 /**

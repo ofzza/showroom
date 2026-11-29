@@ -5,6 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Showcase, VirtualFile } from '../../../host/index.js';
+import { check } from '../../../cli/check/index.js';
 import { createTestProject } from '../../../testing/index.js';
 import type { ShowcaseAdapter, ShowcaseBuildRequest } from '../index.js';
 import { HtmlShowcaseAdapter, isHtmlPage, skipHtmlSpaceAndComments, wrapHtmlFragment } from './index.js';
@@ -182,6 +183,16 @@ describe('adapters/showcase/html', () => {
       ]);
       expect(result.files![2].content).toBeInstanceOf(Uint8Array);
       expect(result.reads).toEqual(['demos/page.html', 'README.md', 'demos/page.css', 'demos/README.md']);
+    });
+
+    it('Copies the files its source views name next to the page, as included files', async () => {
+      // D991: a source view's file joins the showcase's included files, here as check gives them on the showcase-excerpts fixture
+      const root = fileURLToPath(new URL('../../../../test/fixtures/showcase-excerpts', import.meta.url));
+      const showcase = (await check(root, { trust: true })).host!.showcases[1];
+      expect(showcase.include).toEqual(['demo/lib.js', 'demo/styles.css']);
+      const result = await adapter.build({ ...request(showcase), root, scratchFolder: root });
+      expect(result.issues).toBeUndefined();
+      expect(result.files?.map(({ path }) => path)).toEqual(['index.html', 'lib.js', 'styles.css']);
     });
 
     it('Fails on an included file landing where a named virtual file does, and on one it cannot read', async () => {

@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { reflect } from '@ofzza/tsschema';
 import type { TSSchemaModelPropertyDescriptor, TSSchemaTypeDescriptor } from '@ofzza/tsschema';
-import type { Showcase, ShowcaseView } from '../../../host/index.js';
+import type { Showcase, ShowcaseViewName } from '../../../host/index.js';
 import { THEME_ATTRIBUTE } from '../../../frame/index.js';
 import type { ShowcaseAdapter, ShowcaseBuildIssue, ShowcaseBuildRequest, ShowcaseBuildResult, ShowcaseValidation } from '../index.js';
 
@@ -680,7 +680,7 @@ export class JsonSchemaShowcaseAdapter implements ShowcaseAdapter {
   /**
    * Its default showcase views: its diagram
    */
-  readonly defaultViews: readonly ShowcaseView[] = ['demo'];
+  readonly defaultViews: readonly ShowcaseViewName[] = ['demo'];
 
   /**
    * Validates a showcase: it takes no options, and its entry point must be a `json` code block, or a linked `.json` file; its content is read by the

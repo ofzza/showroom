@@ -93,6 +93,11 @@ describe('configuration', () => {
         'showroom.json: "showcaseViews" of "react": repeated view "demo"',
         'showroom.json: "showcaseViews" of "x": the view "none" can\'t be combined with other views',
       ]);
+      // D969: per showcase adapter, not per file, so it names neither a file nor an excerpt
+      expect(validateConfiguration({ stack: 'typescript', showcaseViews: { ts: 'source#setup', html: ['demo', 'source:lib.ts'] } }).errors).toEqual([
+        'showroom.json: "showcaseViews" of "ts": "source#setup" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"',
+        'showroom.json: "showcaseViews" of "html": "source:lib.ts" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"',
+      ]);
     });
   });
 

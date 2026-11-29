@@ -10,6 +10,8 @@ import { LINKED_FILE_SIDEBAR_LIMIT } from '../../linked-files/index.js';
 import { copyFixture, createCanaryHost, createScratchFolder } from '../../testing/index.js';
 import { DotNetStackAdapter, TypeScriptStackAdapter } from '../../adapters/stack/index.js';
 import { BUILT_IN_DOCUMENTATION } from '../../configuration/index.js';
+import type { ShowcaseView } from '../../host/index.js';
+import { getViewName, isSourceView } from '../../markdown/index.js';
 import { check, checkHost, type TrustRequest } from './index.js';
 
 /**
@@ -506,7 +508,14 @@ describe('cli/check', () => {
       }
       expect(host?.virtualFiles.map(({ offset: _offset, ...file }) => file)).toEqual([
         { path: 'README.showcase-1.html', named: false, showcase: 'README.md#1', content: '<p class="hello">Hello</p>', documentation: 'README.md', line: 3 },
-        { path: 'styles.css', named: true, views: ['source'], content: '.hello { color: red; }', documentation: 'README.md', line: 7 },
+        {
+          path: 'styles.css',
+          named: true,
+          views: [{ kind: 'source', path: 'styles.css' }],
+          content: '.hello { color: red; }',
+          documentation: 'README.md',
+          line: 7,
+        },
         {
           path: 'docs/guide.showcase-1.html',
           named: false,
@@ -602,7 +611,7 @@ describe('cli/check', () => {
       // The showcase-views fixture sets html's and the custom bare showcase adapter's defaults in showroom.json; the custom plain one declares its own
       const { passed, issues, host } = await check(_fixture('showcase-views'), { trust: true });
       expect({ passed, issues }).toEqual({ passed: true, issues: [] });
-      expect(host!.showcases.map(({ adapter, views }) => `${adapter}: ${views.join(',')}`)).toEqual([
+      expect(host!.showcases.map(({ adapter, views }) => `${adapter}: ${views.map(getViewName).join(',')}`)).toEqual([
         'html: source,demo',
         'html: console',
         'ts: source,console',
@@ -615,7 +624,7 @@ describe('cli/check', () => {
         'html: source,console',
         'html: none',
       ]);
-      expect(host!.virtualFiles.filter(({ named }) => named).map(({ path, views }) => `${path}: ${views!.join(',')}`)).toEqual([
+      expect(host!.virtualFiles.filter(({ named }) => named).map(({ path, views }) => `${path}: ${views!.map(getViewName).join(',')}`)).toEqual([
         'notes.css: source',
         'shown.css: markdown',
         'hidden.css: none',
@@ -663,7 +672,7 @@ describe('cli/check', () => {
           const result = await check(host.path, options);
           expect(result).toMatchObject({ passed: true, trusted: false });
           // The custom showcase adapter's showcase gets the views of its marker, else showcaseViews', else demo (D754)
-          expect(result.host?.showcases.map(({ adapter, views }) => [adapter, views])).toEqual([
+          expect(result.host?.showcases.map(({ adapter, views }) => [adapter, views.map(getViewName)])).toEqual([
             ['ts', ['source', 'console']],
             ['html', ['demo']],
             ['canary', ['demo']],
@@ -964,7 +973,7 @@ describe('cli/check', () => {
       expect(result.issues).toEqual([
         { severity: 'warning', message: 'Showcase adapter "node-run": 11 showcases, stack typescript, project showcase-recorded-host' },
       ]);
-      expect(result.host!.showcases[0].views).toEqual(['source', 'console']);
+      expect(result.host!.showcases[0].views).toEqual([{ kind: 'source', path: result.host!.showcases[0].entry }, 'console']);
     });
 
     it('Refuses the view "demo" on a recorded showcase, by its marker or showroom.json\'s "showcaseViews"', async () => {
@@ -1006,6 +1015,151 @@ describe('cli/check', () => {
             'without "demo" (its showcases have no showcase frame)',
           path: 'showroom.json',
         });
+      } finally {
+        await scratch.remove();
+      }
+    });
+  });
+
+  describe('Source excerpts', () => {
+    // Source views naming other files and excerpts (S20, P32.1): resolved on the showcase-excerpts fixture (every form) and the
+    // showcase-excerpts-errors one (every resolution error, each at its marker's line), and on scratch copies for the files check never reads.
+
+    /**
+     * Gets a showcase's or virtual file's views, written as `<path>#<selectors>:<lines>` for an excerpt, `<path>` for a plain source view
+     * @param views The views
+     * @returns The views, as text
+     */
+    const _written = (views: readonly ShowcaseView[] = []) =>
+      views.map((view) =>
+        isSourceView(view)
+          ? `${view.path}${view.excerpt ? `#${view.excerpt.selectors}:${view.excerpt.lines.map(({ from, to }) => `${from}-${to}`).join(',')}` : ''}`
+          : view,
+      );
+
+    it('Resolves the lines of every excerpt, and includes the files the views name', async () => {
+      const { passed, issues, host } = await check(_fixture('showcase-excerpts'), { trust: true });
+      expect({ passed, issues }).toEqual({ passed: true, issues: [] });
+      expect(host!.showcases.map(({ views }) => _written(views))).toEqual([
+        ['README.showcase-1.html#L1+setup:1-1,3-5', 'demo'],
+        ['demo/page.html#body:7-10', 'demo/lib.js#setup+L12:3-4,12-12', 'demo/styles.css#theme:2-4', 'demo/lib.js', 'demo'],
+        ['demo/lib.js#theme-helpers:8-10'],
+        ['demo/notes.txt#L2:2-2', 'demo'],
+        ['widget.js#make:2-2', 'demo'],
+        ['docs/guide.md#L1+L3:1-1,3-3', 'demo'],
+      ]);
+      // Each file once, after include='s, a file include= lists keeping its place (D978, D991, D1001)
+      expect(host!.showcases.map(({ include, tabs }) => ({ include, tabs }))).toEqual([
+        { include: [], tabs: [{ kind: 'source' }] },
+        {
+          include: ['demo/lib.js', 'demo/styles.css'],
+          tabs: [{ kind: 'source' }, { kind: 'file', path: 'demo/lib.js' }, { kind: 'file', path: 'demo/styles.css' }],
+        },
+        { include: ['demo/lib.js'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'demo/lib.js' }] },
+        { include: ['demo/notes.txt'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'demo/notes.txt' }, { kind: 'markdown' }] },
+        { include: ['widget.js'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'widget.js' }] },
+        { include: ['docs/guide.md'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'docs/guide.md' }] },
+      ]);
+      expect(host!.virtualFiles.filter(({ named }) => named).map(({ path, views }) => [path, _written(views)])).toEqual([
+        ['notes.css', ['notes.css#theme:2-4', 'markdown']],
+        ['widget.js', ['widget.js']],
+      ]);
+      expect(host!.linkedFiles.map(({ path }) => path)).toEqual(['demo/lib.js', 'demo/notes.txt', 'demo/page.html', 'demo/styles.css']);
+    });
+
+    it('Resolves excerpts without trust, as reading files runs nothing of the host repository', async () => {
+      const { host } = await check(_fixture('showcase-excerpts'));
+      expect(_written(host!.showcases[1].views)[1]).toBe('demo/lib.js#setup+L12:3-4,12-12');
+    });
+
+    it("Reports each excerpt that can't be resolved at its marker's line, a file whose failure is reported already once", async () => {
+      const { passed, issues, host } = await check(_fixture('showcase-excerpts-errors'), { trust: true });
+      expect(passed).toBe(false);
+      expect(host).toBeUndefined();
+      expect(issues.map(({ path, line, message }) => `${path}:${line}: ${message}`)).toEqual([
+        'README.md:65: Line range "L0" names line 0; lines are numbered from 1 in "source#L0", in showcase marker "showcase view=source#L0,demo"',
+        // D991: the html showcase adapter refuses a named file outside its entry point's folder, as it does an included one
+        'docs/outside.md:5: The html showcase adapter can\'t include "lib.js": it must be inside the entry point\'s folder ("docs")',
+        'README.md:59: Included file "missing.js" not found',
+        'README.md:5: The view "source:lib.js#L99" picks no lines of "lib.js": line 99 is past the file\'s end (8 lines)',
+        'README.md:11: The view "source:lib.js#missing" picks no lines of "lib.js": no region is named "missing"',
+        'README.md:17: The view "source:lib.js#empty" picks no lines of "lib.js": the region "empty" at line 7 is empty',
+        'README.md:23: The view "source:lib.js#b+a" picks no lines of "lib.js": "a" comes before "b" in the file; list the selectors in the file\'s order',
+        'README.md:29: The view "source:lib.js#a+L2" picks no lines of "lib.js": "L2" overlaps "a"',
+        'README.md:35: The view "source:twice.js#same" picks no lines of "twice.js": 2 regions are named "same", at lines 1, 4',
+        'README.md:41: The view "source:unbalanced.js#open" picks no lines of "unbalanced.js": the region started at line 1 has no end, so its regions can\'t be told apart',
+        'README.md:47: The view "source:stray.js#a" picks no lines of "stray.js": the region end at line 4 has no start, so its regions can\'t be told apart',
+        'README.md:53: The view "source:image.gif#L1" shows an excerpt of "image.gif", which isn\'t text or is larger than 1 MB, so the showroom can\'t show it',
+        'README.md:71: The view "source#L2" picks no lines of "README.showcase-11.html": line 2 is past the file\'s end (1 line)',
+      ]);
+    });
+
+    it("Refuses an excerpt of a text file over the showcase sidebar's limit, but shows it whole", async () => {
+      const host = await copyFixture('showcase-excerpts');
+      try {
+        await writeFile(join(host.path, 'demo', 'notes.txt'), 'a\n'.repeat(LINKED_FILE_SIDEBAR_LIMIT / 2 + 1));
+        expect((await check(host.path, { trust: true })).issues).toEqual([
+          {
+            severity: 'error',
+            message:
+              'The view "source:demo/notes.txt#L2" shows an excerpt of "demo/notes.txt", which isn\'t text or is larger than 1 MB, so the showroom can\'t show it',
+            path: 'README.md',
+            line: 22,
+          },
+        ]);
+        const readme = join(host.path, 'README.md');
+        await writeFile(readme, (await readFile(readme, 'utf8')).replace('view=source:demo/notes.txt#L2,demo', 'view=source:demo/notes.txt,demo'));
+        expect((await check(host.path, { trust: true })).issues).toEqual([]);
+      } finally {
+        await host.remove();
+      }
+    });
+
+    it('Never reads a file check leaves out: in the output folder, or outside the host repository through a symbolic link', async () => {
+      // D999: a linked entry point left out is an error once its excerpt needs it; an included file left out is reported once, by its own error
+      const host = await copyFixture('showcase-excerpts');
+      const outside = await createScratchFolder('outside-');
+      try {
+        await writeFile(join(outside.path, 'page.html'), '<p>Outside</p>\n');
+        await rm(join(host.path, 'demo', 'page.html'));
+        await symlink(join(outside.path, 'page.html'), join(host.path, 'demo', 'page.html'));
+        const linked = await check(host.path, { trust: true });
+        expect(linked.issues.filter(({ severity }) => severity === 'error')).toEqual([
+          {
+            severity: 'error',
+            message: 'The view "source#body" shows an excerpt of "demo/page.html", which the showroom doesn\'t copy, so it can\'t show it',
+            path: 'README.md',
+            line: 16,
+          },
+        ]);
+        const folder = await check(host.path, { trust: true, outDir: join(host.path, 'demo') });
+        expect(folder.issues.filter(({ severity, line }) => severity === 'error' && line === 16).map(({ message }) => message)).toEqual([
+          'Included file "demo/lib.js" is in the output folder, which `showroom build` empties',
+          'Included file "demo/styles.css" is in the output folder, which `showroom build` empties',
+          'The view "source#body" shows an excerpt of "demo/page.html", which the showroom doesn\'t copy, so it can\'t show it',
+        ]);
+      } finally {
+        await host.remove();
+        await outside.remove();
+      }
+    });
+
+    it('Takes repeated source views on a recorded showcase', async () => {
+      const scratch = await copyFixture('showcase-recorded');
+      try {
+        const readme = join(scratch.path, 'README.md');
+        await writeFile(
+          readme,
+          `${await readFile(readme, 'utf8')}\n[Again](./scripts/linked.mjs 'showcase=node-run block view=source,source#L1,source,console')\n`,
+        );
+        const result = await check(scratch.path, { trust: true });
+        expect(result.passed).toBe(true);
+        expect(_written(result.host!.showcases.filter(({ documentation }) => documentation === 'README.md').at(-1)!.views)).toEqual([
+          'scripts/linked.mjs',
+          'scripts/linked.mjs#L1:1-1',
+          'scripts/linked.mjs',
+          'console',
+        ]);
       } finally {
         await scratch.remove();
       }

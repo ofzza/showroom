@@ -4,7 +4,7 @@
  * adapters and the loading of custom ones are internal (`./registry/`), never re-exported.
  */
 
-import type { ProjectInformation, Showcase, ShowcaseView, VirtualFile } from '../../host/index.js';
+import type { ProjectInformation, Showcase, ShowcaseViewName, VirtualFile } from '../../host/index.js';
 
 // #region Validation
 
@@ -364,9 +364,10 @@ export interface ShowcaseHostCopyContent {
 export interface ShowcaseAdapter {
   /**
    * Its default showcase views, for its showcases shown as blocks whose marker has no `view=` and whose showcase adapter `showroom.json`'s
-   * `showcaseViews` doesn't list: at least one view, none repeated, `none` alone; `['demo']` if not given
+   * `showcaseViews` doesn't list: at least one view's name (never a file or an excerpt, which only a marker's `view=` names; `source` shows the
+   * entry point), none repeated, `none` alone; `['demo']` if not given
    */
-  readonly defaultViews?: readonly ShowcaseView[];
+  readonly defaultViews?: readonly ShowcaseViewName[];
   /**
    * True if its showcases are recorded: they have no showcase frame, so `view=demo` is an error on them, and its `defaultViews` must be given,
    * without `demo`; its build results carry a recording in place of `page` and `files`

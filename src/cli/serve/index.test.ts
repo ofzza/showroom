@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { CheckIssue, CheckResult } from '../check/index.js';
 import type { HostInformation, LinkedFile } from '../../host/index.js';
 import { getShowcaseFrameFolder, type ShowcaseFrame } from '../../showcases/index.js';
+import { getViewName } from '../../markdown/index.js';
 import { getShownHostInformation } from '../../vite/index.js';
 import type { ShownHostInformation, ShownIssue } from '../../app/host/index.js';
 import {
@@ -359,7 +360,18 @@ describe('cli/serve', () => {
       expect(getShownChange(shown('a', ['u1']), { ...shown('a', ['u1']), navigation: [{ kind: 'page', label: 'Home', path: '' }] })).toBe('reload');
       // A showcase's views, or a shown virtual file
       const next = shown('a', ['u1']);
-      expect(getShownChange(shown('a', ['u1']), { ...next, showcases: [{ ...next.showcases[0], views: ['source'] }] })).toBe('reload');
+      expect(getShownChange(shown('a', ['u1']), { ...next, showcases: [{ ...next.showcases[0], views: [{ kind: 'source', path: 'a.html' }] }] })).toBe(
+        'reload',
+      );
+      // An excerpt's lines, moved by an edit of its file (D982)
+      const excerpt = (from: number) => ({
+        ...next,
+        showcases: [
+          { ...next.showcases[0], views: [{ kind: 'source' as const, path: 'a.html', excerpt: { selectors: 'demo', lines: [{ from, to: from }] } }] },
+        ],
+      });
+      expect(getShownChange(excerpt(2), excerpt(2))).toBe('none');
+      expect(getShownChange(excerpt(2), excerpt(3))).toBe('reload');
       const file = { path: 'a.css', documentation: 'README.md', offset: 0, views: ['none' as const], markdown: '```css showcase file=a.css view=none\n```' };
       expect(getShownChange(shown('a', ['u1']), { ...next, virtualFiles: [file] })).toBe('reload');
     });
@@ -430,7 +442,7 @@ describe('cli/serve', () => {
       });
       await watcher.update();
       expect(watcher.getHost().trusted).toBe(false);
-      expect(watcher.getHost().showcases.map(({ views, url }) => ({ views, url }))).toEqual([{ views: ['source'], url: undefined }]);
+      expect(watcher.getHost().showcases.map(({ views, url }) => ({ views: views.map(getViewName), url }))).toEqual([{ views: ['source'], url: undefined }]);
     });
 
     it('Reloads, with the new data, when the shown host information changed', async () => {

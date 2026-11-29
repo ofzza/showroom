@@ -10,8 +10,11 @@ import type {
   Showcase,
   ShowcaseDisplay,
   ShowcaseKind,
+  ShowcaseExcerpt,
+  ShowcaseSourceView,
   ShowcaseTab,
   ShowcaseView,
+  ShowcaseViewName,
   VirtualFile,
 } from './index.js';
 
@@ -41,7 +44,8 @@ describe('host', () => {
   });
 
   it('Limits showcase views to the five views, required on a showcase and optional on a virtual file', () => {
-    expectTypeOf<ShowcaseView>().toEqualTypeOf<'markdown' | 'source' | 'demo' | 'console' | 'none'>();
+    expectTypeOf<ShowcaseViewName>().toEqualTypeOf<'markdown' | 'source' | 'demo' | 'console' | 'none'>();
+    expectTypeOf<ShowcaseView>().toEqualTypeOf<'markdown' | 'demo' | 'console' | 'none' | ShowcaseSourceView>();
     expectTypeOf<Showcase['views']>().toEqualTypeOf<ShowcaseView[]>();
     expectTypeOf<ShowcaseTab>().toEqualTypeOf<{ kind: 'source' } | { kind: 'markdown' } | { kind: 'file'; path: string }>();
     expectTypeOf<Showcase['tabs']>().toEqualTypeOf<ShowcaseTab[]>();
@@ -60,6 +64,17 @@ describe('host', () => {
       // @ts-expect-error Views are named, and case-sensitive
       views: ['Demo'],
     };
+  });
+
+  it('Gives a source view its file and, optionally, its excerpt', () => {
+    expectTypeOf<ShowcaseSourceView>().toEqualTypeOf<{ kind: 'source'; path: string; excerpt?: ShowcaseExcerpt }>();
+    expectTypeOf<ShowcaseExcerpt>().toEqualTypeOf<{ selectors: string; lines: { from: number; to: number }[] }>();
+    const _views: ShowcaseView[] = [
+      { kind: 'source', path: 'a.ts' },
+      { kind: 'source', path: 'lib.ts', excerpt: { selectors: 'setup+L4', lines: [] } },
+    ];
+    // @ts-expect-error A source view names its file: a plain `source` is the entry point's, resolved by the scan or check
+    const _plain: ShowcaseView[] = ['source'];
   });
 
   it('Survives a JSON round trip unchanged', () => {

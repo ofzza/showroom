@@ -14,6 +14,7 @@ import type { ShowcaseBuildFile } from '../adapters/showcase/index.js';
 import type { HostInformation, LinkedFile, ShowcaseView, VirtualFile } from '../host/index.js';
 import { LINKED_FILES_FOLDER } from '../linked-files/index.js';
 import { MERMAID_FOLDER, getMermaidDir, getShowcaseFrameHash, type ShowcaseFrame } from '../showcases/index.js';
+import { check } from '../cli/check/index.js';
 import { createScratchFolder, type ScratchFolder } from '../testing/index.js';
 import {
   HOST_MODULE_ID,
@@ -259,20 +260,31 @@ describe('vite', () => {
     expect(shown.trusted).toBe(false);
     // D741 and D754 (.workflow/SPEC-S14-trust.md): no showcase frame, no checks, no issues, no build status mark, even when given
     expect(shown.showcases.map(({ views, url, checks, issues, buildMark }) => ({ views, url, checks, issues, buildMark }))).toEqual([
-      { views: ['source'], url: undefined, checks: [], issues: [], buildMark: false },
-      { views: ['source'], url: undefined, checks: [], issues: [], buildMark: false },
+      { views: [{ kind: 'source', path: 'README.showcase-1.html' }], url: undefined, checks: [], issues: [], buildMark: false },
+      { views: [{ kind: 'source', path: 'demo.html' }], url: undefined, checks: [], issues: [], buildMark: false },
     ]);
     expect(getShownHostInformation(_HOST, { frames: _FRAMES, trusted: true }).trusted).toBe(true);
   });
 
   it('Gets the views of a showcase without trust: its source, and its markdown where it has one', () => {
-    expect(getUntrustedViews(['demo'])).toEqual(['source']);
-    expect(getUntrustedViews(['demo', 'console'])).toEqual(['source']);
-    expect(getUntrustedViews(['source', 'console'])).toEqual(['source']);
-    expect(getUntrustedViews(['markdown', 'demo'])).toEqual(['markdown', 'source']);
-    expect(getUntrustedViews(['demo', 'markdown', 'source'])).toEqual(['source', 'markdown']);
-    expect(getUntrustedViews(['markdown'])).toEqual(['markdown']);
-    expect(getUntrustedViews(['none'])).toEqual(['none']);
+    const source: ShowcaseView = { kind: 'source', path: 'a.ts' };
+    const untrusted = (views: ShowcaseView[]) => getUntrustedViews(views, 'a.ts');
+    expect(untrusted(['demo'])).toEqual([source]);
+    expect(untrusted(['demo', 'console'])).toEqual([source]);
+    expect(untrusted([source, 'console'])).toEqual([source]);
+    expect(untrusted(['markdown', 'demo'])).toEqual(['markdown', source]);
+    // D1000: a plain source view already there stands for them
+    expect(untrusted(['demo', 'markdown', source])).toEqual(['markdown', source]);
+    expect(untrusted(['markdown'])).toEqual(['markdown']);
+    expect(untrusted(['none'])).toEqual(['none']);
+  });
+
+  it("Keeps a showcase's source views naming a file or an excerpt without trust, adding its plain source view where it has none", () => {
+    // D981, D1000: reading files runs nothing of the host repository, so they are kept as they are
+    const excerpt: ShowcaseView = { kind: 'source', path: 'a.ts', excerpt: { selectors: 'setup', lines: [{ from: 2, to: 4 }] } };
+    const other: ShowcaseView = { kind: 'source', path: 'lib.ts' };
+    expect(getUntrustedViews([excerpt, 'demo', other, 'console'], 'a.ts')).toEqual([excerpt, { kind: 'source', path: 'a.ts' }, other]);
+    expect(getUntrustedViews([other, other, 'console'], 'a.ts')).toEqual([other, other, { kind: 'source', path: 'a.ts' }]);
   });
 
   it('Gives each shown showcase its checks and issues, by id', () => {
@@ -307,12 +319,12 @@ describe('vite', () => {
       ..._HOST,
       documentation: [{ path: 'README.md', kind: 'readme', extension: '.md', content }],
       showcases: [
-        { ..._HOST.showcases[0], offset: content.indexOf('```'), views: ['source'] },
+        { ..._HOST.showcases[0], offset: content.indexOf('```'), views: [{ kind: 'source', path: 'README.showcase-1.html' }] },
         { ..._HOST.showcases[1], documentation: 'README.md', display: 'block', offset: content.indexOf('[demo]'), views: ['console'] },
       ],
     };
     const [source, console] = getShownHostInformation(host, { frames: _FRAMES, trusted: true }).showcases;
-    expect(source).toMatchObject({ views: ['source'], markdown: '```html showcase view=source\n<p>1</p>\n```' });
+    expect(source).toMatchObject({ views: [{ kind: 'source', path: 'README.showcase-1.html' }], markdown: '```html showcase view=source\n<p>1</p>\n```' });
     // Its page is never loaded, so it has no URL (D574)
     expect(source).not.toHaveProperty('url');
     expect(console).toMatchObject({ views: ['console'], markdown: '[demo](demo.html "showcase block view=console")' });
@@ -337,8 +349,8 @@ describe('vite', () => {
 
   it('Checks which views load a showcase frame', () => {
     expect(loadsShowcaseFrame(['demo'])).toBe(true);
-    expect(loadsShowcaseFrame(['source', 'console'])).toBe(true);
-    expect(loadsShowcaseFrame(['markdown', 'source'])).toBe(false);
+    expect(loadsShowcaseFrame([{ kind: 'source', path: 'a.ts' }, 'console'])).toBe(true);
+    expect(loadsShowcaseFrame(['markdown', { kind: 'source', path: 'a.ts' }])).toBe(false);
     expect(loadsShowcaseFrame(['none'])).toBe(false);
   });
 
@@ -358,7 +370,7 @@ describe('vite', () => {
       documentation: [{ path: 'README.md', kind: 'readme', extension: '.md', content }],
       virtualFiles: [
         ..._HOST.virtualFiles,
-        file('a.css', ['source'], '```css showcase file=a.css'),
+        file('a.css', [{ kind: 'source', path: 'a.css' }], '```css showcase file=a.css'),
         file('b.css', ['markdown'], '```css showcase file=b.css'),
         file('c.css', ['none'], '```css showcase file=c.css'),
       ],
@@ -468,6 +480,26 @@ describe('vite', () => {
         ['Makefile', await hash('Makefile')],
       ]),
     );
+  });
+
+  it('Carries the excerpts, and hashes the files source views name as included files', async () => {
+    // D1001: check includes them (D978), so they are tabs, hashed like any included text file
+    const root = fileURLToPath(new URL('../../test/fixtures/showcase-excerpts', import.meta.url));
+    const { host } = await check(root, { trust: true });
+    const shown = getShownHostInformation(host!, { frames: new Map(), trusted: true });
+    expect(shown.showcases.map(({ views }) => views)).toEqual(host!.showcases.map(({ views }) => views));
+    expect(shown.showcases[1].views[1]).toEqual({
+      kind: 'source',
+      path: 'demo/lib.js',
+      excerpt: {
+        selectors: 'setup+L12',
+        lines: [
+          { from: 3, to: 4 },
+          { from: 12, to: 12 },
+        ],
+      },
+    });
+    expect([...(await getTabFileHashes(root, host!)).keys()].sort()).toEqual(['demo/lib.js', 'demo/notes.txt', 'demo/page.html', 'demo/styles.css']);
   });
 
   it("Emits the showcase frames' files into the build", () => {

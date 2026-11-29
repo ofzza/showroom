@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { ShownShowcase } from '../../app/host/index.js';
 import type { CheckOptions } from '../check/index.js';
+import { getViewName } from '../../markdown/index.js';
 import { getCacheFolder, getRegisteredRunFolders } from '../../processes/index.js';
 import { serve } from './index.js';
 
@@ -124,7 +125,7 @@ describe('cli/serve (serve)', () => {
       showcases: ShownShowcase[];
     };
     expect(shown.trusted).toBe(false);
-    expect(shown.showcases.map(({ views, url: frame }) => ({ views, frame }))).toEqual([
+    expect(shown.showcases.map(({ views, url: frame }) => ({ views: views.map(getViewName), frame }))).toEqual([
       { views: ['source'], frame: undefined },
       { views: ['source'], frame: undefined },
       { views: ['source'], frame: undefined },
@@ -230,7 +231,7 @@ describe('cli/serve (serve)', () => {
     const source = await fetchHostModule(served.url);
     const host = JSON.parse(/export default ([\s\S]*?);\s*export const issues/.exec(source)![1]) as { showcases: ShownShowcase[] };
     const first = host.showcases.find(({ id }) => id === 'README.md#1')!;
-    expect(first).toMatchObject({ checks: ['syntax', 'runtime'], issues: [], views: ['source', 'console'] });
+    expect(first).toMatchObject({ checks: ['syntax', 'runtime'], issues: [], views: [{ kind: 'source', path: 'README.showcase-1.mjs' }, 'console'] });
     expect(first.url).toBeUndefined();
     expect(first.recording!.lines.map(({ text }) => text)).toContain('tmp <run>/tmp');
     const failing = host.showcases.find(({ id }) => id === 'errors/failing.md#2')!;
@@ -249,7 +250,7 @@ describe('cli/serve (serve)', () => {
     const source = await fetchHostModule(served.url);
     const host = JSON.parse(/export default ([\s\S]*?);\s*export const issues/.exec(source)![1]) as { showcases: ShownShowcase[] };
     const first = host.showcases.find(({ id }) => id === 'README.md#1')!;
-    expect(first).toMatchObject({ checks: ['runtime'], issues: [], views: ['source', 'console'] });
+    expect(first).toMatchObject({ checks: ['runtime'], issues: [], views: [{ kind: 'source', path: 'README.showcase-1.cs' }, 'console'] });
     expect(first.url).toBeUndefined();
     expect(first.recording!.lines.map(({ text }) => text)).toContain('thousands 1,234,567');
     const named = host.showcases.find(({ id }) => id === 'README.md#2')!;

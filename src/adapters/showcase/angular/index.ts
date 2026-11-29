@@ -6,7 +6,7 @@
  */
 
 import { basename, resolve } from 'node:path';
-import type { Showcase, ShowcaseView } from '../../../host/index.js';
+import type { Showcase, ShowcaseViewName } from '../../../host/index.js';
 import type { ShowcaseAdapter, ShowcaseBuildRequest, ShowcaseBuildResult, ShowcaseHostCheck, ShowcaseValidation } from '../index.js';
 import { getMountModulePath } from '../react/index.js';
 import { buildTsShowcase, SHOWCASE_FRAME_ROOT_ID, toBuildIssues, TYPE_CHECK, validateTsShowcaseOptions, type GeneratedModule } from '../ts/index.js';
@@ -163,7 +163,7 @@ export class AngularShowcaseAdapter implements ShowcaseAdapter {
   /**
    * Its default showcase views: the rendered component
    */
-  readonly defaultViews: readonly ShowcaseView[] = ['demo'];
+  readonly defaultViews: readonly ShowcaseViewName[] = ['demo'];
 
   /**
    * Creates the `angular` showcase adapter

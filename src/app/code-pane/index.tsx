@@ -20,8 +20,8 @@ import {
   PanelRight16Regular,
   Warning16Filled,
 } from '@fluentui/react-icons';
-import type { DocumentationFile, ShowcaseView } from '../../host/index.js';
-import { getRelativePath } from '../../markdown/index.js';
+import type { DocumentationFile, ShowcaseSourceView, ShowcaseView } from '../../host/index.js';
+import { getRelativePath, getViewName, isSourceView } from '../../markdown/index.js';
 import { CopyButton, countLines, getCodeHeight, MAX_CODE_LINES } from '../code/index.js';
 import {
   NewTabLink,
@@ -137,6 +137,17 @@ export const SIDEBAR_VIEWS_BUTTON_LABELS: Record<SidebarViewsState, string> = {
  */
 export function getInitialCodePaneState(views: readonly ShowcaseView[], sidebar: boolean, trusted = true): CodePaneState {
   return !sidebar ? INITIAL_CODE_PANE_STATE : _showsNothing(views) || !trusted ? 'sidebar' : 'half';
+}
+
+/**
+ * Gets the tab a `source` view shows: its entry point's, or the tab of the file it names
+ * @param showcase The shown showcase: its tabs, and its entry point's tab
+ * @param view The `source` view
+ * @returns The tab's position among the showcase's tabs, or -1 if no tab is the file's
+ */
+export function getSourceViewTab(showcase: Pick<ShownShowcase, 'tabs' | 'entryTab'>, view: ShowcaseSourceView): number {
+  if (showcase.tabs[showcase.entryTab]?.path === view.path) return showcase.entryTab;
+  return showcase.tabs.findIndex((tab) => !tab.markdown && tab.path === view.path);
 }
 
 /**
@@ -955,13 +966,13 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
     (id === undefined ? log : log?.querySelector(`[${CONSOLE_LINE_ATTRIBUTE}="${id}"]`))?.scrollIntoView({ block: 'nearest' });
   };
   const renderView = (view: ShowcaseView): ReactNode => {
+    if (isSourceView(view)) {
+      const index = getSourceViewTab(showcase, view);
+      return tabs[index] && <SourceView tab={tabs[index]} documentation={documentation} markers={tabMarks[index]?.markers} />;
+    }
     switch (view) {
       case 'markdown':
         return <MarkdownView markdown={showcase.markdown} markers={getMarkdownMarkers(showcase)} />;
-      case 'source':
-        return (
-          tabs[showcase.entryTab] && <SourceView tab={tabs[showcase.entryTab]} documentation={documentation} markers={tabMarks[showcase.entryTab]?.markers} />
-        );
       case 'demo':
         return loaded ? frame(false) : <_NotBuilt height={getPlaceholderHeight('demo', lastHeight)} />;
       case 'console':
@@ -1061,8 +1072,15 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
         </div>
         {/* Filling the showcase sidebar, the views run hidden, out of reach of the pointer, the keyboard and screen readers */}
         <div className={mergeClasses(styles.views, fill && styles.viewsFill)} aria-hidden={fill || undefined} inert={fill || undefined}>
-          {showcase.views.map((view) => (
-            <div key={view} ref={view === 'console' ? consoleView : undefined} className={styles.view} data-showcase-view={view}>
+          {/* Keyed by position, as source views may repeat */}
+          {showcase.views.map((view, index) => (
+            <div
+              key={index}
+              ref={view === 'console' ? consoleView : undefined}
+              className={styles.view}
+              data-showcase-view={getViewName(view)}
+              data-source-path={isSourceView(view) ? view.path : undefined}
+            >
               {renderView(view)}
             </div>
           ))}

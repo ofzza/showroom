@@ -8,7 +8,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
-import type { Showcase, ShowcaseView, VirtualFile } from '../../../host/index.js';
+import type { Showcase, ShowcaseViewName, VirtualFile } from '../../../host/index.js';
 import { getFolder } from '../../../markdown/index.js';
 import { createRunSession, type RunSession } from '../../../host-copy/index.js';
 import type {
@@ -392,7 +392,7 @@ export class CsShowcaseAdapter implements ShowcaseAdapter {
   /**
    * Its default showcase views: its source, and its recorded output
    */
-  readonly defaultViews: readonly ShowcaseView[] = ['source', 'console'];
+  readonly defaultViews: readonly ShowcaseViewName[] = ['source', 'console'];
   /**
    * Its showcases are recorded
    */

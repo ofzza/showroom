@@ -7,16 +7,20 @@ import {
   checkShowcaseViews,
   getFolder,
   getRelativePath,
+  formatView,
   getShowcaseSources,
+  getViewName,
   getOpeningTitleOffset,
   isAbsoluteUrl,
   isMarkdownPath,
+  isSourceView,
   isValidVirtualFileName,
   parseShowcaseMarker,
   resolvePath,
   scanMarkdown,
   SHOWCASE_VIEWS,
   splitLink,
+  toShowcaseView,
 } from './index.js';
 
 describe('markdown', () => {
@@ -209,6 +213,48 @@ describe('markdown', () => {
       expect(parseShowcaseMarker('showcase view=none,demo').error).toMatch(/^The view "none" can't be combined with other views, in showcase marker/);
     });
 
+    it('Parses source views naming a file and an excerpt, as written, repeated ones included', () => {
+      // D960, D995: the path as written, URL-decoded; the selectors as written, split off at the first "#"
+      const views = (value: string) => parseShowcaseMarker(`showcase view=${value}`);
+      expect(views('source#L14-L16,demo,source:./lib%20a.ts#setup+L4,source:../b.ts,source')).toEqual({
+        marker: {
+          hasOptions: false,
+          views: [
+            { kind: 'source', selectors: 'L14-L16' },
+            'demo',
+            { kind: 'source', path: './lib a.ts', selectors: 'setup+L4' },
+            { kind: 'source', path: '../b.ts' },
+            'source',
+          ],
+        },
+      });
+      expect(views('source,source,source#a,source#a').marker?.views).toEqual([
+        'source',
+        'source',
+        { kind: 'source', selectors: 'a' },
+        { kind: 'source', selectors: 'a' },
+      ]);
+    });
+
+    it('Rejects misused source views', () => {
+      const error = (value: string) => parseShowcaseMarker(`showcase view=${value}`).error;
+      expect(error('source:')).toBe('"source:" names no file: use "source:<path>", in showcase marker "showcase view=source:"');
+      expect(error('source:#a')).toMatch(/^"source:#a" names no file/);
+      expect(error('source#')).toMatch(/^"source#" has no selectors after "#"/);
+      expect(error('source:a.ts#')).toMatch(/^"source:a.ts#" has no selectors after "#"/);
+      expect(error('source:/a.ts')).toMatch(/^Invalid path in "source:\/a.ts"/);
+      expect(error('source:a.ts?x')).toMatch(/^Invalid path in "source:a.ts\?x"/);
+      expect(error('source:%E0')).toMatch(/^The path in "source:%E0" can't be URL-decoded/);
+      expect(error('source#L0')).toMatch(/^Line range "L0" names line 0; lines are numbered from 1 in "source#L0"/);
+      expect(error('source#L16-L14')).toMatch(/^Line range "L16-L14" is reversed/);
+      expect(error('source#a++b')).toMatch(/^Empty selector/);
+      expect(error('source#Setup')).toMatch(/^Invalid region name "Setup"/);
+      expect(error('demo#a')).toMatch(/^The view "demo" takes no excerpt, only "source" does: "demo#a"/);
+      expect(error('markdown:a.md')).toMatch(/^Unknown view "markdown:a.md"/);
+      expect(error('Source#a')).toMatch(/^Unknown view "Source#a"/);
+      expect(error('source#a,none')).toMatch(/^The view "none" can't be combined with other views/);
+    });
+
     it('Checks lists of views', () => {
       expect(SHOWCASE_VIEWS).toEqual(['markdown', 'source', 'demo', 'console', 'none']);
       expect(checkShowcaseViews(['demo'])).toBeUndefined();
@@ -218,6 +264,23 @@ describe('markdown', () => {
       expect(checkShowcaseViews(['demo', 1])).toBe('unknown view 1; the views are: markdown, source, demo, console, none');
       expect(checkShowcaseViews(['demo', 'demo'])).toBe('repeated view "demo"');
       expect(checkShowcaseViews(['source', 'none'])).toBe('the view "none" can\'t be combined with other views');
+      // D969, D977: only a marker's view= names a file or an excerpt
+      expect(checkShowcaseViews(['source#setup'])).toBe('"source#setup" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"');
+      expect(checkShowcaseViews(['demo', 'source:lib.ts'])).toMatch(/^"source:lib.ts" names a file or an excerpt/);
+    });
+
+    it('Tells source views apart, names views, and writes them as a marker would', () => {
+      const plain = toShowcaseView('source', 'docs/a.ts');
+      const excerpt = { kind: 'source' as const, path: 'lib/b.ts', excerpt: { selectors: 'setup+L4', lines: [] } };
+      expect(plain).toEqual({ kind: 'source', path: 'docs/a.ts' });
+      expect(toShowcaseView('demo', 'docs/a.ts')).toBe('demo');
+      expect([plain, excerpt, 'demo'].map((view) => isSourceView(view as never))).toEqual([true, true, false]);
+      expect([plain, excerpt, 'console'].map((view) => getViewName(view as never))).toEqual(['source', 'source', 'console']);
+      // D996: relative to the documentation file's folder, the showcase's own file left out
+      expect(formatView(plain, 'docs/guide.md', 'docs/a.ts')).toBe('source');
+      expect(formatView({ kind: 'source', path: 'docs/a.ts', excerpt: excerpt.excerpt }, 'docs/guide.md', 'docs/a.ts')).toBe('source#setup+L4');
+      expect(formatView(excerpt, 'docs/guide.md', 'docs/a.ts')).toBe('source:../lib/b.ts#setup+L4');
+      expect(formatView('none', 'docs/guide.md', 'docs/a.ts')).toBe('none');
     });
 
     it('Rejects invalid adapter names, options and keys', () => {
@@ -367,7 +430,15 @@ describe('markdown', () => {
       const scan = scanMarkdown('docs/guide.md', ['```css showcase file=styles.css', 'p {}', '```'].join('\n'));
       expect(scan.showcases).toEqual([]);
       expect(scan.virtualFiles).toEqual([
-        { path: 'docs/styles.css', named: true, views: ['source'], content: 'p {}', documentation: 'docs/guide.md', line: 1, offset: 0 },
+        {
+          path: 'docs/styles.css',
+          named: true,
+          views: [{ kind: 'source', path: 'docs/styles.css' }],
+          content: 'p {}',
+          documentation: 'docs/guide.md',
+          line: 1,
+          offset: 0,
+        },
       ]);
     });
 
@@ -548,13 +619,82 @@ describe('markdown', () => {
       );
       expect(scan.errors).toEqual([]);
       // A linked showcase shown inline has no defaults: its marker's views, or none
-      expect(scan.showcases.map(({ views }) => views)).toEqual([['none'], ['source', 'console'], ['source', 'demo'], undefined, ['markdown']]);
+      expect(scan.showcases.map(({ views }) => views?.map(getViewName))).toEqual([
+        ['none'],
+        ['source', 'console'],
+        ['source', 'demo'],
+        undefined,
+        ['markdown'],
+      ]);
+      // A plain source view shows the showcase's own entry point
+      expect(scan.showcases[1].views![0]).toEqual({ kind: 'source', path: 'docs/d.html' });
       expect(scan.virtualFiles.filter(({ named }) => named).map(({ path, views }) => ({ path, views }))).toEqual([
-        { path: 'docs/a.css', views: ['source'] },
+        { path: 'docs/a.css', views: [{ kind: 'source', path: 'docs/a.css' }] },
         { path: 'docs/b.css', views: ['markdown'] },
         { path: 'docs/c.css', views: ['none'] },
       ]);
       expect(scan.virtualFiles.find(({ named }) => !named)?.views).toBeUndefined();
+    });
+
+    it("Resolves source views' files against the documentation file's folder, and includes them after include='s files", () => {
+      // D961, D978, D991: each named file joins the included files and the tabs once, in the views' order; a file include= lists keeps its place
+      const scan = scanMarkdown(
+        'docs/guide.md',
+        [
+          '```ts showcase=ts view=source#setup,source:lib/b.ts,source:../c.ts#L2,source:./lib/b.ts#a,demo include=markdown,../c.ts',
+          'x',
+          '```',
+          '',
+          '[d](./d.ts "showcase=ts view=source:%2E/e.ts,source")',
+          '',
+          '[f](./f.ts "showcase=ts block view=source:g.ts include=h.css")',
+        ].join('\n'),
+      );
+      expect(scan.errors).toEqual([]);
+      const [block, inline, linked] = scan.showcases;
+      expect(block.views).toEqual([
+        { kind: 'source', path: 'docs/guide.showcase-1.ts', excerpt: { selectors: 'setup', lines: [] } },
+        { kind: 'source', path: 'docs/lib/b.ts' },
+        { kind: 'source', path: 'c.ts', excerpt: { selectors: 'L2', lines: [] } },
+        { kind: 'source', path: 'docs/lib/b.ts', excerpt: { selectors: 'a', lines: [] } },
+        'demo',
+      ]);
+      expect(block.include).toEqual(['c.ts', 'docs/lib/b.ts']);
+      expect(block.tabs).toEqual([{ kind: 'markdown' }, { kind: 'source' }, { kind: 'file', path: 'c.ts' }, { kind: 'file', path: 'docs/lib/b.ts' }]);
+      // A linked showcase shown inline takes them, in the views its showcase sidebar shows
+      expect(inline.views).toEqual([
+        { kind: 'source', path: 'docs/e.ts' },
+        { kind: 'source', path: 'docs/d.ts' },
+      ]);
+      expect(inline.tabs).toEqual([{ kind: 'source' }, { kind: 'file', path: 'docs/e.ts' }]);
+      expect(linked.tabs).toEqual([{ kind: 'source' }, { kind: 'file', path: 'docs/h.css' }, { kind: 'file', path: 'docs/g.ts' }]);
+    });
+
+    it("Reports source views naming a file outside, a folder, or the showcase's own entry point", () => {
+      const errors = (markdown: string) => scanMarkdown('docs/guide.md', markdown).errors.map(({ message }) => message);
+      expect(errors('[a](./a.ts "showcase view=source:../../x.ts")')).toEqual(['The view "source:../../x.ts" names a file outside the host repository']);
+      expect(errors('[a](./a.ts "showcase view=source:lib/")')).toEqual(['The view "source:lib/" must name a file, not a folder']);
+      expect(errors('[a](./a.ts "showcase view=source:./a.ts#L1")')).toEqual(['The view "source:./a.ts" names the showcase\'s own entry point; use "source"']);
+      expect(errors('```ts showcase=ts file=b.ts view=source:b.ts\n```')).toEqual([
+        'The view "source:b.ts" names the showcase\'s own entry point; use "source"',
+      ]);
+    });
+
+    it('Gives a virtual file with no showcase adapter excerpts of itself, never another file', () => {
+      // D969
+      const scan = scanMarkdown(
+        'docs/guide.md',
+        '```css showcase file=a.css view=source#L1,markdown,source\na {}\n```\n\n```css showcase file=b.css view=source:a.css\n```',
+      );
+      expect(scan.virtualFiles.map(({ path, views }) => ({ path, views }))).toEqual([
+        {
+          path: 'docs/a.css',
+          views: [{ kind: 'source', path: 'docs/a.css', excerpt: { selectors: 'L1', lines: [] } }, 'markdown', { kind: 'source', path: 'docs/a.css' }],
+        },
+      ]);
+      expect(scan.errors.map(({ message }) => message)).toEqual([
+        'A virtual file with no showcase adapter shows only itself, so its "source" views name no file; use "source#<selectors>"',
+      ]);
     });
 
     it('Reports the view key where it can not be', () => {

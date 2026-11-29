@@ -15,7 +15,7 @@ import type { ShowcaseRecording } from '../adapters/showcase/index.js';
 import type { CheckIssue } from '../cli/check/index.js';
 import type { HostInformation, LinkedFile, Showcase, ShowcaseView } from '../host/index.js';
 import { LINKED_FILES_FOLDER, getLanguage, getLinkedFileUrl } from '../linked-files/index.js';
-import { getRelativePath, getShowcaseSources } from '../markdown/index.js';
+import { getRelativePath, getShowcaseSources, isSourceView } from '../markdown/index.js';
 import type { ShownHostInformation, ShownIssue, ShownTab, ShownTabSource } from '../app/host/index.js';
 import {
   HASH_PARAMETER,
@@ -76,13 +76,22 @@ export interface ShownBuild {
 }
 
 /**
- * Gets the views a showcase shows without trust: its `source` view, and its `markdown` view where it has one, in place of its views that load its
- * showcase frame (`demo`, `console`); `none` is kept
+ * Gets the views a showcase shows without trust: a plain `source` view (its entry point in full) in place of the first of its views that load its
+ * showcase frame (`demo`, `console`), the others dropped, unless it has a plain `source` view already; its other views kept as they are, `source`
+ * views naming a file or an excerpt among them, as reading files runs nothing of the host repository (D981, D1000)
  * @param views The showcase's views
- * @returns The views shown, in their order, each once
+ * @param entry POSIX-style path of the showcase's entry point, relative to the host repository's root
+ * @returns The views shown, in their order
  */
-export function getUntrustedViews(views: readonly ShowcaseView[]): ShowcaseView[] {
-  return [...new Set(views.map((view): ShowcaseView => (view === 'demo' || view === 'console' ? 'source' : view)))];
+export function getUntrustedViews(views: readonly ShowcaseView[], entry: string): ShowcaseView[] {
+  // Told apart by what they show, not by identity: each `source` view is an object of its own
+  let plain = views.some((view) => isSourceView(view) && view.path === entry && !view.excerpt);
+  return views.flatMap((view): ShowcaseView[] => {
+    if (view !== 'demo' && view !== 'console') return [view];
+    if (plain) return [];
+    plain = true;
+    return [{ kind: 'source', path: entry }];
+  });
 }
 
 /**
@@ -109,7 +118,7 @@ export function hasBuildMark(showcase: Pick<Showcase, 'adapter'>, issues: readon
  * @param options Options from the configuration: whether showcases shown as blocks get their Markdown tab
  * @returns The project information, documentation files and linked files, without the code file index; every showcase, built or not, each with its
  * views, its Markdown source, its tabs, its checks and issues, its `build` status mark, and its showcase frame's URL where it built and a view loads
- * it; the virtual files with no showcase adapter whose views aren't `source` alone; and whether the host repository was trusted
+ * it; the virtual files with no showcase adapter whose views aren't a single `source` view; and whether the host repository was trusted
  */
 export function getShownHostInformation(
   host: HostInformation,
@@ -126,7 +135,7 @@ export function getShownHostInformation(
   const showcases = host.showcases.map((showcase) => {
     const frame = trusted ? built.frames.get(showcase.id) : undefined;
     const { id, documentation, offset, display } = showcase;
-    const views = trusted ? showcase.views : getUntrustedViews(showcase.views);
+    const views = trusted ? showcase.views : getUntrustedViews(showcase.views, showcase.entry);
     const markdown = getSources(documentation).get(offset) ?? '';
     const tabs = getShownTabs(host, showcase, hashes, markdown);
     const checks = (trusted && built.checks?.get(id)) || [];
@@ -152,7 +161,8 @@ export function getShownHostInformation(
     };
   });
   const virtualFiles = host.virtualFiles.flatMap(({ path, documentation, offset, views }) =>
-    views && !(views.length === 1 && views[0] === 'source')
+    // A single source view is an ordinary code block (its excerpt shown by P32.2)
+    views && !(views.length === 1 && isSourceView(views[0]))
       ? [{ path, documentation, offset, views, markdown: getSources(documentation).get(offset) ?? '' }]
       : [],
   );

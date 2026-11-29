@@ -151,6 +151,7 @@ describe('adapters/showcase/registry', () => {
       'factory-throws': './adapters/factory-throws.js',
       'returns-nothing': './adapters/returns-nothing.js',
       'views-repeated': './adapters/views-repeated.js',
+      'views-excerpt': './adapters/views-excerpt.js',
       'views-not-list': './adapters/views-not-list.js',
     });
     expect(adapters.size).toBe(0);
@@ -170,6 +171,7 @@ describe('adapters/showcase/registry', () => {
       'Custom showcase adapter "factory-throws": "./adapters/factory-throws.js" failed to create its showcase adapter: factory broke',
       'Custom showcase adapter "returns-nothing": "./adapters/returns-nothing.js"\'s default export must return an object implementing the showcase adapter interface',
       'Custom showcase adapter "views-repeated": "./adapters/views-repeated.js"\'s showcase adapter has invalid "defaultViews": repeated view "demo"',
+      'Custom showcase adapter "views-excerpt": "./adapters/views-excerpt.js"\'s showcase adapter has invalid "defaultViews": "source#setup" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"',
       'Custom showcase adapter "views-not-list": "./adapters/views-not-list.js"\'s showcase adapter has invalid "defaultViews": it must be a list of views',
     ]);
   });

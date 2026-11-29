@@ -50,7 +50,7 @@ function _showcase(kind: Showcase['kind'], entry: string, extra: Partial<Showcas
     entry,
     include: [],
     tabs: [{ kind: 'source' }],
-    views: ['source', 'console'],
+    views: [{ kind: 'source', path: entry }, 'console'],
     ...extra,
   };
 }

@@ -313,7 +313,9 @@ describe('app/console', () => {
 
     it('Runs the showcase frame hidden at the top of a console view with no demo view', () => {
       // D570: laid out at its real width, invisible, clipped to no height, out of reach of the pointer, the keyboard and screen readers
-      const html = _render(<ShowcaseBlock showcase={{ ..._SHOWCASE, views: ['source', 'console'] }} documentation={[]} />);
+      const html = _render(
+        <ShowcaseBlock showcase={{ ..._SHOWCASE, views: [{ kind: 'source', path: 'README.showcase-1.html' }, 'console'] }} documentation={[]} />,
+      );
       expect(html).toMatch(/data-showcase-view="console"><div class="[^"]+"><iframe [^>]*aria-hidden="true"[^>]*><\/iframe><\/div><div [^>]*role="log"/);
       expect(html).toMatch(/<iframe [^>]*tabindex="-1"/i);
       expect(html).not.toMatch(/<iframe [^>]*loading="lazy"/);

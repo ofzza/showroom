@@ -20,6 +20,7 @@ import type {
   ShowcaseBuildRequest,
   ShowcaseBuildResult,
   ShowcaseCheckContext,
+  ShowcaseExcerpt,
   ShowcaseProject,
   ShowcaseConsoleLine,
   ShowcaseHostCopy,
@@ -27,7 +28,10 @@ import type {
   ShowcaseRecording,
   ShowcaseRun,
   ShowcaseRunOptions,
+  ShowcaseSourceView,
   ShowcaseValidation,
+  ShowcaseView,
+  ShowcaseViewName,
   TrustRequest,
   StackAdapter,
   VirtualFile,
@@ -76,6 +80,12 @@ describe('index', () => {
     expectTypeOf<ShowcaseBuildRequest['project']>().toEqualTypeOf<ShowcaseProject>();
     expectTypeOf<ShowcaseCheckContext['project']>().toEqualTypeOf<ShowcaseProject>();
     expectTypeOf<ShowcaseProject>().toExtend<ProjectInformation>();
+    // The views: a source view names its file and excerpt, and what holds views by name alone holds names (D975)
+    expectTypeOf<Showcase['views']>().toEqualTypeOf<ShowcaseView[]>();
+    expectTypeOf<Extract<ShowcaseView, object>>().toEqualTypeOf<ShowcaseSourceView>();
+    expectTypeOf<ShowcaseSourceView['excerpt']>().toEqualTypeOf<ShowcaseExcerpt | undefined>();
+    expectTypeOf<ShowcaseAdapter['defaultViews']>().toEqualTypeOf<readonly ShowcaseViewName[] | undefined>();
+    expectTypeOf<Configuration['showcaseViews']>().toEqualTypeOf<Record<string, ShowcaseViewName | ShowcaseViewName[]> | undefined>();
     expectTypeOf<ShowcaseProject['path']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<ShowcaseProject['ignore']>().toEqualTypeOf<string[]>();
     expectTypeOf<Parameters<StackAdapter['readProject']>[1]>().toEqualTypeOf<string | undefined>();

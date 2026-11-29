@@ -8,7 +8,8 @@ import JSON5 from 'json5';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
-import type { Showcase, ShowcaseTab, ShowcaseView, VirtualFile } from '../host/index.js';
+import { parseSelectors } from '../excerpts/index.js';
+import type { Showcase, ShowcaseSourceView, ShowcaseTab, ShowcaseView, ShowcaseViewName, VirtualFile } from '../host/index.js';
 
 // #region Paths
 
@@ -143,21 +144,65 @@ export function resolvePath(from: string, path: string): ResolvedPath | undefine
 export const SHOWCASE_KEYWORD = 'showcase';
 
 /**
- * The showcase views, in the order the documentation lists them
+ * The showcase views' names, in the order the documentation lists them
  */
-export const SHOWCASE_VIEWS: readonly ShowcaseView[] = ['markdown', 'source', 'demo', 'console', 'none'];
+export const SHOWCASE_VIEWS: readonly ShowcaseViewName[] = ['markdown', 'source', 'demo', 'console', 'none'];
 
 /**
- * Checks a list of showcase views, as a marker's `view=`, `showroom.json`'s `showcaseViews` or a showcase adapter's `defaultViews` gives it:
- * at least one, each a showcase view, none repeated, and `none` alone
+ * Checks if a showcase view is a `source` view
+ * @param view The view
+ * @returns True for a `source` view
+ */
+export function isSourceView(view: ShowcaseView): view is ShowcaseSourceView {
+  return typeof view === 'object';
+}
+
+/**
+ * Gets a showcase view's name
+ * @param view The view
+ * @returns Its name (`source` for any `source` view)
+ */
+export function getViewName(view: ShowcaseView): ShowcaseViewName {
+  return isSourceView(view) ? 'source' : view;
+}
+
+/**
+ * Gets the showcase view a view's name stands for, for a showcase or virtual file: `source` shows its own file in full
+ * @param name The view's name
+ * @param path POSIX-style path of the showcase's entry point (or of the virtual file), relative to the host repository's root
+ * @returns The view
+ */
+export function toShowcaseView(name: ShowcaseViewName, path: string): ShowcaseView {
+  return name === 'source' ? { kind: 'source', path } : name;
+}
+
+/**
+ * Writes a showcase view as a marker's `view=` would: its name, and for a `source` view, the file it names (`:<path>`, relative to the documentation
+ * file's folder) unless it is the showcase's own, and its selectors (`#<selectors>`)
+ * @param view The view
+ * @param documentation POSIX-style path of the documentation file, relative to the host repository's root
+ * @param own POSIX-style path of the showcase's entry point (or of the virtual file), relative to the host repository's root
+ * @returns The view, as written (e.g. `source:lib.ts#setup`)
+ */
+export function formatView(view: ShowcaseView, documentation: string, own: string): string {
+  if (!isSourceView(view)) return view;
+  return `source${view.path === own ? '' : `:${getRelativePath(documentation, view.path)}`}${view.excerpt ? `#${view.excerpt.selectors}` : ''}`;
+}
+
+/**
+ * Checks a list of showcase views' names, as `showroom.json`'s `showcaseViews` or a showcase adapter's `defaultViews` gives it: at least one, each a
+ * showcase view's name (never naming a file or an excerpt, which only a marker's `view=` can), none repeated, and `none` alone
  * @param views The list to check
- * @returns The problem with the list, or undefined if it is a valid list of showcase views
+ * @returns The problem with the list, or undefined if it is a valid list of showcase views' names
  */
 export function checkShowcaseViews(views: readonly unknown[]): string | undefined {
   if (!views.length) return 'no views';
   const seen = new Set<unknown>();
   for (const view of views) {
-    if (!SHOWCASE_VIEWS.includes(view as ShowcaseView)) {
+    if (typeof view === 'string' && /^source[:#]/.test(view)) {
+      return `"${view}" names a file or an excerpt, which only a showcase marker's "view=" can; use "source"`;
+    }
+    if (!SHOWCASE_VIEWS.includes(view as ShowcaseViewName)) {
       return `unknown view ${typeof view === 'string' ? `"${view}"` : String(view)}; the views are: ${SHOWCASE_VIEWS.join(', ')}`;
     }
     if (seen.has(view)) return `repeated view "${view as string}"`;
@@ -166,6 +211,12 @@ export function checkShowcaseViews(views: readonly unknown[]): string | undefine
   if (views.length > 1 && views.includes('none')) return 'the view "none" can\'t be combined with other views';
   return undefined;
 }
+
+/**
+ * Represents a showcase view as a marker writes it: a view's name, or a `source` view naming a file (its path URL-decoded, as written, relative to
+ * the documentation file's folder) or an excerpt (its selectors, as written)
+ */
+export type ShowcaseMarkerView = ShowcaseViewName | { kind: 'source'; path?: string; selectors?: string };
 
 /**
  * Represents a parsed showcase marker
@@ -201,9 +252,9 @@ export interface ShowcaseMarker {
    */
   tabs?: ShowcaseTab[];
   /**
-   * Showcase views the `view` key lists, in its order, if the marker has one
+   * Showcase views the `view` key lists, in its order, as written, if the marker has one
    */
-  views?: ShowcaseView[];
+  views?: ShowcaseMarkerView[];
   /**
    * True if the marker has the `overlays` key
    */
@@ -231,7 +282,8 @@ export function isShowcaseMarker(word: string): boolean {
 
 /**
  * Parses a showcase marker: `showcase`, `showcase=<adapter>` or `showcase=<adapter>(<JSON5 options>)`, followed by space-separated keys
- * (`file=<name>`; `inline` or `block`; `include=<path>,<path>`; `view=<view>,<view>`; `overlays`; `anchor=<name>` is reserved). Keys are checked on
+ * (`file=<name>`; `inline` or `block`; `include=<path>,<path>`; `view=<view>,<view>`, each `source` view optionally naming a file, `source:<path>`,
+ * and an excerpt, `#<selectors>`; `overlays`; `anchor=<name>` is reserved). Keys are checked on
  * their own here; where each may be used is the scan's (and, for `overlays`, the views', `check`'s) to check
  * @param text The marker and its keys
  * @returns The marker, or the error that prevents parsing it
@@ -313,12 +365,11 @@ export function parseShowcaseMarker(text: string): { marker: ShowcaseMarker; err
       if (!value) {
         return { error: `The key "view" needs views ("view=<view>,<view>") in showcase marker ${quoted}` };
       }
-      const views = value.split(',');
-      const problem = views.includes('') ? `empty view in "view=${value}"` : checkShowcaseViews(views);
-      if (problem) {
-        return { error: `${problem[0].toUpperCase()}${problem.slice(1)}, in showcase marker ${quoted}` };
+      const views = _parseViews(value);
+      if ('error' in views) {
+        return { error: `${views.error[0].toUpperCase()}${views.error.slice(1)}, in showcase marker ${quoted}` };
       }
-      marker.views = views as ShowcaseView[];
+      marker.views = views.views;
       continue;
     }
     if (!value) {
@@ -327,6 +378,53 @@ export function parseShowcaseMarker(text: string): { marker: ShowcaseMarker; err
     marker.file = value;
   }
   return { marker };
+}
+
+/**
+ * Parses the value of a showcase marker's `view` key: comma-separated views, each a view's name, or a `source` view naming a file (`source:<path>`,
+ * the path judged on its raw text as `include=`'s are, then URL-decoded) and an excerpt (`#<selectors>`, split off at the item's first `#`, its
+ * syntax checked); `source` views may repeat, every other view is listed once, and `none` alone
+ * @param value The key's value, after `view=`
+ * @returns The views, in their order, as written, or the problem that prevents parsing them
+ */
+function _parseViews(value: string): { views: ShowcaseMarkerView[] } | { error: string } {
+  const views: ShowcaseMarkerView[] = [];
+  for (const raw of value.split(',')) {
+    if (!raw) return { error: `empty view in "view=${value}"` };
+    const hash = raw.indexOf('#');
+    const head = hash < 0 ? raw : raw.slice(0, hash);
+    if (head !== 'source' && !head.startsWith('source:')) {
+      if (hash >= 0 && SHOWCASE_VIEWS.includes(head as ShowcaseViewName)) return { error: `the view "${head}" takes no excerpt, only "source" does: "${raw}"` };
+      const problem = checkShowcaseViews([raw]);
+      if (problem) return { error: problem };
+      if (views.includes(raw as ShowcaseViewName)) return { error: `repeated view "${raw}"` };
+      views.push(raw as ShowcaseViewName);
+      continue;
+    }
+    const view: { kind: 'source'; path?: string; selectors?: string } = { kind: 'source' };
+    if (head !== 'source') {
+      const written = head.slice('source:'.length);
+      if (!written) return { error: `"${raw}" names no file: use "source:<path>"` };
+      if (written.includes('?') || written.startsWith('/')) {
+        return { error: `invalid path in "${raw}": use a path relative to the documentation file's folder, with no "?" or "#"` };
+      }
+      try {
+        view.path = decodeURIComponent(written);
+      } catch (_err) {
+        return { error: `the path in "${raw}" can't be URL-decoded` };
+      }
+    }
+    if (hash >= 0) {
+      const selectors = raw.slice(hash + 1);
+      if (!selectors) return { error: `"${raw}" has no selectors after "#": use "#L<n>-L<m>" or "#<region>", joined by "+"` };
+      const parsed = parseSelectors(selectors);
+      if ('error' in parsed) return { error: `${parsed.error} in "${raw}"` };
+      view.selectors = selectors;
+    }
+    views.push(view.path === undefined && view.selectors === undefined ? 'source' : view);
+  }
+  if (views.length > 1 && views.includes('none')) return { error: 'the view "none" can\'t be combined with other views' };
+  return { views };
 }
 
 /**
@@ -568,6 +666,11 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
     if (entryPath === undefined) return;
     const include = _resolveIncludes(path, entryPath, marker.include ?? []);
     if ('error' in include) return error(node, include.error);
+    const views = _resolveSourceViews(path, entryPath, marker.views);
+    if ('error' in views) return error(node, views.error);
+    // The files the source views name are included files too, after include='s own, each once (D978, D991)
+    const named = (views.views ?? []).flatMap((view) => (isSourceView(view) && view.path !== entryPath ? [view.path] : []));
+    const implicit = [...new Set(named)].filter((file) => !include.paths.includes(file));
     scan.showcases.push({
       id: `${path}#${index}`,
       documentation: path,
@@ -578,9 +681,9 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
       adapter: marker.adapter ?? 'html',
       ...(marker.hasOptions ? { options: marker.options } : {}),
       entry: entryPath,
-      include: include.paths,
-      tabs: _getTabs(marker.tabs, include.paths),
-      ...(kind === 'link' && marker.display !== 'block' ? { views: marker.views ?? ['none' as const] } : marker.views ? { views: marker.views } : {}),
+      include: [...include.paths, ...implicit],
+      tabs: [..._getTabs(marker.tabs, include.paths), ...implicit.map((file) => ({ kind: 'file' as const, path: file }))],
+      ...(kind === 'link' && marker.display !== 'block' ? { views: views.views ?? ['none' as const] } : views.views ? { views: views.views } : {}),
       ...(marker.overlays ? { overlays: true as const } : {}),
     });
   };
@@ -624,10 +727,15 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
             `A virtual file with no showcase adapter is never built, so it can't have the view "${built}"; its views are source, markdown and none`,
           );
         }
+        if (marker.views?.some((view) => typeof view === 'object' && view.path !== undefined)) {
+          return error(node, `A virtual file with no showcase adapter shows only itself, so its "source" views name no file; use "source#<selectors>"`);
+        }
+        const own = virtualPath(marker.file);
+        const views = _resolveSourceViews(path, own, marker.views);
         scan.virtualFiles.push({
-          path: virtualPath(marker.file),
+          path: own,
           named: true,
-          views: marker.views ?? ['source'],
+          views: ('views' in views && views.views) || [toShowcaseView('source', own)],
           content: node.value ?? '',
           documentation: path,
           line: _line(node),
@@ -721,6 +829,37 @@ function _resolveEntry(from: string, href: string): { path: string } | { error: 
     return { error: `A linked showcase's entry point "${href}" must name a file, not a folder` };
   }
   return { path: resolved.path };
+}
+
+/**
+ * Resolves the views a marker writes: each `source` view's file against the documentation file's folder, as included files are (inside the host
+ * repository, naming a file, not the showcase's own entry point), or the entry point for a `source` view naming none; an excerpt's lines are left
+ * empty, for `check` to resolve
+ * @param from POSIX-style path of the documentation file holding the marker
+ * @param own POSIX-style path of the showcase's entry point (or of the virtual file), relative to the root
+ * @param written The views, as the marker writes them, if it has `view=`
+ * @returns The views, resolved, or undefined if the marker has none; or the error that prevents resolving them
+ */
+function _resolveSourceViews(from: string, own: string, written: ShowcaseMarkerView[] | undefined): { views?: ShowcaseView[] } | { error: string } {
+  if (!written) return {};
+  const views: ShowcaseView[] = [];
+  for (const view of written) {
+    if (typeof view === 'string') {
+      views.push(toShowcaseView(view, own));
+      continue;
+    }
+    let path = own;
+    if (view.path !== undefined) {
+      const quoted = `"source:${view.path}"`;
+      const resolved = resolvePath(from, view.path);
+      if (!resolved) return { error: `The view ${quoted} names a file outside the host repository` };
+      if (resolved.isFolder || !resolved.path) return { error: `The view ${quoted} must name a file, not a folder` };
+      if (resolved.path === own) return { error: `The view ${quoted} names the showcase's own entry point; use "source"` };
+      path = resolved.path;
+    }
+    views.push({ kind: 'source', path, ...(view.selectors !== undefined ? { excerpt: { selectors: view.selectors, lines: [] } } : {}) });
+  }
+  return { views };
 }
 
 /**

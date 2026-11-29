@@ -10,7 +10,8 @@ import { createOutsidePointerMessage, createThemeMessage, getThemedFrameUrl, isF
 import { HighlightedCode, SegmentedCode, type CodeSegment, type LineMarkers } from '../code/index.js';
 import { getFetchedTabUrl, ShownTabView, useLinkedFileContent } from '../showcase-sidebar/index.js';
 import { ConsolePanel, getConsoleMinHeight, useConsole, type ConsoleAction, type ConsoleState } from '../console/index.js';
-import type { DocumentationFile } from '../../host/index.js';
+import type { DocumentationFile, ShowcaseView } from '../../host/index.js';
+import { isSourceView } from '../../markdown/index.js';
 import type { LoadedShowcase, ShownShowcase, ShownTab, ShownVirtualFile } from '../host/index.js';
 import { ThemeContext } from '../theme/index.js';
 
@@ -62,7 +63,7 @@ export interface ShowcaseFramesOptions {
  * @param views The views
  * @returns True if the views are `none`
  */
-function _showsNothing(views: readonly string[]): boolean {
+function _showsNothing(views: readonly ShowcaseView[]): boolean {
   return views.length === 1 && views[0] === 'none';
 }
 
@@ -691,11 +692,12 @@ export function VirtualFileViews({ file }: { file: ShownVirtualFile }): ReactNod
   const inside = getFenceInside(file.markdown);
   return (
     <div className={styles.views}>
-      {file.views.map((view) =>
+      {/* Keyed by position, as source views may repeat */}
+      {file.views.map((view, index) =>
         view === 'markdown' ? (
-          <MarkdownView key={view} markdown={file.markdown} block={false} />
-        ) : view === 'source' ? (
-          <HighlightedCode key={view} content={inside.text} language={inside.language} />
+          <MarkdownView key={index} markdown={file.markdown} block={false} />
+        ) : isSourceView(view) ? (
+          <HighlightedCode key={index} content={inside.text} language={inside.language} />
         ) : null,
       )}
     </div>

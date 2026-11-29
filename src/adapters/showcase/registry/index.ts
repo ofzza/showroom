@@ -8,7 +8,7 @@ import { realpathSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Showcase, ShowcaseView } from '../../../host/index.js';
+import type { Showcase, ShowcaseViewName } from '../../../host/index.js';
 import { checkShowcaseViews, SHOWCASE_ADAPTER_NAME } from '../../../markdown/index.js';
 import { HtmlShowcaseAdapter } from '../html/index.js';
 import { AngularShowcaseAdapter } from '../angular/index.js';
@@ -58,14 +58,14 @@ export function usesMermaidBundle(name: string, names: readonly string[] = _MERM
 /**
  * Default showcase views of a showcase adapter that declares none (see ShowcaseAdapter's `defaultViews`)
  */
-export const DEFAULT_SHOWCASE_VIEWS: readonly ShowcaseView[] = ['demo'];
+export const DEFAULT_SHOWCASE_VIEWS: readonly ShowcaseViewName[] = ['demo'];
 
 /**
  * Gets a showcase adapter's default showcase views
  * @param adapter The showcase adapter
  * @returns Its `defaultViews`, or DEFAULT_SHOWCASE_VIEWS if it declares none
  */
-export function getDefaultViews(adapter: ShowcaseAdapter): ShowcaseView[] {
+export function getDefaultViews(adapter: ShowcaseAdapter): ShowcaseViewName[] {
   return [...(adapter.defaultViews ?? DEFAULT_SHOWCASE_VIEWS)];
 }
 

@@ -58,7 +58,7 @@ function _showcase(documentation: string, entry: string, options: unknown = { ty
     entry,
     include: [],
     tabs: [{ kind: 'source' }],
-    views: ['source', 'console'],
+    views: [{ kind: 'source', path: entry }, 'console'],
     options,
   };
 }

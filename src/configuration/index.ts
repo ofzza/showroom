@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getStackAdapterNames } from '../adapters/stack/index.js';
-import type { ShowcaseView } from '../host/index.js';
+import type { ShowcaseViewName } from '../host/index.js';
 import { checkShowcaseViews } from '../markdown/index.js';
 import { NAVIGATION_URL_SCHEMES, isAllowedNavigationUrl, isNavigationGlob, isNavigationUrl } from '../navigation/index.js';
 
@@ -43,7 +43,7 @@ export interface Configuration {
    * Default showcase views by showcase adapter name (a built-in showcase adapter's, or one of `customShowcaseAdapters`): a view, or a list of views,
    * for the showcase adapter's showcases shown as blocks whose marker has no `view=`, in place of the showcase adapter's own default
    */
-  showcaseViews?: Record<string, ShowcaseView | ShowcaseView[]>;
+  showcaseViews?: Record<string, ShowcaseViewName | ShowcaseViewName[]>;
   /**
    * The showroom's navigation, in place of the default one: its items, in their order; documentation files it doesn't list are left out of it
    */

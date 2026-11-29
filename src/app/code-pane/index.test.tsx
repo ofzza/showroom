@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { FluentProvider, SSRProvider, webLightTheme } from '@fluentui/react-components';
-import type { ShowcaseView } from '../../host/index.js';
+import type { ShowcaseSourceView, ShowcaseView } from '../../host/index.js';
 import type { ShownShowcase } from '../host/index.js';
 import { MISSING_FILE_MESSAGE } from '../showcase-sidebar/index.js';
 import { CONSOLE_VIEW_HEIGHT, INITIAL_CONSOLE_STATE, type ConsoleState } from '../console/index.js';
@@ -30,6 +30,7 @@ import {
   getNextCodePaneState,
   getNextSidebarCodePaneState,
   getSidebarViewsState,
+  getSourceViewTab,
   getPlaceholderHeight,
   getStatusMarkLabel,
   getStatusMarkText,
@@ -60,6 +61,11 @@ const _SHOWCASE: ShownShowcase = {
   ],
   url: 'showcases/README.md/1/index.html?hash=00000001',
 };
+
+/**
+ * The plain source view of the showcase: its entry point, in full
+ */
+const _SOURCE: ShowcaseView = { kind: 'source', path: 'README.showcase-1.html' };
 
 /**
  * Renders a showcase block on the server
@@ -191,29 +197,52 @@ describe('app/code-pane', () => {
   it('Stacks the views in their order, each in a view of its own', () => {
     const order = (views: ShowcaseView[]) => [..._render({ ..._SHOWCASE, views }).matchAll(/data-showcase-view="(\w+)"/g)].map((match) => match[1]);
     expect(order(['demo'])).toEqual(['demo']);
-    expect(order(['console', 'markdown', 'source', 'demo'])).toEqual(['console', 'markdown', 'source', 'demo']);
+    expect(order(['console', 'markdown', _SOURCE, 'demo'])).toEqual(['console', 'markdown', 'source', 'demo']);
   });
 
   it("Shows the entry point's tab as the source view, and the showcase's Markdown as the markdown view", () => {
-    const showcase: ShownShowcase = { ..._SHOWCASE, views: ['markdown', 'source'], markdown: '```html showcase\n<p class="big">Hi</p>\n```' };
+    const showcase: ShownShowcase = { ..._SHOWCASE, views: ['markdown', _SOURCE], markdown: '```html showcase\n<p class="big">Hi</p>\n```' };
     const html = _render(showcase);
     expect(html).toMatch(
-      /data-showcase-view="markdown">.*class="hljs language-md".*class="hljs language-html".*data-showcase-view="source">.*class="hljs language-html"/s,
+      /data-showcase-view="markdown">.*class="hljs language-md".*class="hljs language-html".*data-showcase-view="source"[^>]*>.*class="hljs language-html"/s,
     );
     // The entry point's tab wherever include= places it: after the Markdown tab, or before it
     const markdownTab = { label: 'Markdown', path: 'README.md', language: 'md', source: { kind: 'virtual' as const, content: 'x' }, markdown: true as const };
-    const shifted = _render({ ..._SHOWCASE, views: ['source'], tabs: [markdownTab, ..._SHOWCASE.tabs], entryTab: 1 });
-    expect(shifted).toMatch(/data-showcase-view="source">.*class="hljs language-html"/s);
-    const last = _render({ ..._SHOWCASE, views: ['source'], tabs: [..._SHOWCASE.tabs, markdownTab], entryTab: 0 });
-    expect(last).toMatch(/data-showcase-view="source">.*class="hljs language-html"/s);
+    const shifted = _render({ ..._SHOWCASE, views: [_SOURCE], tabs: [markdownTab, ..._SHOWCASE.tabs], entryTab: 1 });
+    expect(shifted).toMatch(/data-showcase-view="source"[^>]*>.*class="hljs language-html"/s);
+    const last = _render({ ..._SHOWCASE, views: [_SOURCE], tabs: [..._SHOWCASE.tabs, markdownTab], entryTab: 0 });
+    expect(last).toMatch(/data-showcase-view="source"[^>]*>.*class="hljs language-html"/s);
+  });
+
+  it('Shows the file each source view names, repeated views included, each keyed by its position', () => {
+    // D997: until P32.2 an excerpt shows its whole file too
+    const views: ShowcaseView[] = [
+      { kind: 'source', path: 'theme.css' },
+      _SOURCE,
+      { kind: 'source', path: 'theme.css', excerpt: { selectors: 'L1', lines: [{ from: 1, to: 1 }] } },
+    ];
+    const html = _render({ ..._SHOWCASE, views });
+    expect(
+      [...html.matchAll(/data-showcase-view="source" data-source-path="([^"]+)">.*?class="hljs language-(\w+)"/gs)].map((match) => [match[1], match[2]]),
+    ).toEqual([
+      ['theme.css', 'css'],
+      ['README.showcase-1.html', 'html'],
+      ['theme.css', 'css'],
+    ]);
+    expect(getSourceViewTab(_SHOWCASE, views[0] as ShowcaseSourceView)).toBe(1);
+    expect(getSourceViewTab(_SHOWCASE, _SOURCE as ShowcaseSourceView)).toBe(0);
+    expect(getSourceViewTab(_SHOWCASE, { kind: 'source', path: 'gone.ts' })).toBe(-1);
+    // Never the Markdown tab, whose path is its documentation file's
+    const markdownTab = { label: 'Markdown', path: 'README.md', language: 'md', source: { kind: 'virtual' as const, content: 'x' }, markdown: true as const };
+    expect(getSourceViewTab({ tabs: [..._SHOWCASE.tabs, markdownTab], entryTab: 0 }, { kind: 'source', path: 'README.md' })).toBe(-1);
   });
 
   it('Loads no showcase frame where no view needs its page running', () => {
     const { url: _url, ...unloaded } = _SHOWCASE;
-    const html = _render({ ...unloaded, views: ['source'] });
+    const html = _render({ ...unloaded, views: [_SOURCE] });
     expect(html).not.toContain('<iframe');
-    expect(getFrameView(['source'])).toBeUndefined();
-    expect(getFrameView(['source', 'console'])).toBe('console');
+    expect(getFrameView([_SOURCE])).toBeUndefined();
+    expect(getFrameView([_SOURCE, 'console'])).toBe('console');
     expect(getFrameView(['console', 'demo'])).toBe('demo');
   });
 
@@ -280,7 +309,7 @@ describe('app/code-pane', () => {
       expect(getStatusMarks({ ..._SHOWCASE, buildMark: false }, _ready()).map(({ name }) => name)).toEqual(['runtime']);
       // Unbuilt, or with neither a demo nor a console view: no URL, no page
       expect(getStatusMarks({ ..._SHOWCASE, url: undefined }, _ready()).map(({ name }) => name)).toEqual(['build']);
-      expect(getStatusMarks({ ..._SHOWCASE, views: ['source'], url: undefined }, _ready()).map(({ name }) => name)).toEqual(['build']);
+      expect(getStatusMarks({ ..._SHOWCASE, views: [_SOURCE], url: undefined }, _ready()).map(({ name }) => name)).toEqual(['build']);
     });
 
     it('Makes buttons of the marks that do something, labelled by what they do', () => {
@@ -373,7 +402,7 @@ describe('app/code-pane', () => {
 
     it('Marks the issue lines of the source view, and of the markdown view one line below, after the fence', () => {
       const markdown = '```html showcase\n<p class="big">Hi</p>\n```';
-      const html = _render({ ..._ISSUES, views: ['markdown', 'source'], markdown, url: undefined });
+      const html = _render({ ..._ISSUES, views: ['markdown', _SOURCE], markdown, url: undefined });
       const [markdownView, sourceView] = html.split('data-showcase-view="source"');
       expect(markdownView).toMatch(/data-line-marker="error">2</);
       expect(markdownView).toContain('title="Type string is not assignable" data-line-band="2"');
@@ -427,7 +456,7 @@ describe('app/code-pane', () => {
           </FluentProvider>
         </SSRProvider>,
       ).replaceAll('<!-- -->', '');
-    const untrusted: ShownShowcase = { ..._SHOWCASE, views: ['source'], url: undefined, buildMark: false };
+    const untrusted: ShownShowcase = { ..._SHOWCASE, views: [_SOURCE], url: undefined, buildMark: false };
 
     it('Shows the trust notice, with its (i) icon and its tooltip, in place of the status marks', () => {
       const html = render(untrusted);
@@ -444,8 +473,8 @@ describe('app/code-pane', () => {
     });
 
     it("Starts a linked showcase shown inline's block filling the showcase sidebar, with its tabs", () => {
-      expect(getInitialCodePaneState(['source'], true, false)).toBe('sidebar');
-      expect(getInitialCodePaneState(['source'], false, false)).toBe(INITIAL_CODE_PANE_STATE);
+      expect(getInitialCodePaneState([_SOURCE], true, false)).toBe('sidebar');
+      expect(getInitialCodePaneState([_SOURCE], false, false)).toBe(INITIAL_CODE_PANE_STATE);
       expect(render({ ...untrusted, display: 'inline' }, () => {})).toContain('data-code-pane-state="sidebar"');
     });
   });
@@ -478,11 +507,11 @@ describe('app/code-pane', () => {
 
     it('Reloads a showcase whose showcase frame is loaded, by its demo view or hidden in its console view', () => {
       expect(canReloadShowcase(_SHOWCASE)).toBe(true);
-      expect(canReloadShowcase({ ..._SHOWCASE, views: ['source', 'console'] })).toBe(true);
+      expect(canReloadShowcase({ ..._SHOWCASE, views: [_SOURCE, 'console'] })).toBe(true);
       // One that doesn't build, a recorded one, and one whose views load no showcase frame have none to reload
       expect(canReloadShowcase({ ..._SHOWCASE, url: undefined })).toBe(false);
-      expect(canReloadShowcase({ ..._SHOWCASE, views: ['source', 'console'], url: undefined, recording })).toBe(false);
-      expect(canReloadShowcase({ ..._SHOWCASE, views: ['source'] })).toBe(false);
+      expect(canReloadShowcase({ ..._SHOWCASE, views: [_SOURCE, 'console'], url: undefined, recording })).toBe(false);
+      expect(canReloadShowcase({ ..._SHOWCASE, views: [_SOURCE] })).toBe(false);
     });
 
     it('Shows it first at the right end, an icon with its label as its tooltip and accessible name', () => {
@@ -498,7 +527,7 @@ describe('app/code-pane', () => {
       // With the showcase sidebar open, it is the only button there
       expect(render(_SHOWCASE, { state: 'sidebar' })).toContain(reload);
       // A showcase frame running hidden in a console view can be reloaded too
-      expect(render({ ..._SHOWCASE, views: ['source', 'console'] })).toContain(reload);
+      expect(render({ ..._SHOWCASE, views: [_SOURCE, 'console'] })).toContain(reload);
     });
 
     it('Shows it before the views toggle and close buttons in the showcase sidebar', () => {
@@ -511,7 +540,7 @@ describe('app/code-pane', () => {
     });
 
     it("Shows none on a recorded showcase, one that doesn't build, or without trust", () => {
-      expect(render({ ..._SHOWCASE, views: ['source', 'console'], url: undefined, checks: ['runtime'], recording })).not.toContain(reload);
+      expect(render({ ..._SHOWCASE, views: [_SOURCE, 'console'], url: undefined, checks: ['runtime'], recording })).not.toContain(reload);
       expect(render({ ..._SHOWCASE, url: undefined })).not.toContain(reload);
       // Without trust, even a showcase that has its URL
       expect(render(_SHOWCASE, { trusted: false })).not.toContain(reload);
@@ -540,7 +569,7 @@ describe('app/code-pane', () => {
 
     it('Starts below its views, or filling the showcase sidebar when it has none, and hidden on a page', () => {
       expect(getInitialCodePaneState(['demo'], true)).toBe('half');
-      expect(getInitialCodePaneState(['source', 'console'], true)).toBe('half');
+      expect(getInitialCodePaneState([_SOURCE, 'console'], true)).toBe('half');
       expect(getInitialCodePaneState(['none'], true)).toBe('sidebar');
       expect(getInitialCodePaneState(['none'], false)).toBe(INITIAL_CODE_PANE_STATE);
       expect(render(inline)).toContain('data-code-pane-state="half"');
@@ -664,7 +693,7 @@ describe('app/code-pane', () => {
     // A recorded showcase's block, rendered on the server with its recording: its console view, its runtime status mark, no showcase frame.
 
     const recording = { lines: [{ level: 'log' as const, text: 'hello' }], dropped: 0, exitCode: 0 };
-    const recorded: ShownShowcase = { ..._SHOWCASE, views: ['source', 'console'], url: undefined, checks: ['compile', 'runtime'], recording };
+    const recorded: ShownShowcase = { ..._SHOWCASE, views: [_SOURCE, 'console'], url: undefined, checks: ['compile', 'runtime'], recording };
 
     it('Shows its recording in its console view, with no showcase frame and nothing pending', () => {
       const html = _render(recorded);
@@ -685,7 +714,7 @@ describe('app/code-pane', () => {
       // Without a console view, it is plain text (PLAN-P20 D784)
       expect(isStatusMarkButton(failed, false)).toBe(false);
       expect(getStatusMarkLabel(failed, false, false)).toBe('runtime: 1 error, 3 lines, recorded when built');
-      expect(_render({ ...recorded, views: ['source'] })).toMatch(/role="img" data-status-mark="passed"><span [^>]*>&gt;_<\/span>runtime/);
+      expect(_render({ ...recorded, views: [_SOURCE] })).toMatch(/role="img" data-status-mark="passed"><span [^>]*>&gt;_<\/span>runtime/);
     });
 
     it('Shows "Not built" in its console view when it has no recording', () => {

@@ -89,11 +89,52 @@ export type ShowcaseKind = 'code-block' | 'link';
 export type ShowcaseDisplay = 'inline' | 'block';
 
 /**
- * Represents a showcase view: one way the showroom shows a showcase in its block, the views stacked in their order. `markdown`, the showcase as
- * written in its documentation file; `source`, its entry point's code; `demo`, its showcase frame; `console`, its console panel alone; `none`,
- * nothing (the showcase is still built and checked)
+ * Represents a showcase view's name: one way the showroom shows a showcase in its block. `markdown`, the showcase as written in its documentation
+ * file; `source`, a file's code (its entry point's, unless a marker names another file); `demo`, its showcase frame; `console`, its console panel
+ * alone; `none`, nothing (the showcase is still built and checked). What holds views by name alone (`showroom.json`'s `showcaseViews`, a showcase
+ * adapter's `defaultViews`) holds these.
  */
-export type ShowcaseView = 'markdown' | 'source' | 'demo' | 'console' | 'none';
+export type ShowcaseViewName = 'markdown' | 'source' | 'demo' | 'console' | 'none';
+
+/**
+ * Represents an excerpt of a `source` view's file: the selectors its marker writes after `#` (line ranges and named regions), and the lines they
+ * pick
+ */
+export interface ShowcaseExcerpt {
+  /**
+   * The selectors, as the marker writes them after `#` (e.g. `setup+L40-L42`)
+   */
+  selectors: string;
+  /**
+   * The runs of lines the selectors pick, in the file's order, each 1-based and inclusive; empty where `check` couldn't resolve them (an error)
+   */
+  lines: { from: number; to: number }[];
+}
+
+/**
+ * Represents a `source` view: a file's code, in full or an excerpt of it
+ */
+export interface ShowcaseSourceView {
+  /**
+   * The view's name
+   */
+  kind: 'source';
+  /**
+   * POSIX-style path of the file shown, relative to the host repository's root: the showcase's entry point for a plain `source` view (or, for a
+   * virtual file with no showcase adapter, the virtual file), or the file its marker names (`source:<path>`)
+   */
+  path: string;
+  /**
+   * The excerpt shown, if the marker gives selectors (`source#<selectors>`); the whole file otherwise
+   */
+  excerpt?: ShowcaseExcerpt;
+}
+
+/**
+ * Represents a showcase view: one way the showroom shows a showcase in its block, the views stacked in their order (see ShowcaseViewName); a
+ * `source` view names its file and its excerpt
+ */
+export type ShowcaseView = Exclude<ShowcaseViewName, 'source'> | ShowcaseSourceView;
 
 /**
  * Represents one of a showcase's tabs, in its code pane (or its showcase sidebar, for a linked showcase shown inline): `source`, its entry point's code;
@@ -143,13 +184,14 @@ export interface Showcase {
    */
   entry: string;
   /**
-   * POSIX-style paths of its included files (`include=`, without its keywords), relative to the host repository's root, in the marker's order; empty if it
-   * has none
+   * POSIX-style paths of its included files, relative to the host repository's root: `include=`'s (without its keywords), in the marker's order,
+   * then the files its `source` views name (`source:<path>`) that `include=` doesn't list, in the views' order; empty if it has none
    */
   include: string[];
   /**
    * Its tabs, in their order: `include=`'s, its `source` and `markdown` keywords among its included files; where `include=` doesn't list `source`,
-   * the source tab goes before the first included file, or last when there is none
+   * the source tab goes before the first included file, or last when there is none; then the files its `source` views name that `include=` doesn't
+   * list, in the views' order
    */
   tabs: ShowcaseTab[];
   /**
@@ -183,8 +225,8 @@ export interface VirtualFile {
    */
   showcase?: string;
   /**
-   * Showcase views of a virtual file with no showcase adapter, in the order they are shown: the marker's `view=` (`source`, `markdown` or `none`),
-   * or `source`, an ordinary code block; undefined for a showcase's entry point, whose showcase has its views
+   * Showcase views of a virtual file with no showcase adapter, in the order they are shown: the marker's `view=` (`source` views of itself, an
+   * excerpt or not, `markdown` or `none`), or `source`, an ordinary code block; undefined for a showcase's entry point, whose showcase has its views
    */
   views?: ShowcaseView[];
   /**
