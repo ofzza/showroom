@@ -7,7 +7,8 @@ import { renderToString } from 'react-dom/server';
 import { SSRProvider, webDarkTheme, webLightTheme } from '@fluentui/react-components';
 import type { ThemeName } from './theme/index.js';
 import type { ShownShowcase, ShownTab } from './host/index.js';
-import { App, MountedShowroom, applyUpdate, createShowroomStore, mount, type ShownHostInformation } from './index.js';
+import { App, MountedShowroom, applyUpdate, createShowroomStore, mount, type MountedState, type ShownHostInformation } from './index.js';
+import { RUN_LINE } from './issues/index.js';
 
 /**
  * Shown host information of a small host repository
@@ -155,7 +156,7 @@ describe('app', () => {
       tabs: [tab],
       url: 'showcases/README.md/1/index.html?hash=00000001',
     };
-    const state = { data: { ..._DATA, showcases: [showcase] }, issues: [] };
+    const state: MountedState = { data: { ..._DATA, showcases: [showcase] }, issues: [] };
     const update = { checks: [], issues: [], buildMark: true };
 
     it("Applies showcase frames' new URLs, keeping the rest", () => {
@@ -183,6 +184,16 @@ describe('app', () => {
       expect(applyUpdate(state, { issues })).toEqual({ ...state, issues });
     });
 
+    it('Applies the run in progress, keeping when it started while it goes on, and clears it', () => {
+      // A repeated "running" (e.g. the answer to showroom:ready) must not restart the issues bar's delay (D1011)
+      const running = applyUpdate(state, { running: { since: 1000 } });
+      expect(running.running).toEqual({ since: 1000 });
+      expect(applyUpdate(running, { running: { since: 2000 } })).toBe(running);
+      expect(applyUpdate(running, {})).toBe(running);
+      expect(applyUpdate(running, { running: false }).running).toBeUndefined();
+      expect(applyUpdate(state, { running: false })).toBe(state);
+    });
+
     it('Keeps the state when nothing changed', () => {
       expect(applyUpdate(state, { showcases: [{ ...update, id: 'README.md#1', url: showcase.url, tabs: [tab] }] })).toBe(state);
       expect(applyUpdate(state, {})).toBe(state);
@@ -203,6 +214,14 @@ describe('app', () => {
         </SSRProvider>,
       );
       expect(html).toContain('Broke');
+      store.set({ ...state, running: { since: 0 } });
+      expect(
+        renderToString(
+          <SSRProvider>
+            <MountedShowroom store={store} />
+          </SSRProvider>,
+        ),
+      ).toContain(RUN_LINE);
     });
   });
 });

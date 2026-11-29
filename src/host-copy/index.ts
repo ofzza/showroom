@@ -354,6 +354,17 @@ export interface RunContext {
 }
 
 /**
+ * Represents what a showcase's view of the host copy runs with (see RunSession's createShowcaseHostCopy())
+ */
+export interface ShowcaseRunContext extends RunContext {
+  /**
+   * Kills a `run` phase's process in progress once aborted, and refuses to start one after (internal, `serve`'s aborted run); a `build` phase's
+   * step always runs to its end or its time limit
+   */
+  signal?: AbortSignal;
+}
+
+/**
  * Represents a run session: the run folder of one command, made when first needed, in the user's cache folder (`copy/`, the host copy; `tmp/`, the
  * processes' `TMPDIR`; `data/`, their `XDG_DATA_HOME`; `showcases/`, a folder of each showcase's own), kept across `serve`'s runs, and removed by
  * dispose()
@@ -379,10 +390,10 @@ export interface RunSession {
   /**
    * Creates a showcase's view of the host copy, whose `run()` runs commands in it
    * @param copy The host copy
-   * @param context The showcase's root, folder and passed names
+   * @param context The showcase's root, folder and passed names, and the signal of its run
    * @returns The host copy, as a showcase adapter gets it
    */
-  createShowcaseHostCopy(copy: HostCopy, context: RunContext): ShowcaseHostCopy;
+  createShowcaseHostCopy(copy: HostCopy, context: ShowcaseRunContext): ShowcaseHostCopy;
   /**
    * Runs a command in a folder of the run folder (e.g. a host check's), as `run()` does in the host copy
    * @param command Name of the command (see ShowcaseHostCopy's `run()`)
@@ -444,12 +455,24 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
    * @param root Absolute path of the host repository's root
    * @param cwd Absolute path of the folder to run it in
    * @param names Names passed on
-   * @returns Its recording and output
+   * @param signal Kills a `run` phase's process once aborted (see ShowcaseRunContext's `signal`)
+   * @returns Its recording and output; an aborted `run` phase's reports `timedOut`
    */
-  const runIn = async (command: string, args: readonly string[], options: ShowcaseRunOptions, root: string, cwd: string, names: readonly string[] = []) => {
+  const runIn = async (
+    command: string,
+    args: readonly string[],
+    options: ShowcaseRunOptions,
+    root: string,
+    cwd: string,
+    names: readonly string[] = [],
+    signal?: AbortSignal,
+  ) => {
     const problem = _checkRunOptions(options);
     if (problem) throw new Error(`run(): ${problem}`);
     if (!Array.isArray(args) || !args.every((arg) => typeof arg === 'string')) throw new Error('run(): its arguments must be a list of strings');
+    // Only a run phase stops with the run: a build step killed midway could leave the showcase's own folder half written (D1010)
+    const stop = options.phase === 'run' ? signal : undefined;
+    if (stop?.aborted) throw new Error('run(): the run was stopped');
     const made = await getFolder();
     const copyRoot = join(made, 'copy');
     const executable =
@@ -474,6 +497,7 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
       env,
       timeLimit: Math.min(options.timeLimit ?? limit, limit),
       replace: createPathReplacer({ copy: copyRoot, run: made, home: homedir() }),
+      signal: stop,
     });
   };
 
@@ -494,12 +518,12 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
       return showcaseFolders.get(id)!;
     },
     getHostCopy: (root) => (copy ??= getFolder().then((made) => new HostCopy(root, join(made, 'copy')))),
-    createShowcaseHostCopy: (hostCopy, { root, folder: documentationFolder, names }) => ({
+    createShowcaseHostCopy: (hostCopy, { root, folder: documentationFolder, names, signal }) => ({
       root: hostCopy.folder,
       run: async (command, args, options) => {
         const cwd = resolve(hostCopy.folder, options?.cwd ?? documentationFolder);
         if (!_isInside(cwd, hostCopy.folder)) throw new Error(`run(): "cwd" leads outside the host copy`);
-        return runIn(command, args, options, root, cwd, names);
+        return runIn(command, args, options, root, cwd, names, signal);
       },
     }),
     run: async (command, args, options, { root, names }) => {

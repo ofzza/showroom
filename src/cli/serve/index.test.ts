@@ -13,8 +13,11 @@ import { getShownHostInformation } from '../../vite/index.js';
 import type { ShownHostInformation, ShownIssue } from '../../app/host/index.js';
 import {
   ISSUES_EVENT,
+  READY_EVENT,
+  RUN_EVENT,
   SHOWCASES_EVENT,
   createHostWatcher,
+  createReadyHandler,
   getUnusedMapsFolders,
   createIgnored,
   getWatchTargets,
@@ -24,6 +27,7 @@ import {
   runBuild,
   serve,
   type HostWatcherOptions,
+  type RunState,
   type ServedState,
 } from './index.js';
 
@@ -98,6 +102,24 @@ function _build(page: string, failing: string[] = [], watched: string[] = [], ty
 }
 
 /**
+ * Creates a fake build that waits, as a long showcase build does, until it is released (building as _build() does) or its signal is aborted (then
+ * rejecting with its reason, as buildShowcases() does)
+ * @param page Text of every showcase frame's page, once released
+ * @returns The fake build, the signals of its calls, and a function releasing the latest call
+ */
+function _waitingBuild(page = 'second') {
+  const signals: AbortSignal[] = [];
+  let release: () => void = () => undefined;
+  const build: HostWatcherOptions['build'] = (host, signal) =>
+    new Promise((done, fail) => {
+      signals.push(signal!);
+      signal!.addEventListener('abort', () => fail(signal!.reason));
+      release = () => void _build(page)(host).then(done);
+    });
+  return { build, signals, release: () => release() };
+}
+
+/**
  * Gets the state `serve` starts with, as its first run leaves it
  * @param host Host information of the first check
  * @param build The first build
@@ -119,18 +141,29 @@ async function _initial(host: HostInformation, build: HostWatcherOptions['build'
  * @param initial The state of the first run
  * @param results Results the fake check returns, one per call (the last one repeated)
  * @param options Options to override
- * @returns The watcher, and the record of its reloads, events, stderr output and checks
+ * @returns The watcher, and the record of its reloads, events (the run state's apart, in `runs`), output, checks, and the order of what it updated
  */
 function _watcher(initial: ServedState, results: CheckResult[], options: Partial<HostWatcherOptions> = {}) {
-  const record = { reloads: 0, events: [] as [string, unknown][], stderr: '', checks: 0 };
+  const record = { reloads: 0, events: [] as [string, unknown][], runs: [] as boolean[], stdout: '', stderr: '', checks: 0, order: [] as string[] };
   const watcher = createHostWatcher({
     initial,
     check: async () => results[Math.min(record.checks++, results.length - 1)],
     build: _build('first'),
     trusted: true,
     readMatcher: async () => ignore().add('vendor/'),
-    target: { reload: () => record.reloads++, send: (event, data) => void record.events.push([event, data]) },
-    output: { stdout: () => undefined, stderr: (text) => (record.stderr += text) },
+    target: {
+      reload: () => {
+        record.reloads++;
+        record.order.push('reload');
+      },
+      send: (event, data) => {
+        record.order.push(event);
+        // The run state's events are recorded on their own, so the other tests see only the updates
+        if (event === RUN_EVENT) record.runs.push((data as RunState).running);
+        else record.events.push([event, data]);
+      },
+    },
+    output: { stdout: (text) => (record.stdout += text), stderr: (text) => (record.stderr += text) },
     ...options,
   });
   return { watcher, record };
@@ -238,6 +271,18 @@ describe('cli/serve', () => {
       expect(built.shown).toBe(shown);
       expect(built.watched).toEqual(['dist/index.js']);
       expect(built.issues).toEqual([{ severity: 'error', message: 'The showcases failed to build: no configuration' }]);
+    });
+
+    it('Passes the signal on to the build, and rethrows whatever it throws once the signal is aborted', async () => {
+      // D1009: an aborted run changes nothing, so its rejection must never become the "failed to build" issue, whatever its reason is
+      const controller = new AbortController();
+      const { build, signals } = _waitingBuild();
+      const built = runBuild(_host('x', [], 1), build, new Map(), [], {}, controller.signal);
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      expect(signals[0]).toBe(controller.signal);
+      controller.abort('changed');
+      await expect(built).rejects.toBe('changed');
+      await expect(runBuild(_host('x', [], 1), () => Promise.reject(new Error('other')), new Map(), [], {}, controller.signal)).rejects.toThrow('other');
     });
 
     it("Watches the linked files along with the showcases' reads, whether the build passes or throws", async () => {
@@ -376,7 +421,7 @@ describe('cli/serve', () => {
 
   describe('createHostWatcher', () => {
     // When the host watcher reloads or sends events, what it writes, and which data, showcase frames, issues and matcher it keeps; the tabs' hashes
-    // come from a fake `hashFiles`.
+    // come from a fake `hashFiles`. Runs aborted by a change, or by close(), are driven with a fake build waiting on its signal (_waitingBuild()).
 
     it('Shows every showcase as its source, with no showcase frame, without trust', async () => {
       // D753 (.workflow/SPEC-S14-trust.md): the first check's decision holds for every run of the session
@@ -637,8 +682,170 @@ describe('cli/serve', () => {
       expect(record.checks).toBe(0);
     });
 
+    it('Aborts the run in progress on a change, changing nothing, and runs again once it has stopped and changes stop for the delay', async () => {
+      // D1003, D1009: a run overlapping a host's build would otherwise swap in its transient errors; the aborted one's maps folder goes (D956)
+      const host = _host('first', [], 1);
+      const initial = await _initial(host);
+      const { build, signals, release } = _waitingBuild();
+      const settled: ReadonlyMap<string, ShowcaseFrame>[] = [];
+      const { watcher, record } = _watcher(
+        initial,
+        [{ passed: true, trusted: true, host: _host('second', [], 1), issues: [{ severity: 'warning', message: 'w' }] }],
+        {
+          build,
+          delay: 20,
+          onSettled: (frames) => void settled.push(frames),
+        },
+      );
+      const running = watcher.update();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      watcher.notify();
+      expect(signals[0].aborted).toBe(true);
+      await running;
+      // Nothing written, sent or swapped; settled with the frames still served, so a maps folder only the aborted run used is unused
+      expect(record).toMatchObject({ reloads: 0, events: [], stderr: '' });
+      expect(watcher.getHost().documentation[0].content).toBe('first');
+      expect(settled).toEqual([initial.frames]);
+      expect(getUnusedMapsFolders(['/cache/maps-aborted'], settled[0])).toEqual(['/cache/maps-aborted']);
+      // The next run, after the delay, completes
+      await vi.waitFor(() => expect(signals).toHaveLength(2));
+      expect(record.checks).toBe(2);
+      release();
+      await vi.waitFor(() => expect(record.reloads).toBe(1));
+      expect(watcher.getHost().documentation[0].content).toBe('second');
+      expect(record.stderr).toBe('warning: w\n');
+    });
+
+    it('Aborts a run during its check, which runs to its end and builds nothing', async () => {
+      let finish: () => void = () => undefined;
+      let builds = 0;
+      const { watcher, record } = _watcher(await _initial(_host('first', [], 1)), [], {
+        check: () => new Promise<CheckResult>((done) => (finish = () => done({ passed: true, trusted: true, host: _host('second', [], 1), issues: [] }))),
+        build: async (host) => (builds++, _build('second')(host)),
+        delay: 60_000,
+      });
+      const running = watcher.update();
+      await Promise.resolve();
+      watcher.notify();
+      finish();
+      await running;
+      expect(builds).toBe(0);
+      expect(record).toMatchObject({ reloads: 0, events: [], stderr: '' });
+      await watcher.close();
+    });
+
+    it('Gives two changes during one aborted run one next run', async () => {
+      const { build, signals, release } = _waitingBuild();
+      const { watcher, record } = _watcher(await _initial(_host('first', [], 1)), [{ passed: true, trusted: true, host: _host('second', [], 1), issues: [] }], {
+        build,
+        delay: 20,
+      });
+      const running = watcher.update();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      watcher.notify();
+      watcher.notify();
+      await running;
+      await vi.waitFor(() => expect(signals).toHaveLength(2));
+      release();
+      await vi.waitFor(() => expect(record.reloads).toBe(1));
+      await new Promise((done) => setTimeout(done, 60));
+      expect(record.checks).toBe(2);
+      expect(signals).toHaveLength(2);
+      expect(record.stdout.match(/Changed again/g)).toHaveLength(1);
+    });
+
+    it('Tells the page and the terminal when a run starts and ends, once each for a run a change restarted, the end before the reload', async () => {
+      // D1004, D1011: no "not running" between an aborted run and the next one, so the page doesn't flicker; and the reloaded page loads it ended
+      const { build, signals, release } = _waitingBuild();
+      const { watcher, record } = _watcher(await _initial(_host('first', [], 1)), [{ passed: true, trusted: true, host: _host('second', [], 1), issues: [] }], {
+        build,
+        delay: 20,
+      });
+      expect(watcher.isRunning()).toBe(false);
+      const running = watcher.update();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      expect(watcher.isRunning()).toBe(true);
+      watcher.notify();
+      await running;
+      expect(watcher.isRunning()).toBe(true);
+      expect(record.runs).toEqual([true]);
+      await vi.waitFor(() => expect(signals).toHaveLength(2));
+      release();
+      await vi.waitFor(() => expect(record.reloads).toBe(1));
+      expect(watcher.isRunning()).toBe(false);
+      expect(record.runs).toEqual([true, false]);
+      expect(record.order).toEqual([RUN_EVENT, RUN_EVENT, 'reload']);
+      expect(record.stdout).toMatch(/^Updating after a change…\nChanged again: restarting…\nUpdated in \d+\.\d s\.\n$/);
+    });
+
+    it('Ends a run after a failed check too, and keeps one in progress while a direct update waits for it', async () => {
+      const failed = { passed: false, trusted: true, issues: [{ severity: 'error' as const, message: 'bad' }] };
+      const { watcher, record } = _watcher(await _initial(_host('first')), [failed]);
+      await Promise.all([watcher.update(), watcher.update()]);
+      expect(record.checks).toBe(2);
+      expect(record.runs).toEqual([true, false]);
+      expect(record.stdout).toMatch(/^Updating after a change…\nUpdated in \d+\.\d s\.\n$/);
+    });
+
+    it('Writes "No issues." when the issues clear, and not when there were none already', async () => {
+      // formatIssues([]) is empty, so the terminal would otherwise show nothing once the issues are fixed
+      const warning = { severity: 'warning' as const, message: 'Several', path: 'README.md' };
+      const { watcher, record } = _watcher(await _initial(_host('first')), [
+        { passed: true, trusted: true, host: _host('first'), issues: [] },
+        { passed: true, trusted: true, host: _host('first'), issues: [warning] },
+        { passed: true, trusted: true, host: _host('first'), issues: [] },
+        { passed: true, trusted: true, host: _host('first'), issues: [] },
+      ]);
+      for (let run = 0; run < 4; run++) await watcher.update();
+      expect(record.stderr).toBe('warning: README.md: Several\nNo issues.\n');
+    });
+
+    it('Writes and tells nothing of runs once closed', async () => {
+      const { build, signals } = _waitingBuild();
+      const { watcher, record } = _watcher(await _initial(_host('first', [], 1)), [{ passed: true, trusted: true, host: _host('second', [], 1), issues: [] }], {
+        build,
+      });
+      const running = watcher.update();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      await watcher.close();
+      await running;
+      expect(record.runs).toEqual([true]);
+      expect(record.stdout).toBe('Updating after a change…\n');
+    });
+    it("Doesn't abort the run in progress on a direct update, which runs once it is done", async () => {
+      const { build, signals, release } = _waitingBuild();
+      const { watcher, record } = _watcher(await _initial(_host('first', [], 1)), [{ passed: true, trusted: true, host: _host('second', [], 1), issues: [] }], {
+        build,
+      });
+      const first = watcher.update();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      const second = watcher.update();
+      expect(signals[0].aborted).toBe(false);
+      release();
+      await vi.waitFor(() => expect(signals).toHaveLength(2));
+      release();
+      await Promise.all([first, second]);
+      expect(record.checks).toBe(2);
+      expect(record.reloads).toBe(1);
+    });
+
+    it('Stops when closed once the showcase build in progress ends, not after the remaining ones', async () => {
+      // D1005: a harness killing serve after a timeout must find its cache folder gone, so close() never waits for a whole run
+      const { build, signals } = _waitingBuild();
+      const { watcher, record } = _watcher(await _initial(_host('first', [], 1)), [{ passed: true, trusted: true, host: _host('second', [], 1), issues: [] }], {
+        build,
+      });
+      const running = watcher.update();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      await watcher.close();
+      await running;
+      expect(signals[0].aborted).toBe(true);
+      expect(record).toMatchObject({ reloads: 0, events: [], stderr: '' });
+    });
+
     it('Waits for a running run when closed, and sends nothing after it', async () => {
-      // serve() removes its folders and closes the server only once the run is done, so the run never builds into a removed folder
+      // serve() removes its folders and closes the server only once the run is done, so the run never builds into a removed folder; this build
+      // ignores its signal, as a showcase build in progress runs to its end
       let finish: () => void = () => undefined;
       let built = false;
       const { watcher, record } = _watcher(await _initial(_host('first')), [{ passed: true, trusted: true, host: _host('second'), issues: [] }], {
@@ -662,6 +869,22 @@ describe('cli/serve', () => {
       expect(record.reloads).toBe(0);
       expect(record.stderr).toBe('');
       expect(watcher.getHost().documentation[0].content).toBe('first');
+    });
+  });
+
+  describe('createReadyHandler', () => {
+    // The answer to READY_EVENT, given to a fake client: the page that just connected learns the run state and the issues, whatever it loaded.
+
+    it('Answers the client alone with the run state and the current issues', () => {
+      const issues = [{ severity: 'warning' as const, message: 'Several' }];
+      const sent: [string, unknown][] = [];
+      const handler = createReadyHandler({ isRunning: () => false, getIssues: () => issues });
+      handler(undefined, { send: (event, data) => void sent.push([event, data]) });
+      expect(READY_EVENT).toBe('showroom:ready');
+      expect(sent).toEqual([
+        [RUN_EVENT, { running: false }],
+        [ISSUES_EVENT, issues],
+      ]);
     });
   });
 

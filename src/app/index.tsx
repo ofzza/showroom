@@ -10,7 +10,7 @@ import type { CheckIssue } from '../cli/check/index.js';
 import type { ShownHostInformation, ShownShowcaseUpdate } from './host/index.js';
 import { applyShowcaseUpdates, getRootReadme } from './host/index.js';
 import { TrustedContext } from './code-pane/index.js';
-import { IssuesBar } from './issues/index.js';
+import { IssuesBar, type RunInProgress } from './issues/index.js';
 import { Layout } from './layout/index.js';
 import { getNavigationItems } from './navigation/index.js';
 import { DocumentationPage, HomePage, NotFoundPage } from './pages/index.js';
@@ -39,6 +39,10 @@ export interface AppProps {
    */
   issues?: CheckIssue[];
   /**
+   * The run in progress, shown in the issues bar (`serve`'s), with when the page learned of it; none if not given
+   */
+  running?: RunInProgress;
+  /**
    * URL hash of the page to show, in place of the URL's own (e.g. when rendering on the server)
    */
   route?: string;
@@ -53,7 +57,7 @@ export interface AppProps {
  * @param props Properties of the component
  * @returns The rendered application
  */
-export function App({ data, issues = _NO_ISSUES, route, theme: initialTheme }: AppProps): ReactNode {
+export function App({ data, issues = _NO_ISSUES, running, route, theme: initialTheme }: AppProps): ReactNode {
   const locationHash = useHash();
   const hash = route ?? locationHash;
   const [theme, setTheme] = useState<ThemeName>(() => initialTheme ?? getInitialTheme());
@@ -124,7 +128,7 @@ export function App({ data, issues = _NO_ISSUES, route, theme: initialTheme }: A
       <ThemeContext.Provider value={theme}>
         <TrustedContext.Provider value={data.trusted}>
           <Layout project={data.project} navigation={navigation} current={current} anchor={anchor} theme={theme} onThemeChange={onThemeChange}>
-            <IssuesBar issues={issues} />
+            <IssuesBar issues={issues} running={running} />
             {page}
           </Layout>
         </TrustedContext.Provider>
@@ -149,6 +153,10 @@ export interface ShowroomUpdate {
    * The current issues
    */
   issues?: CheckIssue[];
+  /**
+   * The run in progress, with when the page learned of it, or false once none is (RUN_EVENT, `src/cli/serve/`)
+   */
+  running?: RunInProgress | false;
 }
 
 /**
@@ -163,6 +171,10 @@ export interface MountedState {
    * The current issues
    */
   issues: CheckIssue[];
+  /**
+   * The run in progress, if any
+   */
+  running?: RunInProgress;
 }
 
 /**
@@ -210,13 +222,13 @@ export function createShowroomStore(initial: MountedState): ShowroomStore {
  * @returns The showroom
  */
 export function MountedShowroom({ store }: { store: ShowroomStore }): ReactNode {
-  const { data, issues } = useSyncExternalStore(store.subscribe, store.get, store.get);
-  return <App data={data} issues={issues} />;
+  const { data, issues, running } = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return <App data={data} issues={issues} running={running} />;
 }
 
 /**
  * Gets the state after an update: the new URLs of showcase frames and of their tabs, and their checks and issues, applied to the shown showcases,
- * and the new issues
+ * the new issues, and the run in progress (one already shown keeps when it started, so a repeated `running` never restarts its delay)
  * @param state The state before
  * @param update The update
  * @returns The state after; the same object if nothing changed
@@ -224,8 +236,9 @@ export function MountedShowroom({ store }: { store: ShowroomStore }): ReactNode 
 export function applyUpdate<TState extends MountedState>(state: TState, update: ShowroomUpdate): TState {
   const showcases = update.showcases ? applyShowcaseUpdates(state.data.showcases, update.showcases) : state.data.showcases;
   const issues = update.issues ?? state.issues;
-  if (showcases === state.data.showcases && issues === state.issues) return state;
-  return { ...state, data: showcases === state.data.showcases ? state.data : { ...state.data, showcases }, issues };
+  const running = update.running === undefined ? state.running : update.running === false ? undefined : (state.running ?? update.running);
+  if (showcases === state.data.showcases && issues === state.issues && running === state.running) return state;
+  return { ...state, data: showcases === state.data.showcases ? state.data : { ...state.data, showcases }, issues, running };
 }
 
 /**
@@ -233,11 +246,12 @@ export function applyUpdate<TState extends MountedState>(state: TState, update: 
  * @param element Element to render the application into
  * @param data The shown host information
  * @param issues The current issues, shown in the issues bar; none if not given
+ * @param running The run in progress, shown in the issues bar; none if not given
  * @returns A function updating the mounted showroom: the URLs of the showcase frames (only those that changed reload) and of their tabs (fetched
- * again), the showcases' checks and issues, and the issues
+ * again), the showcases' checks and issues, the issues, and the run in progress
  */
-export function mount(element: Element, data: ShownHostInformation, issues: CheckIssue[] = []): (update: ShowroomUpdate) => void {
-  const store = createShowroomStore({ data, issues });
+export function mount(element: Element, data: ShownHostInformation, issues: CheckIssue[] = [], running?: RunInProgress): (update: ShowroomUpdate) => void {
+  const store = createShowroomStore({ data, issues, ...(running ? { running } : {}) });
   createRoot(element).render(
     <StrictMode>
       <MountedShowroom store={store} />

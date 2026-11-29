@@ -1,6 +1,6 @@
 # _`P31`_ `serve`'s runs on host rebuilds
 
-approved 2026-11-29 (option chosen: "Approve and commit (Rec.)")
+approved 2026-11-29 (option chosen: "Approve and commit (Rec.)"); implemented 2026-11-29 (option chosen: "Approve and commit (Rec.)")
 
 blox's report on 0.1.0-alpha.6 (`/home/ofzza/projects/ofzza/blox/.workflow/.temp/showroom-alpha6/BUG-REPORT.md`): `showroom serve --trust` showed build errors that the host's own rebuild had already fixed. Reproduced on a minimal host and on the copy of blox (`./.workflow/.temp/stale-errors-repro/FINDINGS.md`, 2026-11-29): not a permanent state, as `serve` recovers one full run after the host's build ends (about 2.5 minutes on the copy), but (a) a run that overlaps a host build reports its transient errors, for minutes; (b) nothing shows a run in progress, so stale and pending issues look alike (a cleared issue list prints nothing either, `formatIssues([])` being empty); (c) stopping waits for the run in progress (`SIGINT` to exit took over 2 minutes), so a harness that kills `serve` after a timeout leaves its cache folder behind.
 

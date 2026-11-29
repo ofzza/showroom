@@ -253,18 +253,25 @@ function _escapeHtml(text: string): string {
 }
 
 /**
- * Creates the Vite plugin serving the shown host information as the `virtual:showroom-host` module's default export, and the current issues as its
- * `issues` export, and setting the page's `<title>` to the project's name
+ * Creates the Vite plugin serving the shown host information as the `virtual:showroom-host` module's default export, the current issues as its
+ * `issues` export and whether a run is in progress as its `running` export, and setting the page's `<title>` to the project's name
  * @param getHost Gets the shown host information to serve; called on every load, so it can change while serving
  * @param getIssues Gets the current issues to show (`serve`'s); none if not given (`build`, which stops on errors)
+ * @param getRunning Checks if a run is in progress (`serve`'s); never if not given (`build`)
  * @returns The Vite plugin
  */
-export function createHostPlugin(getHost: () => ShownHostInformation, getIssues: () => CheckIssue[] = () => []): Plugin {
+export function createHostPlugin(
+  getHost: () => ShownHostInformation,
+  getIssues: () => CheckIssue[] = () => [],
+  getRunning: () => boolean = () => false,
+): Plugin {
   return {
     name: 'showroom-host',
     resolveId: (id) => (id === HOST_MODULE_ID ? RESOLVED_HOST_MODULE_ID : undefined),
     load: (id) =>
-      id === RESOLVED_HOST_MODULE_ID ? `export default ${JSON.stringify(getHost())};\nexport const issues = ${JSON.stringify(getIssues())};\n` : undefined,
+      id === RESOLVED_HOST_MODULE_ID
+        ? `export default ${JSON.stringify(getHost())};\nexport const issues = ${JSON.stringify(getIssues())};\nexport const running = ${getRunning()};\n`
+        : undefined,
     // A function, so `$` patterns in the project's name stay text
     transformIndexHtml: (html) => html.replace(/<title>[^<]*<\/title>/, () => `<title>${_escapeHtml(getHost().project.name)}</title>`),
   };
@@ -677,6 +684,10 @@ export interface ViteConfigurationOptions {
    */
   getIssues?: () => CheckIssue[];
   /**
+   * Checks if a run is in progress, which the showroom shows (`serve`'s); never if not given
+   */
+  getRunning?: () => boolean;
+  /**
    * Folder of the shared Mermaid bundle (see getMermaidDir()); the package's if not given
    */
   mermaidDir?: string;
@@ -700,6 +711,7 @@ export function getViteConfiguration({
   getHost,
   getFrames = () => new Map(),
   getIssues,
+  getRunning,
   mermaidDir = getMermaidDir(),
   onMermaidMissing,
 }: ViteConfigurationOptions): InlineConfig {
@@ -714,7 +726,7 @@ export function getViteConfiguration({
     publicDir: false,
     css: { postcss: {} },
     plugins: [
-      createHostPlugin(getHost, getIssues),
+      createHostPlugin(getHost, getIssues, getRunning),
       createShowcaseFramesPlugin(getFrames),
       createMermaidPlugin({ mermaidDir, getFrames, onMissing: onMermaidMissing }),
       createLinkedFilesPlugin(

@@ -4,6 +4,15 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Changed
+
+- **`showroom serve` shows a run in progress**: after a change, once checking and building take half a second, the issues bar leads with "Updating after a change…" and a spinner, and `serve` writes when a run starts, restarts and ends (with its time), and `No issues.` once the issues clear (see README.md › `showroom serve`).
+
+### Fixed
+
+- **`showroom serve` no longer shows errors the host repository's own rebuild already fixed**: a change during a run restarts it, stopping its remaining showcase builds, so a run overlapping the host's build (e.g. a package rebuilt into its `dist/`) never swaps in its transient errors.
+- **Stopping `showroom serve` no longer waits for a run in progress**: it stops the run, and waits only for the showcase build in progress, so its temporary folder is removed before a harness's time limit.
+
 ## 0.1.0-alpha.6 (2026-11-28)
 
 ### Added

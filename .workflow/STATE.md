@@ -2,13 +2,11 @@
 
 ## Next session: start here
 
-- **Stage:** implementing _`P31`_ (`serve`'s runs on host rebuilds, approved 2026-11-29), then implementing _`P32`_ source excerpts ([PLAN-P32-source-excerpts.md](./PLAN-P32-source-excerpts.md), approved 2026-11-29); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Stage:** implementing _`P32`_ source excerpts ([PLAN-P32-source-excerpts.md](./PLAN-P32-source-excerpts.md), approved 2026-11-29); _`P31`_ implemented 2026-11-29; _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
 - **Next free:** _`D1013`_, _`S21`_, _`P33`_, _`O151`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
-- **Working on:** nothing in progress: _`S20`_ and _`P32`_ are approved and committed (`723f859`, `e575ea1`), and no code of _`P31`_ or _`P32`_ is written yet.
+- **Working on:** nothing in progress: _`P31`_ is implemented and committed; no code of _`P32`_ is written yet.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** the user's order (2026-11-29): _`P31`_ first, then _`P32`_.
-  - _`P31`_ is **approved** ([PLAN-P31-serve-runs.md](./PLAN-P31-serve-runs.md), _`D1003`_–_`D1012`_, its review applied): implement its step 1 (the restart), then steps 2–4, then its checkpoint. Its input: blox's report (`/home/ofzza/projects/ofzza/blox/.workflow/.temp/showroom-alpha6/BUG-REPORT.md`, read-only: never change blox) as reproduced in `./.workflow/.temp/stale-errors-repro/FINDINGS.md`.
-  - Then _`P32.1`_ (approved, PLAN-P32-source-excerpts.md: the grammar, `src/excerpts/`, resolution in `check`, the types and the API docs; read the decisions from the review, _`D991`_–_`D1002`_, with the ones they change), its checkpoint, then _`P32.2`_.
+- **Next step:** _`P32.1`_ (approved, PLAN-P32-source-excerpts.md: the grammar, `src/excerpts/`, resolution in `check`, the types and the API docs; read the decisions from the review, _`D991`_–_`D1002`_, with the ones they change), its checkpoint, then _`P32.2`_.
 
 ## Open questions
 
@@ -16,6 +14,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/ci-p31.log`, `stale-errors-repro/blox-run/` (runs 3 and 4: `run3.sh`, `run4.sh`, their logs, `tmp3/`, `cache3/`, `tmp4/`, `cache4/`); ask before deleting them.
 - `./.workflow/.temp/review-p31/` (_`P31`_'s review record and snapshots) and `./.workflow/.temp/p31-format/` (formatting backups); ask before deleting them.
 - `./.workflow/.temp/review-p32/` (_`P32`_'s review record and snapshots, formatting backups), `ci-s20.log`, `ci-p32-plan.log`; ask before deleting them.
 - `./.workflow/.temp/stale-errors-repro/` (blox's stale-errors report reproduced: the minimal host, the drivers, the logs, `FINDINGS.md`); ask before deleting it.
@@ -558,3 +557,4 @@
 - 2026-11-29: _`P32`_ approved with _`P32.1`_ and _`P32.2`_ (option chosen: "Approve and commit (Rec.)"); the Glossary gains "Elision row".
 - 2026-11-29: _`P31`_ drafted (PLAN-P31-serve-runs.md); its choices Q1–Q4 settled (Q1 "Accept it (Rec.)", Q2 "Kill it (Rec.)", Q3 "Line + spinner, 500 ms (Rec.)", Q4 "Also each run"); its zero-context review run (1 reviewer, 15 findings: #6 "Kill only run phase (Rec.)", the rest "Apply all (Rec.)", _`D1009`_–_`D1012`_).
 - 2026-11-29: _`P31`_ approved (option chosen: "Approve and commit (Rec.)").
+- 2026-11-29: _`P31`_ `serve`'s runs on host rebuilds implemented (a change during a run restarts it; the run in progress shown; stopping without waiting); CI green, the copy of blox checked; option chosen: "Approve and commit (Rec.)".

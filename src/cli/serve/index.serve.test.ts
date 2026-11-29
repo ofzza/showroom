@@ -143,9 +143,10 @@ describe('cli/serve (serve)', () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('<title>showcase-frames-host</title>');
 
-    // The virtual module places every showcase frame, by its URL with its hash, and has no issues
+    // The virtual module places every showcase frame, by its URL with its hash, has no issues, and no run in progress once serve listens
     const source = await fetchHostModule(url);
     expect(source).toContain('\nexport const issues = [];');
+    expect(source).toContain('\nexport const running = false;');
     const urls = getShowcaseUrls(source);
     expect(Object.keys(urls)).toEqual(['README.md#1', 'README.md#2', 'README.md#3', 'README.md#4', 'docs/my notes #1.md#1']);
     expect(urls['docs/my notes #1.md#1']).toMatch(/^showcases\/docs\/my%20notes%20%231\.md\/1\/index\.html\?hash=[0-9a-f]{8}$/);

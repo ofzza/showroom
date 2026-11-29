@@ -5,6 +5,7 @@
 import { lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getLiveProcessCount } from '../processes/index.js';
 import { createScratchFolder, type ScratchFolder } from '../testing/index.js';
 import { createCopyFilter, createRunSession, HostCopy, STOP_FILES } from './index.js';
 
@@ -138,7 +139,8 @@ describe('host-copy', () => {
   });
 
   describe('Run session', () => {
-    // Tests createRunSession() in a scratch cache folder: its run folder and stop files, its showcases' folders, run() with Node.js, and disposing.
+    // Tests createRunSession() in a scratch cache folder: its run folder and stop files, its showcases' folders, run() with Node.js (a showcase's
+    // stopped by its run's signal), and disposing.
 
     let scratch: ScratchFolder;
     beforeEach(async () => (scratch = await createScratchFolder('run-session-')));
@@ -185,6 +187,34 @@ describe('host-copy', () => {
         expect(outside.stdout).toBe('<run>');
       } finally {
         delete process.env.SHOWROOM_TEST_PASSED;
+        await session.dispose();
+      }
+    });
+
+    it("Kills a run phase's process once its run is aborted, refusing to start one after, but lets a build step run to its end", async () => {
+      // D1008, D1010 (PLAN-P31-serve-runs.md): serve's aborted run stops a recorded showcase's program at once; a build step killed midway could
+      // leave the showcase's own folder half written, so it is never stopped
+      const host = join(scratch.path, 'host');
+      await _write(host, { 'README.md': '# Host' });
+      const session = createRunSession({ cacheFolder: join(scratch.path, 'cache') });
+      try {
+        const copy = await session.getHostCopy(host);
+        await copy.sync([{ exclude: [], git: false }], []);
+        const controller = new AbortController();
+        const hostCopy = session.createShowcaseHostCopy(copy, { root: host, folder: '.', signal: controller.signal });
+        const script = "console.log('started'); setTimeout(() => console.log('ended'), 600)";
+        const running = hostCopy.run('node', ['-e', 'console.log("started"); setInterval(() => {}, 1000)'], { phase: 'run' });
+        const building = hostCopy.run('node', ['-e', script], { phase: 'build' });
+        await new Promise((done) => setTimeout(done, 300));
+        expect(getLiveProcessCount()).toBe(2);
+        controller.abort();
+        const run = await running;
+        expect(run.recording).toMatchObject({ timedOut: true });
+        expect((await building).stdout).toBe('started\nended');
+        await expect(hostCopy.run('node', ['-e', ''], { phase: 'run' })).rejects.toThrow('run(): the run was stopped');
+        expect((await hostCopy.run('node', ['-e', 'console.log(1)'], { phase: 'build' })).stdout).toBe('1');
+        expect(getLiveProcessCount()).toBe(0);
+      } finally {
         await session.dispose();
       }
     });

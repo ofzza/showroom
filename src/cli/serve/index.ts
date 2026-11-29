@@ -1,7 +1,8 @@
 /**
  * Serve: `showroom serve`, previewing the showroom with Vite's dev server, with every showcase built into its showcase frame, served from memory but
  * for its source maps, kept on disk in its cache folder;
- * after a change, it checks and builds again, and reloads the page, or sends it the showcases' updates. Internal: loaded by main() with a
+ * after a change, it checks and builds again, and reloads the page, or sends it the showcases' updates; a change during a run restarts it, and the run
+ * in progress is shown on the page and the terminal. Internal: loaded by main() with a
  * dynamic `import()`, so library users and `showroom check` never load Vite, and not re-exported.
  */
 
@@ -139,6 +140,28 @@ export const SHOWCASES_EVENT = 'showroom:showcases';
 export const ISSUES_EVENT = 'showroom:issues';
 
 /**
+ * Name of the custom HMR event telling the showroom whether a run is in progress (RunState as its data), sent at each change of it; between a run a
+ * change aborted and the next one, a run is still in progress
+ */
+export const RUN_EVENT = 'showroom:run';
+
+/**
+ * Name of the custom HMR event the showroom sends once its HMR client connects, which `serve` answers to that client alone with the run state and the
+ * current issues (see createReadyHandler()), so a page loaded near a run's end never keeps showing it in progress
+ */
+export const READY_EVENT = 'showroom:ready';
+
+/**
+ * Represents the data of RUN_EVENT
+ */
+export interface RunState {
+  /**
+   * True while a run is in progress
+   */
+  running: boolean;
+}
+
+/**
  * Represents what the host watcher updates on the page after a run
  */
 export interface ReloadTarget {
@@ -148,10 +171,10 @@ export interface ReloadTarget {
   reload: () => void;
   /**
    * Invalidates the served shown host information, and sends the page a custom HMR event
-   * @param event Name of the event (SHOWCASES_EVENT, ISSUES_EVENT)
+   * @param event Name of the event (SHOWCASES_EVENT, ISSUES_EVENT, RUN_EVENT)
    * @param data Its data
    */
-  send: (event: string, data: ShownShowcase[] | CheckIssue[]) => void;
+  send: (event: string, data: ShownShowcase[] | CheckIssue[] | RunState) => void;
 }
 
 /**
@@ -198,8 +221,10 @@ export interface HostWatcherOptions {
   check: () => Promise<CheckResult>;
   /**
    * Builds the showcases of a passed check; when it throws, the last showcase frames are kept
+   * @param host Host information of the passed check
+   * @param signal Aborted when a change comes during the run, or the watcher closes: the build then stops before its next showcase, and rejects
    */
-  build: (host: HostInformation) => Promise<BuildShowcasesResult>;
+  build: (host: HostInformation, signal?: AbortSignal) => Promise<BuildShowcasesResult>;
   /**
    * Reads the ignore matcher again, after a successful check
    */
@@ -209,7 +234,7 @@ export interface HostWatcherOptions {
    */
   target: ReloadTarget;
   /**
-   * Output to write the issues to
+   * Output to write the issues to (`No issues.` once they clear), and each run's start, restart and end
    */
   output: CliOutput;
   /**
@@ -231,7 +256,7 @@ export interface HostWatcherOptions {
    */
   trusted?: boolean;
   /**
-   * Called at the end of every run, whatever its path (built, a build that threw, a failed check, closed meanwhile, or failed), with the showcase
+   * Called at the end of every run, whatever its path (built, a build that threw, a failed check, aborted, closed meanwhile, or failed), with the showcase
    * frames served from then on, so what no served frame refers to can go (see getUnusedMapsFolders())
    * @param frames The showcase frames served
    */
@@ -240,15 +265,16 @@ export interface HostWatcherOptions {
 
 /**
  * Represents a host watcher: after changes, it reruns the check and builds the showcases, as one run, then reloads the page, or sends it the changed
- * showcase frames and issues
+ * showcase frames and issues. A change during a run aborts it (see notify()), so no run swaps in state read while the host repository changed.
  */
 export interface HostWatcher {
   /**
-   * Notifies the watcher of a change, rerunning once changes stop for the delay
+   * Notifies the watcher of a change: aborts the run in progress at once, if any (it changes nothing, and stops before its next showcase's build),
+   * and reruns once changes stop for the delay, and the aborted run has stopped
    */
   notify: () => void;
   /**
-   * Reruns now
+   * Reruns now, or once the run in progress is done, without aborting it
    * @returns Resolves once the run, and any run requested while it ran, are done
    */
   update: () => Promise<void>;
@@ -273,8 +299,13 @@ export interface HostWatcher {
    */
   getWatched: () => readonly string[];
   /**
-   * Stops the watcher, cancelling a pending run; nothing is written or sent after it
-   * @returns Resolves once a running run is done
+   * Checks if a run is in progress: from a run's start until it ends without another one waiting (a change during it, aborting it, keeps it in
+   * progress until the next one ends)
+   */
+  isRunning: () => boolean;
+  /**
+   * Stops the watcher, cancelling a pending run and aborting the run in progress; nothing is written or sent after it
+   * @returns Resolves once the run in progress has stopped: once its check, or its showcase build in progress, ends, and its clean-up is done
    */
   close: () => Promise<void>;
 }
@@ -294,19 +325,21 @@ export const DEFAULT_WATCH_DELAY = 100;
  * @param previous The showcase frames to keep if the build throws
  * @param previousWatched The files to watch to keep if the build throws, or a showcase doesn't build
  * @param previousShown The showcases' checks and issues to keep if the build throws
+ * @param signal The run's signal, passed on to the build; once it is aborted, whatever the build throws is rethrown, never made an issue
  * @returns The showcase frames to serve, the showcases' checks and issues, the build's issues (or the error it threw), and the files to watch
  */
 export async function runBuild(
   host: HostInformation,
-  build: (host: HostInformation) => Promise<BuildShowcasesResult>,
+  build: (host: HostInformation, signal?: AbortSignal) => Promise<BuildShowcasesResult>,
   previous: ReadonlyMap<string, ShowcaseFrame>,
   previousWatched: readonly string[] = [],
   previousShown: Omit<ShownBuild, 'frames'> = {},
+  signal?: AbortSignal,
 ): Promise<{ frames: ReadonlyMap<string, ShowcaseFrame>; shown: Omit<ShownBuild, 'frames'>; issues: CheckIssue[]; watched: readonly string[] }> {
   const linked = host.linkedFiles.map(({ path }) => path);
   const merge = (...lists: (readonly string[])[]): string[] => [...new Set(lists.flat())].sort();
   try {
-    const built = await build(host);
+    const built = await build(host, signal);
     const watched = merge(built.errors.size ? previousWatched : [], built.watched, linked);
     return {
       frames: built.frames,
@@ -315,6 +348,8 @@ export async function runBuild(
       watched,
     };
   } catch (err) {
+    // An aborted run changes nothing, whatever its reason was
+    if (signal?.aborted) throw err;
     return {
       frames: previous,
       shown: previousShown,
@@ -336,24 +371,48 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
   let written = formatIssues(state.issues);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
+  // The run in progress's controller, aborted by a change or by close()
+  let controller: AbortController | undefined;
   let again = false;
   let closed = false;
+  // Whether a run is in progress, as told (see isRunning()), and when it started, in milliseconds since the epoch
+  let inProgress = false;
+  let started = 0;
+
+  /**
+   * Tells a change of whether a run is in progress: the page (RUN_EVENT, after invalidating the virtual module) and the terminal; nothing once closed
+   * @param next True once a run starts, false once it ends
+   */
+  const setRunning = (next: boolean) => {
+    if (next === inProgress || closed) return;
+    inProgress = next;
+    if (next) {
+      started = Date.now();
+      options.output.stdout('Updating after a change…\n');
+    } else {
+      options.output.stdout(`Updated in ${((Date.now() - started) / 1000).toFixed(1)} s.\n`);
+    }
+    options.target.send(RUN_EVENT, { running: next });
+  };
 
   /**
    * Runs once: checks, builds the showcases of a passed check, writes the issues when they differ from the last ones written, swaps the state, and
-   * reloads the page or sends it what changed
+   * reloads the page or sends it what changed. Once aborted, it stops after the check, between two showcases' builds, or before the swap, changing
+   * nothing.
+   * @param signal The run's signal
    */
-  const run = async () => {
+  const run = async (signal: AbortSignal) => {
     const result = await options.check();
-    if (closed) return;
+    if (signal.aborted) return;
     let next: ServedState;
     if (result.passed && result.host) {
       // A passed check: build its showcases
-      const built = await runBuild(result.host, options.build, state.frames, state.watched, state.shown);
-      if (closed) return;
-      matcher = (await options.readMatcher()) ?? matcher;
+      const built = await runBuild(result.host, options.build, state.frames, state.watched, state.shown, signal);
+      if (signal.aborted) return;
+      const read = await options.readMatcher();
       const hashes = (await options.hashFiles?.(result.host)) ?? new Map<string, string>();
-      if (closed) return;
+      if (signal.aborted) return;
+      matcher = read ?? matcher;
       next = {
         host: getShownHostInformation(result.host, { frames: built.frames, ...built.shown, trusted: options.trusted ?? false }, hashes),
         frames: built.frames,
@@ -365,17 +424,20 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
       // A failed check keeps the last good data, and shows its issues
       next = { ...state, issues: result.issues };
     }
-    if (closed) return;
+    if (signal.aborted) return;
 
     const issues = formatIssues(next.issues);
     if (issues !== written) {
-      options.output.stderr(issues);
+      // Issues that clear print nothing of their own (formatIssues([]) is empty), so they get a line
+      options.output.stderr(issues || 'No issues.\n');
       written = issues;
     }
     const change = getShownChange(state.host, next.host);
     const issuesChanged = JSON.stringify(next.issues) !== JSON.stringify(state.issues);
     const watchedChanged = JSON.stringify(next.watched) !== JSON.stringify(state.watched);
     state = next;
+    // The run ends before the page reloads, so the reloaded page loads it ended, unless another run follows at once
+    if (!again && timer === undefined) setRunning(false);
     if (watchedChanged) options.watch?.(state.watched, matcher);
     if (change === 'reload') {
       options.target.reload();
@@ -394,14 +456,23 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
       try {
         do {
           again = false;
+          setRunning(true);
+          const current = new AbortController();
+          controller = current;
           try {
-            await run();
+            await run(current.signal);
+          } catch (err) {
+            // An aborted run settles as one that changed nothing
+            if (!current.signal.aborted) throw err;
           } finally {
+            controller = undefined;
             options.onSettled?.(state.frames);
           }
         } while (again && !closed);
       } finally {
         running = undefined;
+        // A run aborted by a change is still in progress until the next one, after the delay, ends
+        if (timer === undefined) setRunning(false);
       }
     })();
     return running;
@@ -410,8 +481,16 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
   return {
     notify: () => {
       if (closed) return;
+      // The run in progress may have read the host repository before this change: it stops, and the next run starts after the delay
+      if (controller && !controller.signal.aborted) {
+        controller.abort();
+        options.output.stdout('Changed again: restarting…\n');
+      }
       clearTimeout(timer);
-      timer = setTimeout(() => void update().catch((err: Error) => options.output.stderr(`error: ${escapeControlCharacters(err.message, true)}\n`)), delay);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void update().catch((err: Error) => options.output.stderr(`error: ${escapeControlCharacters(err.message, true)}\n`));
+      }, delay);
     },
     update,
     getHost: () => state.host,
@@ -419,11 +498,28 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
     getIssues: () => state.issues,
     getMatcher: () => matcher,
     getWatched: () => state.watched,
+    isRunning: () => inProgress,
     close: async () => {
       closed = true;
       clearTimeout(timer);
+      timer = undefined;
+      controller?.abort();
       await running?.catch(() => undefined);
     },
+  };
+}
+
+/**
+ * Creates the handler of READY_EVENT: it answers the page whose HMR client just connected, alone, with the run state and the current issues
+ * @param watcher The host watcher
+ * @returns The handler, as the dev server's hot channel calls it
+ */
+export function createReadyHandler(
+  watcher: Pick<HostWatcher, 'isRunning' | 'getIssues'>,
+): (data: unknown, client: { send: (event: string, data: unknown) => void }) => void {
+  return (_data, client) => {
+    client.send(RUN_EVENT, { running: watcher.isRunning() } satisfies RunState);
+    client.send(ISSUES_EVENT, watcher.getIssues());
   };
 }
 
@@ -562,11 +658,11 @@ async function _getLoadedModules(root: string): Promise<{ name: string; path: st
  * @param host Host information of the passed check
  * @param trust True if the host repository is trusted
  * @param session The run session, kept across runs
- * @param outDir Output folder given on the command line, if any
  * @param mapsFolder Folder of this run's own to keep the showcase frames' source maps in
  * @param outDir Output folder given on the command line, if any
  * @param mermaidDir Folder of the shared Mermaid bundle; the package's if not given
- * @returns The outcome of building them; throws if the configuration can't be read
+ * @param signal The run's signal (see BuildShowcasesOptions' `signal`)
+ * @returns The outcome of building them; throws if the configuration can't be read, and rejects once the signal is aborted
  */
 async function _buildShowcases(
   root: string,
@@ -576,10 +672,11 @@ async function _buildShowcases(
   mapsFolder: string,
   outDir?: string,
   mermaidDir?: string,
+  signal?: AbortSignal,
 ): Promise<BuildShowcasesResult> {
   const { configuration, errors } = await readConfiguration(root);
   if (!configuration) throw new Error(errors?.join('; ') ?? 'The configuration could not be read');
-  return buildShowcases({ root, host, configuration, mode: 'development', trust, session, outDir, mermaidDir, mapsFolder });
+  return buildShowcases({ root, host, configuration, mode: 'development', trust, session, outDir, mermaidDir, mapsFolder, signal });
 }
 
 /**
@@ -643,10 +740,12 @@ export async function serve({
       void rm(folder, { recursive: true, force: true });
     }
   };
-  const build = async (host: HostInformation) => {
+  const build = async (host: HostInformation, signal?: AbortSignal) => {
+    // An aborted run makes nothing; a maps folder made is registered before anything throws, so the run's settling removes it
+    signal?.throwIfAborted();
     const mapsFolder = await mkdtemp(join(cacheDir, 'maps-'));
     mapsFolders.add(mapsFolder);
-    return _buildShowcases(root, host, trusted, session, mapsFolder, outDir, mermaidDir);
+    return _buildShowcases(root, host, trusted, session, mapsFolder, outDir, mermaidDir, signal);
   };
   let built: Awaited<ReturnType<typeof runBuild>>;
   try {
@@ -723,6 +822,7 @@ export async function serve({
       getHost: current.getHost,
       getFrames: current.getFrames,
       getIssues: current.getIssues,
+      getRunning: current.isRunning,
       mermaidDir,
       onMermaidMissing: (message) => output.stderr(formatIssues([{ severity: 'warning', message }])),
     });
@@ -730,6 +830,7 @@ export async function serve({
       ...configuration,
       server: { port, strictPort: false, watch: { ignored: [createIgnored(root, current.getMatcher, current.getWatched)] } },
     });
+    server.environments.client.hot.on(READY_EVENT, createReadyHandler(current));
     server.watcher.add(resolve(root));
     watchTargets(getWatchTargets(current.getWatched(), current.getMatcher()));
     server.watcher.on('all', (_event, path) => {

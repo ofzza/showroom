@@ -637,6 +637,12 @@ export interface BuildShowcasesOptions {
    * gives one of its own per run, so they never fill its memory. Left out, every file stays in memory.
    */
   mapsFolder?: string;
+  /**
+   * Stops the run once aborted (internal, `serve`'s, never given to a showcase adapter): no further showcase is built, a recorded showcase's program
+   * in progress is killed (see RunSession's createShowcaseHostCopy()), the showcase adapters are closed and the scratch folder removed, and it rejects
+   * with the signal's reason; the showcase build in progress runs to its end
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -710,10 +716,11 @@ function _getModulePath(root: string, path: string): string | undefined {
  * the files each build read. Without trust, it builds nothing and loads nothing: every showcase has no checks and no issues, and the files to watch
  * are the custom showcase adapter modules and the included files. A built-in showcase adapter's showcase frame that uses the shared Mermaid bundle
  * gets its import map right after the frame script, the bundle's entry point's hash read once per run. Given a folder for them, the showcase frames'
- * source maps are written there as each showcase is built, and only their paths kept.
+ * source maps are written there as each showcase is built, and only their paths kept. Given a signal, an aborted run stops before the next
+ * showcase's build (the one in progress runs to its end), cleans up, and rejects with the signal's reason.
  * @param options What to build
  * @returns The showcase frames and recordings of the showcases that built, the errors and warnings of each (placed, and as shown), the checks each
- * ran, and the run's own issues
+ * ran, and the run's own issues; rejects once its signal is aborted
  */
 export async function buildShowcases({
   root,
@@ -725,7 +732,9 @@ export async function buildShowcases({
   outDir,
   mermaidDir = getMermaidDir(),
   mapsFolder,
+  signal,
 }: BuildShowcasesOptions): Promise<BuildShowcasesResult> {
+  signal?.throwIfAborted();
   const issues: CheckIssue[] = [];
   const errors = new Map<string, CheckIssue[]>();
   const warnings: CheckIssue[] = [];
@@ -782,6 +791,8 @@ export async function buildShowcases({
     }
 
     for (const [index, showcase] of host.showcases.entries()) {
+      // An aborted run builds no further showcase
+      signal?.throwIfAborted();
       const add = (issue: ShowcaseBuildIssue) => {
         const placed = getBuildIssue(showcase, host.virtualFiles, issue);
         shownIssues.get(showcase.id)!.push(getShownIssue(showcase, issue));
@@ -830,6 +841,7 @@ export async function buildShowcases({
                   root: absoluteRoot,
                   folder,
                   names: custom.adapters.has(showcase.adapter) ? [] : getShowcaseAdapterEnvironmentNames(showcase.adapter),
+                  signal,
                 }),
               }
             : {}),
@@ -870,6 +882,8 @@ export async function buildShowcases({
         frames.set(showcase.id, { folder: frameFolder, page, files: kept, hash, reads: checked.reads, ...(mermaid ? { mermaid } : {}) });
       }
     }
+    // Even when the showcase it aborted during was the last one, an aborted run rejects
+    signal?.throwIfAborted();
   } finally {
     // Let every showcase adapter clean up
     for (const [name, adapter] of adapters) {

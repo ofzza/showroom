@@ -2,10 +2,10 @@
  * Integration tests of the showcase builds: buildShowcases() on fixture host repositories, with real showcase adapters
  */
 
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ShowcaseRecording } from '../adapters/showcase/index.js';
 import { check } from '../cli/check/index.js';
 import { readConfiguration } from '../configuration/index.js';
@@ -207,6 +207,123 @@ describe('showcases (integration)', () => {
       }
       await scratch.remove();
     }
+  });
+
+  describe('Aborted runs', () => {
+    // Builds a scratch host repository whose custom showcase adapter `waiting` holds each build until the test releases it (through `globalThis`,
+    // as custom showcase adapters load in-process), so serve's abort (D1009, D1012 in .workflow/PLAN-P31-serve-runs.md) lands at a known point.
+
+    /**
+     * Represents the gate the `waiting` showcase adapter holds its builds at
+     */
+    interface Gate {
+      started: string[];
+      closed: number;
+      release: () => void;
+      wait: () => Promise<void>;
+    }
+
+    /**
+     * Writes the scratch host repository, with two showcases of the `waiting` showcase adapter, and checks it
+     * @param root Its root
+     * @returns What buildShowcases() needs of it
+     */
+    async function _waitingHost(root: string) {
+      await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'waiting-host', type: 'module' }));
+      await writeFile(
+        join(root, 'showroom.json'),
+        JSON.stringify({ stack: 'typescript', project: { sourceRoot: '.' }, customShowcaseAdapters: { waiting: './waiting.js' } }),
+      );
+      await writeFile(join(root, 'README.md'), "# Waiting\n\n[A](a.txt 'showcase=waiting')\n\n[B](b.txt 'showcase=waiting')\n");
+      await writeFile(join(root, 'a.txt'), 'a');
+      await writeFile(join(root, 'b.txt'), 'b');
+      await writeFile(
+        join(root, 'waiting.js'),
+        [
+          'export default () => ({',
+          '  validate: () => ({ options: {}, errors: [] }),',
+          '  build: async ({ showcase }) => {',
+          '    globalThis.__showroomGate.started.push(showcase.entry);',
+          '    await globalThis.__showroomGate.wait();',
+          "    return { page: 'index.html', files: [{ path: 'index.html', content: showcase.entry }], reads: [showcase.entry] };",
+          '  },',
+          '  close: () => {',
+          '    if (globalThis.__showroomGate) globalThis.__showroomGate.closed++;',
+          '  },',
+          '});',
+        ].join('\n'),
+      );
+      const { host, issues } = await check(root, { trust: true });
+      const { configuration } = await readConfiguration(root);
+      if (!host || !configuration) throw new Error(`The scratch host doesn't pass the check: ${JSON.stringify(issues)}`);
+      return { root, host, configuration, trust: true };
+    }
+
+    /**
+     * Installs a fresh gate on `globalThis`
+     * @returns The gate
+     */
+    function _gate(): Gate {
+      let release = () => undefined as void;
+      const gate: Gate = {
+        started: [],
+        closed: 0,
+        release: () => release(),
+        wait: () => new Promise((done) => (release = done)),
+      };
+      (globalThis as Record<string, unknown>).__showroomGate = gate;
+      return gate;
+    }
+
+    it('Stops before the next showcase once aborted, closes the showcase adapters, removes its temporary folder, and rejects with the reason', async () => {
+      const scratch = await createScratchFolder('aborted-');
+      const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+      try {
+        const options = await _waitingHost(scratch.path);
+        const temporary = await createScratchFolder('aborted-tmp-');
+        Object.assign(process.env, { TMPDIR: temporary.path, TMP: temporary.path, TEMP: temporary.path });
+        try {
+          const gate = _gate();
+          const controller = new AbortController();
+          const building = buildShowcases({ ...options, signal: controller.signal });
+          await vi.waitFor(() => expect(gate.started).toEqual(['a.txt']));
+          controller.abort('changed');
+          gate.release();
+          await expect(building).rejects.toBe('changed');
+          expect(gate.started).toEqual(['a.txt']);
+          expect(gate.closed).toBe(1);
+          expect(await readdir(temporary.path)).toEqual([]);
+        } finally {
+          await temporary.remove();
+        }
+      } finally {
+        for (const [name, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+        delete (globalThis as Record<string, unknown>).__showroomGate;
+        await scratch.remove();
+      }
+    });
+
+    it('Rejects even when the showcase it was aborted during is the last one, and builds nothing once aborted already', async () => {
+      const scratch = await createScratchFolder('aborted-');
+      try {
+        const options = await _waitingHost(scratch.path);
+        const gate = _gate();
+        const controller = new AbortController();
+        const last = buildShowcases({ ...options, host: { ...options.host, showcases: options.host.showcases.slice(1) }, signal: controller.signal });
+        await vi.waitFor(() => expect(gate.started).toEqual(['b.txt']));
+        controller.abort('changed');
+        gate.release();
+        await expect(last).rejects.toBe('changed');
+        await expect(buildShowcases({ ...options, signal: controller.signal })).rejects.toBe('changed');
+        expect(gate.started).toEqual(['b.txt']);
+      } finally {
+        delete (globalThis as Record<string, unknown>).__showroomGate;
+        await scratch.remove();
+      }
+    });
   });
 
   describe('Recorded showcases', () => {
