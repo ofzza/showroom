@@ -1,6 +1,7 @@
 /**
  * The issues bar: the current issues of the host repository being served (the check's errors and warnings, and the showcases' build errors), in a
- * collapsible message bar at the top of the page, led by a line while a run is in progress; `serve` only, as `build` stops on errors
+ * collapsible message bar at the top of the page, kept in view while the page scrolls, led by a line while a run is in progress; `serve` only, as
+ * `build` stops on errors
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
@@ -10,11 +11,27 @@ import type { CheckIssue } from '../../cli/check/index.js';
 // #region Issues bar
 
 /**
- * Styles of the issues bar
+ * Stacking level of the issues bar, kept in view over the page: above a showcase block raised for its overlays (1, or 2 for the latest), a code
+ * block's sticky header (1) and copy button (2), and the showcase sidebar's sticky header bar (3)
+ */
+export const ISSUES_BAR_LEVEL = 4;
+
+/**
+ * Maximum height of the issues bar's list, which scrolls within it beyond, so the bar kept in view never covers more than a third of the viewport
+ */
+export const ISSUES_LIST_MAX_HEIGHT = '33vh';
+
+/**
+ * Styles of the issues bar: sticky, so it takes its own space at the page's top, and stays at the viewport's top while the page scrolls
  */
 const _useStyles = makeStyles({
-  bar: { marginBottom: tokens.spacingVerticalL },
-  list: { margin: `${tokens.spacingVerticalXS} 0 0`, paddingLeft: tokens.spacingHorizontalL },
+  bar: { position: 'sticky', top: '0', zIndex: ISSUES_BAR_LEVEL, marginBottom: tokens.spacingVerticalL },
+  list: {
+    margin: `${tokens.spacingVerticalXS} 0 0`,
+    paddingLeft: tokens.spacingHorizontalL,
+    maxHeight: ISSUES_LIST_MAX_HEIGHT,
+    overflowY: 'auto',
+  },
   location: { fontFamily: tokens.fontFamilyMonospace },
   running: { display: 'flex', alignItems: 'center', columnGap: tokens.spacingHorizontalS },
 });
@@ -86,8 +103,9 @@ export interface IssuesBarProps {
 }
 
 /**
- * Renders the issues bar: an error bar if any issue is an error, otherwise a warning bar, titled with their numbers, listing every issue with its
- * file and line when expanded (at first). Once a run has been in progress for RUN_SHOWN_DELAY_MS, a line with a spinner leads it, and the issues
+ * Renders the issues bar, kept in view at the viewport's top while the page scrolls: an error bar if any issue is an error, otherwise a warning bar,
+ * titled with their numbers, listing every issue with its file and line when expanded (at first), the list scrolling within it past a third of the
+ * viewport's height. Once a run has been in progress for RUN_SHOWN_DELAY_MS, a line with a spinner leads it, and the issues
  * stay listed as they are (the last run's); without issues, it is an info bar holding that line alone. Nothing without issues or a run shown.
  * @param props Properties of the component
  * @returns The issues bar

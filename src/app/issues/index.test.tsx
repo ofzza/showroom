@@ -4,9 +4,19 @@
 
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { FluentProvider, SSRProvider, webLightTheme } from '@fluentui/react-components';
+import { FluentProvider, RendererProvider, SSRProvider, createDOMRenderer, renderToStyleElements, webLightTheme } from '@fluentui/react-components';
 import type { CheckIssue } from '../../cli/check/index.js';
-import { IssuesBar, RUN_LINE, RUN_SHOWN_DELAY_MS, getIssueLocation, getIssuesTitle, isRunShown, type RunInProgress } from './index.js';
+import {
+  ISSUES_BAR_LEVEL,
+  ISSUES_LIST_MAX_HEIGHT,
+  IssuesBar,
+  RUN_LINE,
+  RUN_SHOWN_DELAY_MS,
+  getIssueLocation,
+  getIssuesTitle,
+  isRunShown,
+  type RunInProgress,
+} from './index.js';
 
 /**
  * Renders the issues bar to HTML on the server
@@ -66,6 +76,28 @@ describe('app/issues', () => {
     expect(isRunShown(undefined, 10_000)).toBe(false);
     expect(isRunShown({ since: 10_000 }, 10_000 + RUN_SHOWN_DELAY_MS - 1)).toBe(false);
     expect(isRunShown({ since: 10_000 }, 10_000 + RUN_SHOWN_DELAY_MS)).toBe(true);
+  });
+
+  it('Stays in view at the top while the page scrolls, over raised showcase blocks, its list capped to scroll within it', () => {
+    // A run in progress or an issue would otherwise be missed on a page scrolled down; Griffel's server renderer collects the bar's CSS, as the
+    // server-side rendering alone carries only class names
+    const renderer = createDOMRenderer();
+    renderToString(
+      <RendererProvider renderer={renderer}>
+        <SSRProvider>
+          <FluentProvider theme={webLightTheme}>
+            <IssuesBar issues={[error]} running={{ since: 0 }} />
+          </FluentProvider>
+        </SSRProvider>
+      </RendererProvider>,
+    );
+    const css = renderToString(<>{renderToStyleElements(renderer)}</>);
+    expect(css).toContain('position:sticky');
+    expect(css).toContain(`z-index:${ISSUES_BAR_LEVEL}`);
+    expect(css).toContain(`max-height:${ISSUES_LIST_MAX_HEIGHT}`);
+    expect(css).toContain('overflow-y:auto');
+    // A showcase block raised for its overlays goes up to level 2, the showcase sidebar's sticky header bar to 3
+    expect(ISSUES_BAR_LEVEL).toBeGreaterThan(3);
   });
 
   it('Is an error bar with any error, otherwise a warning bar', () => {

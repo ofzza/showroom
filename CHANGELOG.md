@@ -7,6 +7,7 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 ### Changed
 
 - **`showroom serve` shows a run in progress**: after a change, once checking and building take half a second, the issues bar leads with "Updating after a change…" and a spinner, and `serve` writes when a run starts, restarts and ends (with its time), and `No issues.` once the issues clear (see README.md › `showroom serve`).
+- **`showroom serve`'s issues bar stays in view while the page scrolls**: it keeps its place at the page's top, and stays at the top of the window once scrolled past, its list scrolling within it past a third of the window's height.
 
 ### Fixed
 

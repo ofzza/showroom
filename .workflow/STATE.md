@@ -4,7 +4,7 @@
 
 - **Stage:** implementing _`P32`_ source excerpts ([PLAN-P32-source-excerpts.md](./PLAN-P32-source-excerpts.md), approved 2026-11-29); _`P31`_ implemented 2026-11-29; _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
 - **Next free:** _`D1013`_, _`S21`_, _`P33`_, _`O151`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
-- **Working on:** nothing in progress: _`P31`_ is implemented and committed; no code of _`P32`_ is written yet.
+- **Working on:** nothing in progress: _`P31`_ and its fast-path follow-up (the sticky issues bar) are implemented and committed; no code of _`P32`_ is written yet.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** _`P32.1`_ (approved, PLAN-P32-source-excerpts.md: the grammar, `src/excerpts/`, resolution in `check`, the types and the API docs; read the decisions from the review, _`D991`_–_`D1002`_, with the ones they change), its checkpoint, then _`P32.2`_.
 
@@ -558,3 +558,4 @@
 - 2026-11-29: _`P31`_ drafted (PLAN-P31-serve-runs.md); its choices Q1–Q4 settled (Q1 "Accept it (Rec.)", Q2 "Kill it (Rec.)", Q3 "Line + spinner, 500 ms (Rec.)", Q4 "Also each run"); its zero-context review run (1 reviewer, 15 findings: #6 "Kill only run phase (Rec.)", the rest "Apply all (Rec.)", _`D1009`_–_`D1012`_).
 - 2026-11-29: _`P31`_ approved (option chosen: "Approve and commit (Rec.)").
 - 2026-11-29: _`P31`_ `serve`'s runs on host rebuilds implemented (a change during a run restarts it; the run in progress shown; stopping without waiting); CI green, the copy of blox checked; option chosen: "Approve and commit (Rec.)".
+- 2026-11-29: Fast path: the issues bar kept in view while the page scrolls (sticky, its list capped at a third of the viewport), asked for at _`P31`_'s review; option chosen: "Approve and commit (Rec.)".
