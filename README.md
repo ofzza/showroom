@@ -753,6 +753,8 @@ The showcase frame follows the showroom's light or dark theme: the script sets i
 
 An overlay is a showcase's content placed outside its page's flow: absolutely positioned, and showing, as a dropdown, a menu, a popover or a dialog's pane usually is. By default, an open overlay grows its showcase frame, pushing the page below it down until it closes. With the `overlays` key on its marker, a showcase's overlays are drawn over the page around its showcase frame instead, below it or above it, and the page never moves. Only the overlays cover the page: the text beside them stays visible, clickable and selectable. Overlays opening upwards cover the showcase's own header bar too, in the showcase sidebar as on the page. A press anywhere outside the showcase frame, on the showroom or in another showcase frame, is replayed in it as a press outside its overlays, so they close as they would on a press outside them: on its page, or on a backdrop (as Angular Material's menus close), never on its content; Escape pressed outside isn't passed on.
 
+With the `overlays` key, what the browser itself shows above the page, in its **top layer**, is drawn over the page too: an open popover (the `popover` attribute, of any kind), a modal dialog (`showModal()`), and the picker of a customizable select (`appearance: base-select`, on the select and its `::picker(select)`), each with the room it needs at its full height, even where the browser would squeeze it into the showcase frame. A press outside the showcase frame closes those the browser closes on a click outside them, as the press replayed in it doesn't: `auto` and `hint` popovers, a modal dialog with `closedby="any"`, and a customizable select's picker; never a `manual` popover, nor another dialog. Without the key, nothing changes for them: they show inside the showcase frame as the browser shows them, a customizable select's picker squeezed to the showcase frame's height, and the showcase frame never grows for them.
+
 Open a menu below, its marker `html showcase include=markdown overlays`, and see it cover this text ("Units" opens downwards, "Precision" upwards); then press anywhere else, or open the other one. Choosing an item logs it to the console, so its line shows in the console panel over the showcase frame while the menu closes:
 
 ```html showcase include=markdown overlays
@@ -849,7 +851,8 @@ Its limits:
 - an overlay positioned `fixed` (e.g. floating-ui's `strategy: 'fixed'`) is never measured, so it is cut off at the showcase frame's edges;
 - while an overlay is out, an element fixed at the showcase frame's top or bottom edge (a toast) is hidden, as only the content and the overlays show;
 - an overlay of a page's last showcase may reach past the page's end, where the page scrolls further to show it;
-- it is checked in Chrome, Edge and Firefox, not yet in Safari.
+- a popover anchored to a control (CSS anchor positioning) may be placed over its control rather than below it, as the browser fits it in the room its full height needs;
+- it is checked in Chrome, Edge and Firefox, not yet in Safari; the top layer's elements in Chrome only.
 
 ### The console panel
 

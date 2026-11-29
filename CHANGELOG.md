@@ -6,6 +6,7 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ### Added
 
+- **Popovers, modal dialogs and customizable selects' pickers over the page**: with the `overlays` key, what the browser shows in its top layer (an open popover, a modal dialog, a customizable select's picker) is drawn over the page at its full height, and a press outside the showcase frame closes the light-dismiss ones (`auto` and `hint` popovers, `closedby="any"` dialogs, pickers); without the key, nothing changes for them (see README.md › Overlays over the page).
 - **Source excerpts**: a `source` view can show another file (`view=source:./lib.ts`) and only some of a file's lines (`view=source#L14-L16`, or a named region, `view=source#setup`, found in any language's `region` comments), joined by `+`; the lines left out are dimmed `⋯` rows, marked by the issues on them, and the file a view names is an included file, a tab of the code pane (see README.md › Source excerpts).
 
 ### Changed

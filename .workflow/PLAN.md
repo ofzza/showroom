@@ -349,7 +349,7 @@ None (_`D61`_).
 
 ## Top-layer elements in showcase frames
 
-- _`P33`_ Top-layer elements in showcase frames (approved 2026-11-29): blox's customizable select picker squeezed to its showcase frame; with the `overlays` key only, every open popover, modal dialog and picker drawn over the page as an overlay, and closed by a press outside it; one segment. [See Top-layer elements in showcase frames](./PLAN-P33-top-layer.md)
+- _`P33`_ Top-layer elements in showcase frames (approved 2026-11-29, implemented 2026-11-29): blox's customizable select picker squeezed to its showcase frame; with the `overlays` key only, every open popover, modal dialog and picker drawn over the page as an overlay, and closed by a press outside it; one segment. [See Top-layer elements in showcase frames](./PLAN-P33-top-layer.md)
 
 ## Known open issues
 

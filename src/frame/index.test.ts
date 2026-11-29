@@ -195,6 +195,16 @@ interface _FakeFrame {
    * Types of the document's listeners added in the capture phase
    */
   capturing: string[];
+  /**
+   * Sets what `document.querySelectorAll()` answers for a selector (nothing by default), or makes it throw, as for a selector the browser doesn't know
+   * @param selector The selector
+   * @param elements The elements found, or `throws`
+   */
+  setQuery: (selector: string, elements: unknown[] | 'throws') => void;
+  /**
+   * Selectors `document.querySelectorAll()` was asked for, in order
+   */
+  queried: string[];
 }
 
 /**
@@ -213,6 +223,8 @@ function _createFrame(options: { search?: string; parent?: boolean; readyState?:
   const dispatched: { target: unknown; type: string; init: Record<string, unknown> }[] = [];
   let elementFromPoint: (x: number, y: number) => unknown = () => null;
   const capturing: string[] = [];
+  const queries = new Map<string, unknown[] | 'throws'>();
+  const queried: string[] = [];
   const observed: unknown[] = [];
   const mutationObserved: { target: unknown; options: unknown }[] = [];
   let bodyBottom: number | undefined;
@@ -285,6 +297,12 @@ function _createFrame(options: { search?: string; parent?: boolean; readyState?:
       body,
       readyState: options.readyState ?? 'interactive',
       elementFromPoint: (x: number, y: number) => elementFromPoint(x, y),
+      querySelectorAll: (selector: string) => {
+        queried.push(selector);
+        const found = queries.get(selector) ?? [];
+        if (found === 'throws') throw new SyntaxError(`Unknown selector ${selector}`);
+        return found;
+      },
       addEventListener: (type: string, listener: (event?: unknown) => void, capture?: boolean) => {
         documentListeners.set(type, [...(documentListeners.get(type) ?? []), listener]);
         if (capture === true) capturing.push(type);
@@ -304,10 +322,13 @@ function _createFrame(options: { search?: string; parent?: boolean; readyState?:
     innerHeight: 400,
     MouseEvent: _FakeEvent,
     ...(options.pointerEvent === false ? {} : { PointerEvent: _FakeEvent }),
-    getComputedStyle: (element: unknown) =>
-      element === body
-        ? { ...defaultStyle, paddingBottom: '2px', borderBottomWidth: '0px', marginBottom: '8px' }
-        : { ...defaultStyle, ...(element as _FakeElement).style },
+    // A top-layer element built by hand holds its computed style apart from its inline style, and a select its picker's
+    getComputedStyle: (element: unknown, pseudo?: string) =>
+      pseudo
+        ? { ...(element as { pickerStyle: Record<string, string> }).pickerStyle }
+        : element === body
+          ? { ...defaultStyle, paddingBottom: '2px', borderBottomWidth: '0px', marginBottom: '8px' }
+          : { ...defaultStyle, ...((element as { computed?: Record<string, string> }).computed ?? (element as _FakeElement).style) },
     ...(options.animationFrame === false ? {} : { requestAnimationFrame: (run: () => void) => void frames.push(run) }),
     ResizeObserver: class {
       constructor(run: () => void) {
@@ -363,7 +384,91 @@ function _createFrame(options: { search?: string; parent?: boolean; readyState?:
     body,
     dispatched,
     setElementFromPoint: (find) => void (elementFromPoint = find),
+    setQuery: (selector, elements) => void queries.set(selector, elements),
+    queried,
   };
+}
+
+/**
+ * Represents a top-layer element built by hand: a popover, a dialog, or a select whose picker may be open
+ */
+interface _TopLayerElement {
+  tagName: string;
+  popover?: string;
+  attributes: Record<string, string>;
+  computed: Record<string, string>;
+  pickerStyle?: Record<string, string>;
+  scrollHeight: number;
+  rect: { top: number; bottom: number; left: number; right: number };
+  children: { tagName: string; getBoundingClientRect: () => { top: number; bottom: number; left: number; right: number; width: number; height: number } }[];
+  inline: Map<string, [string, string]>;
+  calls: string[];
+  style: {
+    getPropertyValue: (name: string) => string;
+    getPropertyPriority: (name: string) => string;
+    setProperty: (name: string, value: string, priority?: string) => void;
+    removeProperty: (name: string) => void;
+  };
+  getBoundingClientRect: () => { top: number; bottom: number; left: number; right: number; width: number; height: number };
+  getAttribute: (name: string) => string | null;
+  contains: (other: unknown) => boolean;
+  hidePopover: () => void;
+  close: () => void;
+}
+
+/**
+ * Builds a top-layer element by hand
+ * @param options Its tag, `popover` value, attributes, computed style, picker's style, scroll height, box and children's boxes
+ * @returns The element
+ */
+function _topLayer(
+  options: Partial<Pick<_TopLayerElement, 'tagName' | 'popover' | 'attributes' | 'computed' | 'pickerStyle' | 'scrollHeight' | 'rect'>> & {
+    childRects?: { tag?: string; top: number; bottom: number; left?: number; right?: number }[];
+  } = {},
+): _TopLayerElement {
+  const box = (rect: { top: number; bottom: number; left: number; right: number }) => ({
+    ...rect,
+    width: rect.right - rect.left,
+    height: rect.bottom - rect.top,
+  });
+  const inline = new Map<string, [string, string]>();
+  const calls: string[] = [];
+  const element: _TopLayerElement = {
+    tagName: options.tagName ?? 'DIV',
+    popover: options.popover,
+    attributes: options.attributes ?? {},
+    computed: options.computed ?? {},
+    pickerStyle: options.pickerStyle,
+    scrollHeight: options.scrollHeight ?? 0,
+    rect: options.rect ?? { top: 0, bottom: 0, left: 0, right: 0 },
+    children: (options.childRects ?? []).map(({ tag = 'OPTION', left = 8, right = 100, ...rest }) => ({
+      tagName: tag,
+      getBoundingClientRect: () => box({ left, right, ...rest }),
+    })),
+    inline,
+    calls,
+    style: {
+      getPropertyValue: (name) => inline.get(name)?.[0] ?? '',
+      getPropertyPriority: (name) => inline.get(name)?.[1] ?? '',
+      setProperty: (name, value, priority = '') => {
+        calls.push(`set ${name} ${value} ${priority}`.trim());
+        inline.set(name, [value, priority]);
+      },
+      removeProperty: (name) => {
+        calls.push(`remove ${name}`);
+        inline.delete(name);
+      },
+    },
+    getBoundingClientRect: () => {
+      calls.push('layout');
+      return box(element.rect);
+    },
+    getAttribute: (name) => element.attributes[name] ?? null,
+    contains: (other) => other === element,
+    hidePopover: () => void calls.push('hidePopover'),
+    close: () => void calls.push('close'),
+  };
+  return element;
 }
 
 /**
@@ -510,7 +615,8 @@ describe('frame', () => {
       expect(script).toMatch(/^\(function frameScript\(/);
       expect(script).toContain(JSON.stringify(SHOWROOM_MESSAGE_SOURCE));
       expect(script).not.toMatch(/<\/script/i);
-      expect(script).not.toMatch(/FRAME_MESSAGE_SOURCE|THEME_ATTRIBUTE|__vite|import/);
+      // `import` as a word: the script passes 'important' to setProperty()
+      expect(script).not.toMatch(/FRAME_MESSAGE_SOURCE|THEME_ATTRIBUTE|__vite|\bimport\b/);
     });
 
     it('Applies the theme from the query, then from the showroom', () => {
@@ -921,6 +1027,137 @@ describe('frame', () => {
         { source: FRAME_MESSAGE_SOURCE, type: 'pointer', phase: 'down', x: 5, y: 6 },
         { source: FRAME_MESSAGE_SOURCE, type: 'pointer', phase: 'click', x: 5, y: 6 },
       ]);
+    });
+
+    describe('Top-layer elements', () => {
+      // Open popovers, modal dialogs and customizable selects' pickers, found by `document.querySelectorAll()`, are overlays over the page with
+      // `overlays` only (P33 in .workflow/: D1020, D1023, D1025, D1026); built by hand, as the walk over `<body>`'s elements never meets them. The
+      // viewport is 400 px high, and the content's bottom 111 px.
+
+      // A customizable select whose picker is open, squeezed to 18 px: its button, then three options, 72 px together, and the picker's 1 px borders
+      const picker = (appearance = 'base-select') =>
+        _topLayer({
+          tagName: 'SELECT',
+          computed: { appearance },
+          pickerStyle: { appearance: 'base-select', height: '18px', borderTopWidth: '1px', borderBottomWidth: '1px', paddingTop: '0px', paddingBottom: '0px' },
+          childRects: [
+            { tag: 'BUTTON', top: 8, bottom: 36 },
+            { top: 27, bottom: 51 },
+            { top: 51, bottom: 75 },
+            { top: 75, bottom: 99 },
+          ],
+        });
+      const opened = (elements: Record<string, unknown[] | 'throws'>, search = '?overlays=1', bottom?: number) => {
+        const frame = _createFrame({ search });
+        for (const [selector, found] of Object.entries(elements)) frame.setQuery(selector, found);
+        if (bottom !== undefined) frame.setBottom(bottom);
+        _run(frame);
+        return frame;
+      };
+
+      it('Finds and measures nothing without the overlays key, and listens to nothing more', () => {
+        // D1025: without the key, they render inside the iframe as the browser renders them
+        const frame = opened({ ':popover-open': [_topLayer({ popover: 'auto', rect: { top: 300, bottom: 700, left: 0, right: 100 } })] }, '');
+        expect(frame.queried).toEqual([]);
+        expect(_heights(frame)).toEqual([111]);
+        expect(frame.capturing).not.toContain('toggle');
+      });
+
+      it('Draws an open popover over the page: its room the viewport plus what sticks out, its box in the overhang', () => {
+        const popover = _topLayer({ popover: 'auto', scrollHeight: 200, rect: { top: 300, bottom: 500, left: 10, right: 110 } });
+        const frame = opened({ ':popover-open': [popover] });
+        expect(resizes(frame).at(-1)).toMatchObject({ height: 500, flow: 111, boxes: [{ left: 10, top: 300, right: 110, bottom: 500 }], open: true });
+        // One sticking out above too, centered against the viewport: its room is its whole height
+        popover.rect = { top: -100, bottom: 500, left: 10, right: 110 };
+        popover.scrollHeight = 600;
+        frame.nextFrame();
+        expect(resizes(frame).at(-1)).toMatchObject({ height: 600 });
+      });
+
+      it('Gives a squeezed dialog room for its natural height, held while it stays open, and released once it closes', () => {
+        // Squeezed to 38 px by the browser's max-height: 171 px of content and 3 px borders make 177 px, so 139 px more than the viewport
+        const dialog = _topLayer({
+          tagName: 'DIALOG',
+          computed: { borderTopWidth: '3px', borderBottomWidth: '3px' },
+          scrollHeight: 171,
+          rect: { top: 181, bottom: 219, left: 0, right: 200 },
+        });
+        const frame = opened({ ':modal': [dialog] });
+        expect(_heights(frame).at(-1)).toBe(539);
+        // Placed anew, unsqueezed, it needs less: the height is held while it stays open, so the frame never see-saws
+        dialog.rect = { top: 111, bottom: 288, left: 0, right: 200 };
+        dialog.scrollHeight = 171;
+        frame.nextFrame();
+        expect(_heights(frame).at(-1)).toBe(539);
+        frame.setQuery(':modal', []);
+        frame.nextFrame();
+        expect(_heights(frame).at(-1)).toBe(111);
+      });
+
+      it("Sizes an open picker from its options, never its select's button, and ignores a native select's popup", () => {
+        // 72 px of options and 2 px of borders, shown in 18 px: 56 px more than the viewport; the content ends at 40 px, so its box reaches out
+        const frame = opened({ 'select:open': [picker(), picker('auto')] }, '?overlays=1', 30);
+        expect(resizes(frame).at(-1)).toMatchObject({ height: 456, boxes: [{ left: 8, top: 26, right: 100, bottom: 100 }], open: true });
+      });
+
+      it("Finds nothing by a selector the browser doesn't know", () => {
+        const frame = opened({ 'select:open': 'throws', ':popover-open': 'throws', ':modal': 'throws' });
+        expect(resizes(frame).at(-1)).toMatchObject({ height: 111, open: false });
+      });
+
+      it('Listens to toggles and focus moves, and measures every animation frame while one is open, stopping once none is', () => {
+        const frame = opened({ 'select:open': [picker()] });
+        expect(frame.capturing).toEqual(expect.arrayContaining(['toggle', 'focusin', 'focusout']));
+        const before = frame.measures();
+        frame.nextFrame();
+        frame.nextFrame();
+        expect(frame.measures()).toBe(before + 2);
+        frame.setQuery('select:open', []);
+        frame.nextFrame();
+        frame.nextFrame();
+        expect(frame.measures()).toBe(before + 3);
+        // A toggle asks for a measure
+        frame.dispatchDocument('toggle');
+        frame.nextFrame();
+        expect(frame.measures()).toBe(before + 4);
+      });
+
+      it('Closes light-dismiss ones on a press outside: auto and hint popovers, a dialog closed by any, and pickers, their own appearance kept', () => {
+        // D1023: the replayed press closes none of them, so the frame script closes them itself
+        const auto = _topLayer({ popover: 'auto', scrollHeight: 50, rect: { top: 10, bottom: 60, left: 0, right: 50 } });
+        const hint = _topLayer({ popover: 'hint', scrollHeight: 50, rect: { top: 10, bottom: 60, left: 0, right: 50 } });
+        const manual = _topLayer({ popover: 'manual', scrollHeight: 50, rect: { top: 10, bottom: 60, left: 0, right: 50 } });
+        const any = _topLayer({ tagName: 'DIALOG', attributes: { closedby: 'any' }, scrollHeight: 50, rect: { top: 10, bottom: 60, left: 0, right: 50 } });
+        const modal = _topLayer({ tagName: 'DIALOG', scrollHeight: 50, rect: { top: 10, bottom: 60, left: 0, right: 50 } });
+        const plain = picker();
+        const styled = picker();
+        styled.style.setProperty('appearance', 'base-select', 'important');
+        styled.calls.length = 0;
+        const frame = opened({ ':popover-open': [auto, hint, manual], ':modal': [any, modal], 'select:open': [plain, styled] });
+        frame.setElementFromPoint(() => frame.body);
+        const press = (phase: 'down' | 'click') => frame.dispatch('message', { source: frame.parent, data: createOutsidePointerMessage(phase, 10, 500) });
+        press('down');
+        expect([auto, hint, manual, any, modal].map(({ calls }) => calls.filter((call) => call !== 'layout'))).toEqual([[], [], [], [], []]);
+        press('click');
+        expect([auto, hint, manual, any, modal].map(({ calls }) => calls.filter((call) => call !== 'layout'))).toEqual([
+          ['hidePopover'],
+          ['hidePopover'],
+          [],
+          ['close'],
+          [],
+        ]);
+        expect(plain.calls).toEqual(['set appearance auto important', 'layout', 'remove appearance']);
+        expect(styled.calls.slice(-3)).toEqual(['set appearance auto important', 'layout', 'set appearance base-select important']);
+        expect(styled.style.getPropertyValue('appearance')).toBe('base-select');
+      });
+
+      it('Closes nothing on a press outside without the overlays key', () => {
+        const auto = _topLayer({ popover: 'auto', scrollHeight: 50, rect: { top: 10, bottom: 60, left: 0, right: 50 } });
+        const frame = opened({ ':popover-open': [auto] }, '');
+        frame.setElementFromPoint(() => frame.body);
+        for (const phase of ['down', 'click'] as const) frame.dispatch('message', { source: frame.parent, data: createOutsidePointerMessage(phase, 10, 500) });
+        expect(auto.calls).toEqual([]);
+      });
     });
 
     describe('Replaying a press outside', () => {

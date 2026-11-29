@@ -556,6 +556,59 @@ export function frameScript(constants: FrameScriptConstants): void {
     return false;
   };
 
+  // Finds the elements matching a selector, none where the browser doesn't know it
+  const queryAll = (selector: string): Element[] => {
+    try {
+      return Array.from(window.document.querySelectorAll(selector));
+    } catch (_err) {
+      return [];
+    }
+  };
+  const px = (value: string | undefined) => parseFloat(value || '') || 0;
+
+  // Gets the style of a select's picker, a pseudo-element
+  const pickerStyleOf = (select: Element) => window.getComputedStyle(select, '::picker(select)');
+
+  // Finds the open selects whose picker the browser shows in its top layer: the select and its picker both `base-select` (a native select's
+  // popup is drawn outside the frame)
+  const openPickers = () =>
+    queryAll('select:open').filter((select) => styleOf(select).appearance === 'base-select' && pickerStyleOf(select).appearance === 'base-select');
+
+  // Finds the open top-layer elements (D1025): popovers of any kind, modal dialogs, and open pickers' selects; by one query each, never by watching
+  // elements
+  const openTopLayer = () => Array.from(new Set([...queryAll(':popover-open'), ...queryAll(':modal'), ...openPickers()]));
+
+  // Gets an open top-layer element's box, its natural height and its shown height (D1020): a popover's or a dialog's own box, its natural height
+  // its `scrollHeight` plus its borders (the browser squeezes a dialog to the viewport); a picker's, which has no element, from its select's
+  // children but a leading `<button>`, widened by the picker's padding and borders, its shown height the picker's computed height
+  const topLayerBox = (
+    element: Element,
+  ): { rect: { top: number; bottom: number; left: number; right: number }; natural: number; shown: number } | undefined => {
+    if (element.tagName === 'SELECT') {
+      const picker = pickerStyleOf(element);
+      const rects = Array.from(element.children)
+        .filter((child, index) => !(index === 0 && child.tagName === 'BUTTON'))
+        .map((child) => child.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 || rect.height > 0);
+      if (!rects.length) return undefined;
+      const rect = {
+        top: Math.min(...rects.map(({ top }) => top)) - px(picker.paddingTop) - px(picker.borderTopWidth),
+        bottom: Math.max(...rects.map(({ bottom }) => bottom)) + px(picker.paddingBottom) + px(picker.borderBottomWidth),
+        left: Math.min(...rects.map(({ left }) => left)) - px(picker.paddingLeft) - px(picker.borderLeftWidth),
+        right: Math.max(...rects.map(({ right }) => right)) + px(picker.paddingRight) + px(picker.borderRightWidth),
+      };
+      const natural = rect.bottom - rect.top;
+      return { rect, natural, shown: px(picker.height) || natural };
+    }
+    const rect = element.getBoundingClientRect();
+    const style = styleOf(element);
+    const natural = Math.max(rect.height, (element as HTMLElement).scrollHeight + px(style.borderTopWidth) + px(style.borderBottomWidth));
+    return { rect, natural, shown: rect.height };
+  };
+
+  // The room each open top-layer element needed so far, held while it stays open, so the frame never see-saws as the browser places it anew
+  let held = new Map<Element, number>();
+
   // Observes an element's size, once
   let observer: ResizeObserver | undefined;
   const observed = new WeakSet<Element>();
@@ -637,9 +690,27 @@ export function frameScript(constants: FrameScriptConstants): void {
         return schedule();
       }
     }
+    // Opted into overlays over the page, the open top-layer elements, each needing the viewport's height, plus how far it sticks out above and
+    // below it, plus how much the browser squeezes it (a squeezed one's box tells nothing of its place)
+    const layered: { element: Element; rect: { top: number; bottom: number; left: number; right: number }; room: number }[] = [];
+    if (overlaysOn) {
+      const room = new Map<Element, number>();
+      for (const element of openTopLayer()) {
+        const box = topLayerBox(element);
+        if (!box) continue;
+        const { rect, natural, shown } = box;
+        const squeeze = natural - shown > 0.5 ? natural - shown : 0;
+        const over = squeeze ? 0 : Math.max(0, -rect.top) + Math.max(0, rect.bottom - window.innerHeight);
+        const needed = Math.max(held.get(element) ?? 0, Math.ceil(scroll + window.innerHeight + over + squeeze));
+        room.set(element, needed);
+        layered.push({ element, rect, room: needed });
+      }
+      held = room;
+      overlays = [...overlays, ...layered.map(({ element }) => element)];
+    }
     styles = new Map();
     const content = Math.max(0, Math.ceil(flow + scroll));
-    const height = Math.max(content, ...found.map(({ rect }) => Math.ceil(rect.bottom + scroll)));
+    const height = Math.max(content, ...found.map(({ rect }) => Math.ceil(rect.bottom + scroll)), ...layered.map(({ room }) => room));
     // Growing by the same amount again and again means the content follows the iframe's own height: stop reporting growth then, holding the height
     if (height !== last) {
       if (last >= 0 && height > last) {
@@ -656,10 +727,10 @@ export function frameScript(constants: FrameScriptConstants): void {
     }
     const report: Record<string, unknown> = { type: 'resize', height: last };
     if (overlaysOn) {
-      const reach = (rect: DOMRect) => rect.top + scroll < offset || Math.ceil(rect.bottom + scroll) > content;
+      const reach = (rect: { top: number; bottom: number }) => rect.top + scroll < offset || Math.ceil(rect.bottom + scroll) > content;
       report.offset = offset;
       report.flow = Math.min(content, last);
-      report.boxes = found
+      report.boxes = [...found, ...layered]
         .filter(({ rect }) => reach(rect))
         .map(({ rect }) => ({
           left: Math.floor(rect.left),
@@ -667,8 +738,10 @@ export function frameScript(constants: FrameScriptConstants): void {
           right: Math.ceil(rect.right),
           bottom: Math.ceil(rect.bottom + scroll),
         }));
-      report.open = found.length > 0;
+      report.open = found.length > 0 || layered.length > 0;
     }
+    // A picker opening or closing changes nothing the observers see: measured every animation frame while one is open (D1026)
+    if (layered.length) schedule();
     const posted = JSON.stringify(report);
     if (posted === lastPosted) return;
     lastPosted = posted;
@@ -746,7 +819,32 @@ export function frameScript(constants: FrameScriptConstants): void {
       target.dispatchEvent(new window.MouseEvent('mouseup', init));
       target.dispatchEvent(new window.MouseEvent('click', init));
       pressed = undefined;
+      dismiss();
     }
+  };
+
+  // Closes what the browser would close on a click outside it, as a replayed press closes nothing (D1023): open `auto` and `hint` popovers, a
+  // modal dialog that says so (`closedby="any"`), and open pickers, by switching their select's inline `appearance` to `auto` for one layout, then
+  // back to its own; never a `manual` popover, nor another dialog
+  const dismiss = () => {
+    for (const select of openPickers()) {
+      const style = (select as HTMLElement).style;
+      const value = style.getPropertyValue('appearance');
+      const priority = style.getPropertyPriority('appearance');
+      style.setProperty('appearance', 'auto', 'important');
+      select.getBoundingClientRect();
+      if (value) style.setProperty('appearance', value, priority);
+      else style.removeProperty('appearance');
+    }
+    for (const element of queryAll(':popover-open')) {
+      const popover = element as HTMLElement;
+      if (popover.popover !== 'manual' && typeof popover.hidePopover === 'function') popover.hidePopover();
+    }
+    for (const element of queryAll(':modal')) {
+      const dialog = element as HTMLDialogElement;
+      if (dialog.getAttribute('closedby') === 'any' && typeof dialog.close === 'function') dialog.close();
+    }
+    schedule();
   };
 
   // #endregion
@@ -780,6 +878,10 @@ export function frameScript(constants: FrameScriptConstants): void {
     }
     window.document.addEventListener('transitionend', schedule, true);
     window.document.addEventListener('animationend', schedule, true);
+    // Opted into overlays over the page, a popover or a dialog opening or closing (D1026); a picker fires nothing but its focus moving
+    if (overlaysOn) {
+      for (const type of ['toggle', 'focusin', 'focusout']) window.document.addEventListener(type, schedule, true);
+    }
     measure();
     window.addEventListener('load', schedule);
   };

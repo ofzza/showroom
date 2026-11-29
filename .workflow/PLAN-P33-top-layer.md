@@ -1,6 +1,6 @@
 # _`P33`_ Top-layer elements in showcase frames
 
-approved 2026-11-29 (option chosen: "Approve and implement (Rec.)")
+approved 2026-11-29 (option chosen: "Approve and implement (Rec.)"); implemented 2026-11-29 (option chosen: "Approve and commit (Rec.)"; the user's browser check: "Looks right")
 
 blox's report of 2026-11-29 (`./.workflow/.temp/select-picker/FEATURE-REQUEST.md`): a customizable select's picker (`appearance: base-select`) is squeezed to its showcase frame's height, as the browser shows it in its top layer, which the frame script never measures (only absolutely positioned content, _`D894`_ (PLAN-P24-overlays.md)); and with the `overlays` key, it isn't drawn over the page. Reproduced, and widened to every top-layer element the browser shows for a page, at the user's request ("Ideally, let's fix all popovers if we can find an elegant way of doing it. I don't want to get in to monitoring every instance of every select"). Two spikes settled it (`./.workflow/.temp/select-picker/NOTES.md`). One segment.
 
@@ -15,6 +15,8 @@ blox's report of 2026-11-29 (`./.workflow/.temp/select-picker/FEATURE-REQUEST.md
 
 - _`D1025`_ (`live`; replaces _`D1019`_; refines _`D1020`_; the user: "I want to make sure that all the popovers functionality is gated behind the "overlays" attribute. Without it popovers are confined inside the iframe, and render however they render, and there is no effect from the outside click?", option chosen: "Gate it all (Rec.)" (rejected: growing the frame for them without the key, as for absolutely positioned overlays)): **Open top-layer elements are overlays over the page, with the `overlays` key only**: with it, every element matching `:popover-open, :modal, select:open` (popovers of any kind, modal dialogs, and a select whose picker is open, when the select and its picker are both `appearance: base-select`), found by that one query at each measure, never by watching elements, is an overlay: its room (_`D1020`_) is drawn over the page around its showcase frame (its box reported in the overhang, _`S19`_), and it counts as open for the press relay (_`D1023`_). Without the key, nothing changes: the frame script never looks for them, its frame never grows for them, and they render inside the iframe as the browser renders them. Absolutely positioned overlays are unchanged (_`D894`_ (PLAN-P24-overlays.md): they grow a frame without the key). Fullscreen elements and `::backdrop`s are never measured. blox's `Select` showcase gets the fix by adding `overlays` to its marker.
 - _`D1026`_ (`live`; replaces _`D1022`_; the user's Q2 of the sizing, option chosen: "Poll while open"): **When to measure them, with `overlays` only**: one capturing `toggle` listener on the document (popovers and dialogs fire it, opening and closing), and `focusin` and `focusout` (a picker fires nothing else: focus moves into it and back); while any top-layer element is open, a measure every animation frame, stopping once none is. Without the key, none of these listeners is added.
+
+Evidence of _`D1023`_'s picker closing, from its browser check (2026-11-29): Chromium logs "A customizable-<select> changed its `appearance` property while open. As a result, it was closed to avoid circularity problems.", so the closing is the browser's deliberate behaviour, not an accident of layout.
 
 ## Open points
 
