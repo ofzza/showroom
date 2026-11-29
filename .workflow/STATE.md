@@ -6,7 +6,7 @@
 - **Next free:** _`D1027`_, _`S21`_, _`P34`_, _`O151`_, _`L25`_, _`R73`_, _`H1`_, _`K34`_
 - **Working on:** nothing in progress: _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** publishing the next release (the user, 2026-11-29: "are we ready to clear you context and publish?"), in a fresh session, by PUBLISH.md; blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
+- **Next step:** none set; `0.1.0-alpha.7` published 2026-11-29 (see History); blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
 
 ## Open questions
 
@@ -14,6 +14,8 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/publish-alpha7/` (publishing `0.1.0-alpha.7`: the CI log, the pack listing, the consumer smoke test, the install check, a STATE.md backup); ask before deleting it.
+- `~/.npm/_npx/be0506b877dcd92a/` (181 MB: the unrelated `showroom@0.9.3` and Chromium, fetched by a stray `npx showroom` on 2026-11-29, see History): for the user to remove (`rm -rf ~/.npm/_npx/be0506b877dcd92a`) or keep.
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
 - `./.workflow/.temp/ci-p31.log`, `stale-errors-repro/blox-run/` (runs 3 and 4: `run3.sh`, `run4.sh`, their logs, `tmp3/`, `cache3/`, `tmp4/`, `cache4/`); ask before deleting them.
 - `./.workflow/.temp/review-p31/` (_`P31`_'s review record and snapshots) and `./.workflow/.temp/p31-format/` (formatting backups); ask before deleting them.
@@ -571,3 +573,5 @@
 - 2026-11-29: blox's report on a customizable select's picker copied (`./.workflow/.temp/select-picker/`) and reproduced; two spikes run (finding and sizing top-layer elements, closing them on outside presses; NOTES.md); _`P33`_ drafted with the user's choices.
 - 2026-11-29: _`P33`_ approved, gated behind `overlays` (_`D1025`_, _`D1026`_ replacing _`D1019`_, _`D1022`_); option chosen: "Approve and implement (Rec.)".
 - 2026-11-29: _`P33`_ top-layer elements in showcase frames implemented (popovers, modal dialogs and pickers over the page with `overlays` only, closed by an outside press); CI green; the user's browser check: "Looks right"; option chosen: "Approve and commit (Rec.)".
+- 2026-11-29: `0.1.0-alpha.7` released by PUBLISH.md's order (option chosen: "PUBLISH.md's order (Recommended)"): changelog commit `d4dc22d`, `npm version` commit `c923678` tagged `v0.1.0-alpha.7`, develop and master pushed (CI and the Showroom workflow green); published with `--ignore-scripts` (option chosen: "Publish now, no re-run"; `dist/` a full build of the same sources, CI already green on the commit), and `latest` moved to it.
+- 2026-11-29: Stop and report: verifying the release, a bare `npx showroom` (after a failed install) fetched and ran the unrelated `showroom@0.9.3` (with puppeteer's Chromium download) into `~/.npm/_npx/be0506b877dcd92a/`; reported; the user: "Resume".
