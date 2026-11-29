@@ -679,14 +679,14 @@ export interface SourceViewProps {
 
 /**
  * Renders a showcase's `source` view: the tab of the file it shows (its entry point's, or the file its marker names), highlighted as a code block
- * (a linked file fetched once shown), the excerpt alone where it has one, or why it can't be shown
+ * (a linked file fetched once shown), the excerpt alone where it has one, its lines dedented run by run (D1017), or why it can't be shown
  * @param props Properties of the component
  * @returns The code block, or the message
  */
 export function SourceView({ tab, documentation, markers, excerpt }: SourceViewProps): ReactNode {
   const content = useLinkedFileContent(getFetchedTabUrl(tab));
   const lines = excerpt?.lines.length ? excerpt.lines : undefined;
-  return <ShownTabView tab={tab} documentation={documentation} content={content} view markers={markers} excerpt={lines} />;
+  return <ShownTabView tab={tab} documentation={documentation} content={content} view markers={markers} excerpt={lines} dedent />;
 }
 
 /**
@@ -698,7 +698,7 @@ const _useFileStyles = makeStyles({
 
 /**
  * Renders a shown virtual file (a virtual file with no showcase adapter): its views alone, with no header bar or code pane; `source` as its
- * content, highlighted in its extension's language, as an ordinary code block, or its excerpt alone
+ * content, highlighted in its extension's language, as an ordinary code block, or its excerpt alone, dedented run by run
  * @param props Properties of the component: the shown virtual file
  * @returns Its views
  */
@@ -716,6 +716,7 @@ export function VirtualFileViews({ file }: { file: ShownVirtualFile }): ReactNod
             content={file.content}
             language={getLanguage(file.path)}
             excerpt={view.excerpt?.lines.length ? view.excerpt.lines : undefined}
+            dedent
           />
         ) : null,
       )}

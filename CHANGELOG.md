@@ -10,6 +10,7 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ### Changed
 
+- **`source` views are dedented**: each run of lines a `source` view shows (a whole file, or each run of an excerpt between its `⋯` rows) loses the leading whitespace all its lines share, so an excerpt indented inside its file reads from the left margin; the copy button copies the lines as shown (see README.md › Source excerpts).
 - **A showcase may list `source` views any number of times** (e.g. `view=source#setup,demo,source:./lib.ts`); every other view is still listed once.
 - **`ShowcaseView` names a `source` view's file and excerpt** (a breaking change of exported types): `Showcase.views` and `VirtualFile.views` hold `markdown`, `demo`, `console` and `none` as before, and each `source` view as a `ShowcaseSourceView`, `{ kind: 'source', path, excerpt? }` (the file it shows, relative to the root, and the lines a `ShowcaseExcerpt` picks); what holds views by name alone (`ShowcaseAdapter.defaultViews`, `Configuration.showcaseViews`) holds the new `ShowcaseViewName`. A showcase's `include` also lists the files its `source` views name (see README.md › Custom showcase adapters (experimental)).
 - **`showroom serve` shows a run in progress**: after a change, once checking and building take half a second, the issues bar leads with "Updating after a change…" and a spinner, and `serve` writes when a run starts, restarts and ends (with its time), and `No issues.` once the issues clear (see README.md › `showroom serve`).

@@ -264,6 +264,18 @@ describe('app/code-pane', () => {
     expect(shown[3].split('data-showcase-view')[0]).not.toContain('data-elision-row');
   });
 
+  it('Dedents its source views, never its code pane tabs', () => {
+    // D1017: the source view loses the shared indentation; the tab, filling the code pane, keeps it
+    const tabs: ShownShowcase['tabs'] = [
+      { label: 'TS', path: 'README.showcase-1.ts', language: 'ts', source: { kind: 'virtual', content: '    const a = 1;\n    const b = 2;' } },
+    ];
+    const html = _render({ ..._SHOWCASE, tabs, views: [{ kind: 'source', path: 'README.showcase-1.ts' }] }, 'half');
+    const [view, pane] = html.split('data-showcase-view="source"')[1].split('role="tabpanel"');
+    expect(view).toContain('><span class="hljs-keyword">const</span> a');
+    expect(view).not.toContain('    <span class="hljs-keyword">const</span> a');
+    expect(pane).toContain('    <span class="hljs-keyword">const</span> a');
+  });
+
   it('Loads no showcase frame where no view needs its page running', () => {
     const { url: _url, ...unloaded } = _SHOWCASE;
     const html = _render({ ...unloaded, views: [_SOURCE] });

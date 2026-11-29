@@ -173,6 +173,10 @@ export interface LinkedFileViewProps {
    * The excerpt it shows (see CodeBlockProps' `excerpt`); the whole file by default
    */
   excerpt?: readonly { from: number; to: number }[];
+  /**
+   * True to dedent its lines (see CodeBlockProps' `dedent`); false by default
+   */
+  dedent?: boolean;
 }
 
 /**
@@ -180,7 +184,7 @@ export interface LinkedFileViewProps {
  * @param props Properties of the component
  * @returns The rendered content
  */
-export function LinkedFileView({ path, content, fill, copy, view, markers, excerpt }: LinkedFileViewProps): ReactNode {
+export function LinkedFileView({ path, content, fill, copy, view, markers, excerpt, dedent }: LinkedFileViewProps): ReactNode {
   switch (content.status) {
     case 'loading':
       return <Spinner label="Loading…" />;
@@ -191,7 +195,18 @@ export function LinkedFileView({ path, content, fill, copy, view, markers, excer
         </MessageBar>
       );
     case 'loaded':
-      return <HighlightedCode content={content.text} language={getLanguage(path)} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />;
+      return (
+        <HighlightedCode
+          content={content.text}
+          language={getLanguage(path)}
+          fill={fill}
+          copy={copy}
+          view={view}
+          markers={markers}
+          excerpt={excerpt}
+          dedent={dedent}
+        />
+      );
   }
 }
 
@@ -231,6 +246,10 @@ export interface ShownTabViewProps {
    * The excerpt it shows (see CodeBlockProps' `excerpt`); the whole file by default
    */
   excerpt?: readonly { from: number; to: number }[];
+  /**
+   * True to dedent its lines (see CodeBlockProps' `dedent`); false by default
+   */
+  dedent?: boolean;
 }
 
 /**
@@ -239,22 +258,42 @@ export interface ShownTabViewProps {
  * @param props Properties of the component
  * @returns The rendered content
  */
-export function ShownTabView({ tab, documentation, content, fill, copy, view, markers, excerpt }: ShownTabViewProps): ReactNode {
+export function ShownTabView({ tab, documentation, content, fill, copy, view, markers, excerpt, dedent }: ShownTabViewProps): ReactNode {
   const { source } = tab;
   switch (source.kind) {
     case 'virtual':
-      return <HighlightedCode content={source.content} language={tab.language} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />;
+      return (
+        <HighlightedCode
+          content={source.content}
+          language={tab.language}
+          fill={fill}
+          copy={copy}
+          view={view}
+          markers={markers}
+          excerpt={excerpt}
+          dedent={dedent}
+        />
+      );
     case 'documentation': {
       const file = documentation.find((candidate) => candidate.path === tab.path);
       return file ? (
-        <HighlightedCode content={file.content} language={tab.language} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />
+        <HighlightedCode
+          content={file.content}
+          language={tab.language}
+          fill={fill}
+          copy={copy}
+          view={view}
+          markers={markers}
+          excerpt={excerpt}
+          dedent={dedent}
+        />
       ) : (
         _message(MISSING_DOCUMENTATION_MESSAGE)
       );
     }
     case 'file':
       return source.text ? (
-        <LinkedFileView path={tab.path} content={content} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />
+        <LinkedFileView path={tab.path} content={content} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} dedent={dedent} />
       ) : (
         _message(NOT_TEXT_MESSAGE, <NewTabLink href={source.url} />)
       );

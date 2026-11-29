@@ -242,13 +242,56 @@ export function getLineMarkers(issues: readonly MarkedIssue[], path: string, off
 }
 
 /**
- * Gets the text a code block showing an excerpt copies: its lines alone, one line feed between them, never its elision rows
+ * Gets the text a code block showing an excerpt, or dedented, copies: its lines alone, as shown (dedented), one line feed between them, never its
+ * elision rows
  * @param lines The file's lines (see splitLines())
  * @param rows The code block's rows (see getExcerptRows())
+ * @param dedents How many leading characters each row loses (see getRowDedents()); none by default
  * @returns The text
  */
-export function getExcerptText(lines: readonly string[], rows: readonly ExcerptRow[]): string {
-  return rows.flatMap((row) => (row.kind === 'line' ? [lines[row.line - 1]] : [])).join('\n');
+export function getExcerptText(lines: readonly string[], rows: readonly ExcerptRow[], dedents: readonly number[] = []): string {
+  return rows.flatMap((row, index) => (row.kind === 'line' ? [lines[row.line - 1].slice(dedents[index] ?? 0)] : [])).join('\n');
+}
+
+/**
+ * Gets the leading whitespace two texts share, character by character (so a tab and a space never match)
+ * @param a A text
+ * @param b Another text
+ * @returns Their common prefix
+ */
+function _commonPrefix(a: string, b: string): string {
+  let length = 0;
+  while (length < a.length && length < b.length && a[length] === b[length]) length++;
+  return a.slice(0, length);
+}
+
+/**
+ * Gets how many leading characters each row of a code block loses when dedented (D1017): each run of lines between elision rows (a whole file being
+ * one run) loses the longest whitespace prefix, compared character by character, that all its lines not blank or whitespace-only start with; a
+ * blank or whitespace-only line loses as much of that prefix as it has; elision rows lose nothing
+ * @param lines The file's lines (see splitLines())
+ * @param rows The code block's rows (see getExcerptRows())
+ * @returns The number of characters each row loses, by row
+ */
+export function getRowDedents(lines: readonly string[], rows: readonly ExcerptRow[]): number[] {
+  const dedents = rows.map(() => 0);
+  const indent = (row: ExcerptRow): string => (row.kind === 'line' ? /^\s*/.exec(lines[row.line - 1] ?? '')![0] : '');
+  const blank = (row: ExcerptRow): boolean => row.kind === 'line' && !(lines[row.line - 1] ?? '').trim();
+  for (let start = 0; start < rows.length;) {
+    if (rows[start].kind !== 'line') {
+      start++;
+      continue;
+    }
+    let end = start;
+    while (end < rows.length && rows[end].kind === 'line') end++;
+    const run = rows.slice(start, end);
+    const prefix = run
+      .filter((row) => !blank(row))
+      .reduce<string | undefined>((shared, row) => (shared === undefined ? indent(row) : _commonPrefix(shared, indent(row))), undefined);
+    run.forEach((row, index) => (dedents[start + index] = prefix ? _commonPrefix(prefix, indent(row)).length : 0));
+    start = end;
+  }
+  return dedents;
 }
 
 /**
@@ -302,6 +345,10 @@ export interface CodeBlockProps {
    * line for each elision row (see getExcerptRows() and rehypeExcerpt()); the whole text otherwise
    */
   excerpt?: readonly { from: number; to: number }[];
+  /**
+   * True to dedent its lines, run by run (see getRowDedents()), which its children hold dedented already (see rehypeExcerpt()); false by default
+   */
+  dedent?: boolean;
 }
 
 /**
@@ -312,12 +359,21 @@ export interface CodeBlockProps {
  * @param props Properties of the component
  * @returns The code block
  */
-export function CodeBlock({ text, children, fill = false, copy = true, view = false, markers = NO_MARKERS, excerpt }: CodeBlockProps): ReactNode {
+export function CodeBlock({
+  text,
+  children,
+  fill = false,
+  copy = true,
+  view = false,
+  markers = NO_MARKERS,
+  excerpt,
+  dedent = false,
+}: CodeBlockProps): ReactNode {
   const styles = _useStyles();
   const all = splitLines(text);
   const rows: ExcerptRow[] = excerpt ? getExcerptRows(all.length, excerpt) : all.map((_, index) => ({ kind: 'line', line: index + 1 }));
   const marked = rows.map((row) => (row.kind === 'line' ? markers.get(row.line) : getElisionMarker(markers, row.from, row.to)));
-  const copied = excerpt ? getExcerptText(all, rows) : text;
+  const copied = excerpt || dedent ? getExcerptText(all, rows, dedent ? getRowDedents(all, rows) : []) : text;
   return (
     <div className={mergeClasses(styles.block, fill && styles.fillBlock, view && styles.viewBlock)}>
       <div className={mergeClasses(styles.scroll, fill && styles.fillScroll, view && styles.viewScroll)}>
@@ -529,20 +585,49 @@ function _findCode(node: _HastNode): _HastNode | undefined {
 }
 
 /**
- * A rehype plugin, run after `rehype-highlight`, cutting a highlighted code block to an excerpt: the whole text is highlighted first, so a part
- * starting inside a comment or a template string keeps its colours, then its `code` element keeps only the excerpt's lines, in their rows, with an
- * empty line for each elision row
+ * Removes a number of leading characters from a line's highlighted nodes, keeping the tokens around what is left: an emptied text node or element
+ * is dropped
+ * @param nodes The line's nodes, in order
+ * @param count How many characters to remove
+ * @returns The nodes left, and how many characters were left to remove past them
+ */
+function _cutStart(nodes: readonly _HastNode[], count: number): { nodes: _HastNode[]; left: number } {
+  const kept: _HastNode[] = [];
+  let left = count;
+  for (const node of nodes) {
+    if (!left) {
+      kept.push(node);
+    } else if (node.type === 'text') {
+      const value = node.value ?? '';
+      if (value.length > left) kept.push({ ...node, value: value.slice(left) });
+      left = Math.max(0, left - value.length);
+    } else if (node.type === 'element') {
+      const cut = _cutStart(node.children ?? [], left);
+      left = cut.left;
+      if (cut.nodes.length) kept.push({ ...node, children: cut.nodes });
+    } else {
+      kept.push(node);
+    }
+  }
+  return { nodes: kept, left };
+}
+
+/**
+ * A rehype plugin, run after `rehype-highlight`, cutting a highlighted code block to its rows: the whole text is highlighted first, so a part
+ * starting inside a comment or a template string keeps its colours, then its `code` element keeps only the rows' lines, each less the leading
+ * characters it loses when dedented, with an empty line for each elision row
  * @param rows The code block's rows (see getExcerptRows())
+ * @param dedents How many leading characters each row loses (see getRowDedents()); none by default
  * @returns The transformer
  */
-export function rehypeExcerpt(rows: readonly ExcerptRow[]): (tree: unknown) => void {
+export function rehypeExcerpt(rows: readonly ExcerptRow[], dedents: readonly number[] = []): (tree: unknown) => void {
   return (tree) => {
     const code = _findCode(tree as _HastNode);
     if (!code) return;
     const lines = _splitIntoLines(code.children ?? []);
     code.children = rows.flatMap((row, index) => [
       ...(index > 0 ? [{ type: 'text', value: '\n' }] : []),
-      ...(row.kind === 'line' ? (lines[row.line - 1] ?? []) : []),
+      ...(row.kind === 'line' ? _cutStart(lines[row.line - 1] ?? [], dedents[index] ?? 0).nodes : []),
     ]);
     code.children.push({ type: 'text', value: '\n' });
   };
@@ -580,17 +665,25 @@ export interface HighlightedCodeProps {
    * The excerpt it shows (see CodeBlockProps' `excerpt`); the whole text by default
    */
   excerpt?: readonly { from: number; to: number }[];
+  /**
+   * True to dedent its lines (see CodeBlockProps' `dedent`); false by default
+   */
+  dedent?: boolean;
 }
 
 /**
- * Renders a text as a code block, highlighted as Markdown's code blocks are; an excerpt of it, cut after highlighting the whole text
+ * Renders a text as a code block, highlighted as Markdown's code blocks are; an excerpt of it, or its lines dedented, cut after highlighting the
+ * whole text
  * @param props Properties of the component
  * @returns The code block
  */
-export function HighlightedCode({ content, language, fill, copy, view, markers, excerpt }: HighlightedCodeProps): ReactNode {
-  const plugins: Options['rehypePlugins'] = excerpt ? [rehypeHighlight, [rehypeExcerpt, getExcerptRows(countLines(content), excerpt)]] : [rehypeHighlight];
+export function HighlightedCode({ content, language, fill, copy, view, markers, excerpt, dedent = false }: HighlightedCodeProps): ReactNode {
+  const lines = splitLines(content);
+  const rows: ExcerptRow[] = excerpt ? getExcerptRows(lines.length, excerpt) : lines.map((_, index) => ({ kind: 'line', line: index + 1 }));
+  const dedents = dedent ? getRowDedents(lines, rows) : [];
+  const plugins: Options['rehypePlugins'] = excerpt || dedents.some(Boolean) ? [rehypeHighlight, [rehypeExcerpt, rows, dedents]] : [rehypeHighlight];
   return (
-    <CodeBlock text={content} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt}>
+    <CodeBlock text={content} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} dedent={dedent}>
       <ReactMarkdown rehypePlugins={plugins} skipHtml>
         {getFence(content, language).markdown}
       </ReactMarkdown>

@@ -22,6 +22,7 @@ import {
   getExcerptText,
   getFence,
   getLineMarkers,
+  getRowDedents,
 } from './index.js';
 
 /**
@@ -384,6 +385,37 @@ describe('app/code', () => {
       expect(html).toContain(
         'style="top:calc(var(--spacingHorizontalM) + 0 * var(--lineHeightBase300))" title="Line 1: Odd\nLine 3: Broke\nLine 4: Slow" data-line-band="1-4"',
       );
+    });
+
+    it('Dedents each run of shown lines by the whitespace prefix its lines share, adjacent parts as one run', () => {
+      // D1017: the first run shares 4 spaces, the second (two adjacent parts) 2 tabs; a blank line is ignored, and loses what it has of the prefix
+      const lines = ['    a', '      b', '  ', 'x', '\t\tc', '\t\t\td', '\t\te'];
+      const rows = getExcerptRows(lines.length, [
+        { from: 1, to: 3 },
+        { from: 5, to: 5 },
+        { from: 6, to: 7 },
+      ]);
+      expect(getRowDedents(lines, rows)).toEqual([4, 4, 2, 0, 2, 2, 2]);
+      expect(getExcerptText(lines, rows, getRowDedents(lines, rows))).toBe('a\n  b\n\nc\n\td\ne');
+    });
+
+    it('Matches tabs and spaces character by character, never assuming a tab width', () => {
+      const all = (lines: string[]) => getRowDedents(lines, getExcerptRows(lines.length, [{ from: 1, to: lines.length }]));
+      expect(all(['\ta', '    b'])).toEqual([0, 0]);
+      expect(all(['\t  a', '\t b'])).toEqual([2, 2]);
+      expect(all(['', '  '])).toEqual([0, 0]);
+      expect(all(['a', '  b'])).toEqual([0, 0]);
+    });
+
+    it('Dedents a whole file, and cuts inside a token, keeping its colour', () => {
+      const html = _renderElement(<HighlightedCode content={'  /* one\n     two */\n  const a = 1;\n'} language="ts" dedent />);
+      const code = html.match(/<code [^>]*>([\s\S]*?)<\/code>/)![1];
+      expect(code).toBe(
+        '<span class="hljs-comment">/* one</span>\n<span class="hljs-comment">   two */</span>\n<span class="hljs-keyword">const</span> a = <span class="hljs-number">1</span>;\n',
+      );
+      expect(html).toMatch(/aria-hidden="true"[^>]*><div>1<\/div><div>2<\/div><div>3<\/div><\/div>/);
+      // Without dedent, the same text stays as written
+      expect(_renderElement(<HighlightedCode content={'  const a = 1;'} language="ts" />)).toContain('>  <span class="hljs-keyword">const');
     });
 
     it("Shows a language highlight.js doesn't know as plain text", () => {

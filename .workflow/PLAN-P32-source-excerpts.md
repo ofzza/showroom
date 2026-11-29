@@ -61,6 +61,12 @@ Choices made while implementing, accepted at its checkpoint (option chosen: "Acc
 - _`D1015`_ (`superseded by D987`, implemented in _`P32.2`_): **In _`P32.1`_, a virtual file with no showcase adapter whose views are a single `source` view**, an excerpt or not, stays an ordinary code block (not shipped), showing its whole code block.
 - _`D1016`_ (`live`; refines _`D966`_ (SPEC-S20-source-excerpts.md)): **A comment's closer may follow the word directly**: after `region`, `endregion` or `end region`, whitespace, the line's end, or a closer (`*/`, `-->`, `*)`, `}`), so `{$ENDREGION}` and `{$REGION}` match.
 
+### Dedenting `source` views (2026-11-29)
+
+revised 2026-11-29 (_`R72`_, SPEC-S20-source-excerpts.md), re-approved 2026-11-29 (option chosen: "Approve, fast path (Rec.)"); implemented 2026-11-29 (option chosen: "Approve and commit (Rec.)")
+
+- _`D1018`_ (`live`; implements _`D1017`_ (SPEC-S20-source-excerpts.md); refines _`D993`_): **Dedenting in `CodeBlock`**: a pure `getRowDedents()` (`src/app/code/`) gives each row the number of characters its run's common whitespace prefix takes off it (elision rows none); `CodeBlock` and `HighlightedCode` take `dedent` (with or without `excerpt`), `rehypeExcerpt()` takes those counts and removes that many leading characters from each line of the highlighted tree, its tokens kept (an emptied text node or element dropped), and the copy button copies the dedented lines. `SourceView` and a shown virtual file's `source` view pass `dedent`; the code pane's tabs, the showcase sidebar and `markdown` views don't. Tests (`src/app/code/`, `src/app/showcases/`): runs dedented separately, adjacent parts as one run, spaces and tabs never matched against each other, blank lines ignored and cut, a whole file, the copied text, tokens kept where the cut ends inside one; a tab left as written. Documentation: `README.md` › Source excerpts and Showcase views' `source`, `CHANGELOG.md` (› Changed), `AGENTS.md` › Testing.
+
 ## Open points
 
 - [x] _`O149`_ (resolved by _`D980`_, _`D992`_) (From _`S20`_, _`K33`_ (SPEC-pitfalls.md)): taken by _`D980`_.

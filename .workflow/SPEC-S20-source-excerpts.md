@@ -1,6 +1,9 @@
 # _`S20`_ Source excerpts
 
 approved 2026-11-29 (option chosen: "Approve and commit (Rec.)")
+revised 2026-11-29 (_`R72`_), re-approved 2026-11-29 (option chosen: "Approve, fast path (Rec.)")
+
+- _`R72`_ 2026-11-29: `source` views are dedented, run by run, changing _`D967`_'s "never dedented", caused by _`D1017`_.
 
 The `source` view (_`D497`_ (SPEC-S12-showcase-views.md)) shows more of a showcase's story, and less of its scaffolding: other files than the entry point, and only some of a file's lines, picked by line ranges or by named regions. From the user's proposal of 2026-11-29: the entry point "doesn't show a full story and sometimes it might be nice to show another file right after it", and "can be wrapped in additional showcase only logic, which the user doesn't have to concern themselves"; critiqued in the conversation (regions added, paths relative to the documentation file, the file included implicitly, repeated `source` views allowed), the user agreeing with the rest of the critique's recommendations ("Agreed with all the additional item's you want to settle's recommendations").
 
@@ -21,8 +24,10 @@ The `source` view (_`D497`_ (SPEC-S12-showcase-views.md)) shows more of a showca
 
 ### Showing an excerpt
 
-- _`D967`_ (`live`; the agent's critique, "Agreed"): **An excerpt is cut after highlighting**: the whole file is highlighted, then only the selected lines are shown, so a range starting inside a template string or a comment is still highlighted right. Each line keeps its real number; an **elision row** (a dimmed `⋯` in the line number's place) stands for the lines left out before the first part (unless it starts at line 1), between two parts, and after the last part (unless it ends at the file's end). The copy button copies the excerpt's lines alone. Its lines keep their indentation, never dedented. The view's 20-line height (_`D540`_ (SPEC-S12-showcase-views.md)) applies as to any `source` view.
+- _`D967`_ (`live`, changed by _`D1017`_; the agent's critique, "Agreed"): **An excerpt is cut after highlighting**: the whole file is highlighted, then only the selected lines are shown, so a range starting inside a template string or a comment is still highlighted right. Each line keeps its real number; an **elision row** (a dimmed `⋯` in the line number's place) stands for the lines left out before the first part (unless it starts at line 1), between two parts, and after the last part (unless it ends at the file's end). The copy button copies the excerpt's lines alone. Its lines keep their indentation, never dedented. The view's 20-line height (_`D540`_ (SPEC-S12-showcase-views.md)) applies as to any `source` view.
 - _`D968`_ (`live`; the agent's critique, "Agreed"): **Issues on lines an excerpt leaves out** stay in the issue list, with their line, as today; the elision row standing for the line takes the issue's colour and its message as its tooltip, so no issue is hidden.
+
+- _`D1017`_ (`live`; changes _`D967`_; the user's request of 2026-11-29: "an excerpt will often be indented inside the file. Can we remove the minimal shared number of whitespace charaters that all displayed lines have? ... We can do this for each block of lines or region separately"; Q1 "Each run shown (Rec.)", Q2 "Literal prefix (Rec.)", Q3 "Ignore them (Rec.)", Q4 "Every source view" (rejected: excerpts only, copying as shown, the recommendation; excerpts only, copying the original lines)): **Every `source` view is dedented**, an excerpt's or a whole file's (never a code pane's tab, nor a `markdown` view): each run of lines shown between elision rows (adjacent parts form one run; a whole file is one run) loses the longest prefix of whitespace characters, compared character by character (so tabs and spaces never match each other, and no tab width is assumed), that all its lines not blank or whitespace-only start with; a blank or whitespace-only line loses as much of that prefix as it has. Line numbers, issue marks and bands stay as they are; the copy button copies the lines as shown, dedented.
 
 ### Where it applies
 
