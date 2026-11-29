@@ -3,10 +3,10 @@
 ## Next session: start here
 
 - **Stage:** implementation: _`P29`_ reloading a showcase frame ([PLAN-P29-reload.md](./PLAN-P29-reload.md)) is implemented (2026-11-27); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D975`_, _`S21`_, _`P31`_, _`O149`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
+- **Next free:** _`D1003`_, _`S21`_, _`P31`_, _`O150`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
 - **Working on:** _`P29`_ reloading a showcase frame, drafted with _`D947`_ and _`R70`_ on _`S12`_ (SPEC-S12-showcase-views.md), and _`D948`_, _`D949`_.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** _`S20`_ source excerpts ([SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)) is drafted, its choices Q1–Q4 settled (_`D966`_, _`D972`_–_`D974`_), with _`R71`_ on _`S12`_; approved with _`S12`_'s re-approval and the Glossary's "Source excerpt" and "Region". Next: _`P32`_ (its plan), and _`P31`_ (`serve` on host rebuilds, from blox's report, `./.workflow/.temp/stale-errors-repro/FINDINGS.md`: restart a run on a change made during it, show a run in progress, stop without waiting for the run in progress).
+- **Next step:** implement _`P32.1`_ (PLAN-P32-source-excerpts.md: the grammar, `src/excerpts/`, resolution in `check`, the types and the API docs), then its checkpoint; then _`P32.2`_. After _`P32`_: _`P31`_ (`serve` on host rebuilds, from blox's report, `./.workflow/.temp/stale-errors-repro/FINDINGS.md`).
 
 ## Open questions
 
@@ -548,3 +548,7 @@
 - 2026-11-29: blox's report of stale build errors in `serve` after a host rebuild (0.1.0-alpha.6) reproduced on the `oom-blox` copy, without touching blox: not permanent, cleared one full run (about 2.5 minutes) after the build; the user accepted the finding (option chosen: "Accept the finding") and chose a fix of three parts for a new plan segment (options chosen: "Restart runs on change", "Show run in progress", "Stop without waiting").
 - 2026-11-29: _`S20`_ source excerpts drafted from the user's proposal, critiqued (regions added, paths relative to the documentation file, implicit inclusion, repeated `source` views); _`S12`_ revised (_`R71`_); Q1 (option chosen: "Anchored, broad (Rec.)", with any whitespace around the comment punctuation), Q2 (the user: "Can we use GitHub slugifier rules"), Q3 ("After include='s (Rec.)"), Q4 ("Allow mixing (Rec.)"); _`K33`_ raised.
 - 2026-11-29: _`S20`_ approved, _`S12`_ re-approved with it (option chosen: "Approve and commit (Rec.)"); the Glossary gains "Source excerpt" and "Region" (option chosen: "Add both (Rec.)").
+- 2026-11-29: _`P32`_ drafted; Q1 (option chosen: "Object for source (Rec.)"), Q2 ("In check (Rec.)"), Q3 ("New src/excerpts/ (Rec.)"), Q4 ("Full reload (Rec.)").
+- 2026-11-29: _`P32`_ Q5 (option chosen: "Two segments (Rec.)"); a zero-context review of it requested (option chosen: "Review first (Rec.)").
+- 2026-11-29: _`P32`_'s zero-context review run (1 reviewer, `./.workflow/.temp/review-p32/REVIEW.md`, no stray writes); R1 (option chosen: "Join include"), R2 ("File must balance (Rec.)"), R3 ("API docs in P32.1 (Rec.)"), fixes ("All, with Glossary (Rec.)"): _`D991`_–_`D1002`_.
+- 2026-11-29: _`P32`_ approved with _`P32.1`_ and _`P32.2`_ (option chosen: "Approve and commit (Rec.)"); the Glossary gains "Elision row".
