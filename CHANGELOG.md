@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-alpha.7 (2026-11-29)
+
 ### Added
 
 - **Popovers, modal dialogs and customizable selects' pickers over the page**: with the `overlays` key, what the browser shows in its top layer (an open popover, a modal dialog, a customizable select's picker) is drawn over the page at its full height, and a press outside the showcase frame closes the light-dismiss ones (`auto` and `hint` popovers, `closedby="any"` dialogs, pickers); without the key, nothing changes for them (see README.md › Overlays over the page).
