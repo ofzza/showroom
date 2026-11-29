@@ -339,6 +339,10 @@ None (_`D61`_).
 
 - _`P30`_ `serve`'s memory on large hosts (approved 2026-11-28, implemented 2026-11-28): blox's `serve` running out of heap after a rebuild; Vite `^8.4.0`, development source maps as separate files on disk, the cache folder removed however `serve` stops; one segment. [See `serve`'s memory on large hosts](./PLAN-P30-serve-memory.md)
 
+## `serve`'s runs on host rebuilds
+
+- _`P31`_ `serve`'s runs on host rebuilds (approved 2026-11-29): blox's stale errors after a host rebuild; a change during a run restarts it (its remaining showcase builds, and a recorded showcase's process, stopped), the run in progress shown in the issues bar and on the terminal, and stopping without waiting for the run; one segment. [See `serve`'s runs on host rebuilds](./PLAN-P31-serve-runs.md)
+
 ## Source excerpts
 
 - _`P32`_ Source excerpts (approved 2026-11-29): _`S20`_ (SPEC-S20-source-excerpts.md), with _`S12`_ as revised by _`R71`_; child segments _`P32.1`_ (the grammar, resolution in `check`, the types) and _`P32.2`_ (the showroom's rendering, the documentation). [See Source excerpts](./PLAN-P32-source-excerpts.md)

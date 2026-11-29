@@ -2,11 +2,13 @@
 
 ## Next session: start here
 
-- **Stage:** implementation: _`P29`_ reloading a showcase frame ([PLAN-P29-reload.md](./PLAN-P29-reload.md)) is implemented (2026-11-27); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1003`_, _`S21`_, _`P31`_, _`O150`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
-- **Working on:** _`P29`_ reloading a showcase frame, drafted with _`D947`_ and _`R70`_ on _`S12`_ (SPEC-S12-showcase-views.md), and _`D948`_, _`D949`_.
+- **Stage:** implementing _`P31`_ (`serve`'s runs on host rebuilds, approved 2026-11-29), then implementing _`P32`_ source excerpts ([PLAN-P32-source-excerpts.md](./PLAN-P32-source-excerpts.md), approved 2026-11-29); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Next free:** _`D1013`_, _`S21`_, _`P33`_, _`O151`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
+- **Working on:** nothing in progress: _`S20`_ and _`P32`_ are approved and committed (`723f859`, `e575ea1`), and no code of _`P31`_ or _`P32`_ is written yet.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** implement _`P32.1`_ (PLAN-P32-source-excerpts.md: the grammar, `src/excerpts/`, resolution in `check`, the types and the API docs), then its checkpoint; then _`P32.2`_. After _`P32`_: _`P31`_ (`serve` on host rebuilds, from blox's report, `./.workflow/.temp/stale-errors-repro/FINDINGS.md`).
+- **Next step:** the user's order (2026-11-29): _`P31`_ first, then _`P32`_.
+  - _`P31`_ is **approved** ([PLAN-P31-serve-runs.md](./PLAN-P31-serve-runs.md), _`D1003`_–_`D1012`_, its review applied): implement its step 1 (the restart), then steps 2–4, then its checkpoint. Its input: blox's report (`/home/ofzza/projects/ofzza/blox/.workflow/.temp/showroom-alpha6/BUG-REPORT.md`, read-only: never change blox) as reproduced in `./.workflow/.temp/stale-errors-repro/FINDINGS.md`.
+  - Then _`P32.1`_ (approved, PLAN-P32-source-excerpts.md: the grammar, `src/excerpts/`, resolution in `check`, the types and the API docs; read the decisions from the review, _`D991`_–_`D1002`_, with the ones they change), its checkpoint, then _`P32.2`_.
 
 ## Open questions
 
@@ -14,6 +16,8 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/review-p31/` (_`P31`_'s review record and snapshots) and `./.workflow/.temp/p31-format/` (formatting backups); ask before deleting them.
+- `./.workflow/.temp/review-p32/` (_`P32`_'s review record and snapshots, formatting backups), `ci-s20.log`, `ci-p32-plan.log`; ask before deleting them.
 - `./.workflow/.temp/stale-errors-repro/` (blox's stale-errors report reproduced: the minimal host, the drivers, the logs, `FINDINGS.md`); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 - `./.workflow/.temp/oom-blox/` (blox's bug report, the copy of blox it was reproduced on, the scripts and logs); ask before deleting it.
@@ -552,3 +556,5 @@
 - 2026-11-29: _`P32`_ Q5 (option chosen: "Two segments (Rec.)"); a zero-context review of it requested (option chosen: "Review first (Rec.)").
 - 2026-11-29: _`P32`_'s zero-context review run (1 reviewer, `./.workflow/.temp/review-p32/REVIEW.md`, no stray writes); R1 (option chosen: "Join include"), R2 ("File must balance (Rec.)"), R3 ("API docs in P32.1 (Rec.)"), fixes ("All, with Glossary (Rec.)"): _`D991`_–_`D1002`_.
 - 2026-11-29: _`P32`_ approved with _`P32.1`_ and _`P32.2`_ (option chosen: "Approve and commit (Rec.)"); the Glossary gains "Elision row".
+- 2026-11-29: _`P31`_ drafted (PLAN-P31-serve-runs.md); its choices Q1–Q4 settled (Q1 "Accept it (Rec.)", Q2 "Kill it (Rec.)", Q3 "Line + spinner, 500 ms (Rec.)", Q4 "Also each run"); its zero-context review run (1 reviewer, 15 findings: #6 "Kill only run phase (Rec.)", the rest "Apply all (Rec.)", _`D1009`_–_`D1012`_).
+- 2026-11-29: _`P31`_ approved (option chosen: "Approve and commit (Rec.)").
