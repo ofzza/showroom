@@ -2,11 +2,11 @@
 
 ## Next session: start here
 
-- **Stage:** _`P32`_ source excerpts implemented 2026-11-29 ([PLAN-P32-source-excerpts.md](./PLAN-P32-source-excerpts.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1019`_, _`S21`_, _`P33`_, _`O151`_, _`L25`_, _`R73`_, _`H1`_, _`K34`_
+- **Stage:** implementing _`P33`_ top-layer elements in showcase frames ([PLAN-P33-top-layer.md](./PLAN-P33-top-layer.md), approved 2026-11-29); _`P32`_ implemented 2026-11-29; _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Next free:** _`D1027`_, _`S21`_, _`P34`_, _`O151`_, _`L25`_, _`R73`_, _`H1`_, _`K34`_
 - **Working on:** nothing in progress: _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** none planned: ask the user what to work on next (_`O145`_, _`K32`_, or a new specification or plan segment).
+- **Next step:** implementing _`P33`_ (`src/frame/`: top-layer elements as overlays with `overlays` only, _`D1020`_, _`D1021`_, _`D1023`_–_`D1026`_), then its checkpoint with the user's browser check on the reproduction host.
 
 ## Open questions
 
@@ -74,6 +74,7 @@
 
 ## Running
 
+- `showroom serve --trust` of `./.workflow/.temp/select-picker/host/` (http://localhost:5181/, `select-picker/serve.log`), the reproduction host, started 2026-11-29.
 - `showroom serve --trust` of this repository (http://localhost:5173/, `serve-dogfood-dedent.log`), restarted 2026-11-29 on the dedenting fast path's `dist/`.
 - _`P30`_'s `showroom serve` (port 5176, task `bx2pjioy4`) found gone on 2026-11-29.
 - `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
@@ -566,3 +567,5 @@
 - 2026-11-29: _`S20`_ and _`P32`_ revised (_`R72`_): `source` views dedented run by run (_`D1017`_, _`D1018`_), the user's request; choices Q1 "Each run shown (Rec.)", Q2 "Literal prefix (Rec.)", Q3 "Ignore them (Rec.)", Q4 "Every source view".
 - 2026-11-29: _`S20`_ and _`P32`_ re-approved with _`R72`_ (option chosen: "Approve, fast path (Rec.)").
 - 2026-11-29: Fast path: `source` views dedented run by run (_`D1017`_, _`D1018`_); CI green; the user's browser check: "Looks right"; option chosen: "Approve and commit (Rec.)".
+- 2026-11-29: blox's report on a customizable select's picker copied (`./.workflow/.temp/select-picker/`) and reproduced; two spikes run (finding and sizing top-layer elements, closing them on outside presses; NOTES.md); _`P33`_ drafted with the user's choices.
+- 2026-11-29: _`P33`_ approved, gated behind `overlays` (_`D1025`_, _`D1026`_ replacing _`D1019`_, _`D1022`_); option chosen: "Approve and implement (Rec.)".

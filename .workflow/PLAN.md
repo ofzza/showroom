@@ -347,6 +347,10 @@ None (_`D61`_).
 
 - _`P32`_ Source excerpts (approved 2026-11-29): _`S20`_ (SPEC-S20-source-excerpts.md), with _`S12`_ as revised by _`R71`_; child segments _`P32.1`_ (the grammar, resolution in `check`, the types) and _`P32.2`_ (the showroom's rendering, the documentation). [See Source excerpts](./PLAN-P32-source-excerpts.md)
 
+## Top-layer elements in showcase frames
+
+- _`P33`_ Top-layer elements in showcase frames (approved 2026-11-29): blox's customizable select picker squeezed to its showcase frame; with the `overlays` key only, every open popover, modal dialog and picker drawn over the page as an overlay, and closed by a press outside it; one segment. [See Top-layer elements in showcase frames](./PLAN-P33-top-layer.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.
