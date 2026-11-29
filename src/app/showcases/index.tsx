@@ -10,7 +10,8 @@ import { createOutsidePointerMessage, createThemeMessage, getThemedFrameUrl, isF
 import { HighlightedCode, SegmentedCode, type CodeSegment, type LineMarkers } from '../code/index.js';
 import { getFetchedTabUrl, ShownTabView, useLinkedFileContent } from '../showcase-sidebar/index.js';
 import { ConsolePanel, getConsoleMinHeight, useConsole, type ConsoleAction, type ConsoleState } from '../console/index.js';
-import type { DocumentationFile, ShowcaseView } from '../../host/index.js';
+import type { DocumentationFile, ShowcaseExcerpt, ShowcaseView } from '../../host/index.js';
+import { getLanguage } from '../../linked-files/index.js';
 import { isSourceView } from '../../markdown/index.js';
 import type { LoadedShowcase, ShownShowcase, ShownTab, ShownVirtualFile } from '../host/index.js';
 import { ThemeContext } from '../theme/index.js';
@@ -645,15 +646,6 @@ export function splitShowcaseMarkdown(markdown: string): CodeSegment[] {
 }
 
 /**
- * Gets a fence's inside, with the fence's language: what a virtual file with no showcase adapter shows as its `source` view
- * @param markdown The fence, as written
- * @returns Its inside, empty if it has none
- */
-export function getFenceInside(markdown: string): CodeSegment {
-  return _parseFence(markdown)?.inside ?? { text: '', language: '' };
-}
-
-/**
  * Renders a `markdown` view: a showcase's Markdown source as one code block, a fence's lines highlighted as Markdown and its inside as its language
  * @param props Properties of the component: the Markdown source, whether it is in a block (see CodeBlockProps' `view`; a virtual file with no
  * showcase adapter shows its views outside a block), and its lines' markers
@@ -664,14 +656,37 @@ export function MarkdownView({ markdown, block = true, markers }: { markdown: st
 }
 
 /**
- * Renders a showcase's `source` view: its entry point's tab, highlighted as a code block (a linked entry point fetched once shown), or why it can't
- * be shown
- * @param props Properties of the component: the entry point's tab, the shown documentation files, and its lines' markers
+ * Represents the properties of a `source` view
+ */
+export interface SourceViewProps {
+  /**
+   * The tab of the file it shows
+   */
+  tab: ShownTab;
+  /**
+   * The shown documentation files
+   */
+  documentation: DocumentationFile[];
+  /**
+   * The markers of the file's lines
+   */
+  markers?: LineMarkers;
+  /**
+   * The excerpt it shows, if its lines were resolved (see CodeBlockProps' `excerpt`); the whole file otherwise
+   */
+  excerpt?: ShowcaseExcerpt;
+}
+
+/**
+ * Renders a showcase's `source` view: the tab of the file it shows (its entry point's, or the file its marker names), highlighted as a code block
+ * (a linked file fetched once shown), the excerpt alone where it has one, or why it can't be shown
+ * @param props Properties of the component
  * @returns The code block, or the message
  */
-export function SourceView({ tab, documentation, markers }: { tab: ShownTab; documentation: DocumentationFile[]; markers?: LineMarkers }): ReactNode {
+export function SourceView({ tab, documentation, markers, excerpt }: SourceViewProps): ReactNode {
   const content = useLinkedFileContent(getFetchedTabUrl(tab));
-  return <ShownTabView tab={tab} documentation={documentation} content={content} view markers={markers} />;
+  const lines = excerpt?.lines.length ? excerpt.lines : undefined;
+  return <ShownTabView tab={tab} documentation={documentation} content={content} view markers={markers} excerpt={lines} />;
 }
 
 /**
@@ -682,14 +697,13 @@ const _useFileStyles = makeStyles({
 });
 
 /**
- * Renders a shown virtual file (a virtual file with no showcase adapter): its views alone, with no header bar or code pane; `source` as its fence's
- * inside, highlighted, as an ordinary code block
+ * Renders a shown virtual file (a virtual file with no showcase adapter): its views alone, with no header bar or code pane; `source` as its
+ * content, highlighted in its extension's language, as an ordinary code block, or its excerpt alone
  * @param props Properties of the component: the shown virtual file
  * @returns Its views
  */
 export function VirtualFileViews({ file }: { file: ShownVirtualFile }): ReactNode {
   const styles = _useFileStyles();
-  const inside = getFenceInside(file.markdown);
   return (
     <div className={styles.views}>
       {/* Keyed by position, as source views may repeat */}
@@ -697,7 +711,12 @@ export function VirtualFileViews({ file }: { file: ShownVirtualFile }): ReactNod
         view === 'markdown' ? (
           <MarkdownView key={index} markdown={file.markdown} block={false} />
         ) : isSourceView(view) ? (
-          <HighlightedCode key={index} content={inside.text} language={inside.language} />
+          <HighlightedCode
+            key={index}
+            content={file.content}
+            language={getLanguage(file.path)}
+            excerpt={view.excerpt?.lines.length ? view.excerpt.lines : undefined}
+          />
         ) : null,
       )}
     </div>

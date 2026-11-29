@@ -968,7 +968,7 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
   const renderView = (view: ShowcaseView): ReactNode => {
     if (isSourceView(view)) {
       const index = getSourceViewTab(showcase, view);
-      return tabs[index] && <SourceView tab={tabs[index]} documentation={documentation} markers={tabMarks[index]?.markers} />;
+      return tabs[index] && <SourceView tab={tabs[index]} documentation={documentation} markers={tabMarks[index]?.markers} excerpt={view.excerpt} />;
     }
     switch (view) {
       case 'markdown':

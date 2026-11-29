@@ -169,6 +169,10 @@ export interface LinkedFileViewProps {
    * The markers of its lines (see CodeBlockProps' `markers`)
    */
   markers?: LineMarkers;
+  /**
+   * The excerpt it shows (see CodeBlockProps' `excerpt`); the whole file by default
+   */
+  excerpt?: readonly { from: number; to: number }[];
 }
 
 /**
@@ -176,7 +180,7 @@ export interface LinkedFileViewProps {
  * @param props Properties of the component
  * @returns The rendered content
  */
-export function LinkedFileView({ path, content, fill, copy, view, markers }: LinkedFileViewProps): ReactNode {
+export function LinkedFileView({ path, content, fill, copy, view, markers, excerpt }: LinkedFileViewProps): ReactNode {
   switch (content.status) {
     case 'loading':
       return <Spinner label="Loading…" />;
@@ -187,7 +191,7 @@ export function LinkedFileView({ path, content, fill, copy, view, markers }: Lin
         </MessageBar>
       );
     case 'loaded':
-      return <HighlightedCode content={content.text} language={getLanguage(path)} fill={fill} copy={copy} view={view} markers={markers} />;
+      return <HighlightedCode content={content.text} language={getLanguage(path)} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />;
   }
 }
 
@@ -223,6 +227,10 @@ export interface ShownTabViewProps {
    * The markers of its lines (see CodeBlockProps' `markers`)
    */
   markers?: LineMarkers;
+  /**
+   * The excerpt it shows (see CodeBlockProps' `excerpt`); the whole file by default
+   */
+  excerpt?: readonly { from: number; to: number }[];
 }
 
 /**
@@ -231,22 +239,22 @@ export interface ShownTabViewProps {
  * @param props Properties of the component
  * @returns The rendered content
  */
-export function ShownTabView({ tab, documentation, content, fill, copy, view, markers }: ShownTabViewProps): ReactNode {
+export function ShownTabView({ tab, documentation, content, fill, copy, view, markers, excerpt }: ShownTabViewProps): ReactNode {
   const { source } = tab;
   switch (source.kind) {
     case 'virtual':
-      return <HighlightedCode content={source.content} language={tab.language} fill={fill} copy={copy} view={view} markers={markers} />;
+      return <HighlightedCode content={source.content} language={tab.language} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />;
     case 'documentation': {
       const file = documentation.find((candidate) => candidate.path === tab.path);
       return file ? (
-        <HighlightedCode content={file.content} language={tab.language} fill={fill} copy={copy} view={view} markers={markers} />
+        <HighlightedCode content={file.content} language={tab.language} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />
       ) : (
         _message(MISSING_DOCUMENTATION_MESSAGE)
       );
     }
     case 'file':
       return source.text ? (
-        <LinkedFileView path={tab.path} content={content} fill={fill} copy={copy} view={view} markers={markers} />
+        <LinkedFileView path={tab.path} content={content} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt} />
       ) : (
         _message(NOT_TEXT_MESSAGE, <NewTabLink href={source.url} />)
       );

@@ -2,11 +2,11 @@
 
 ## Next session: start here
 
-- **Stage:** implementing _`P32`_ source excerpts ([PLAN-P32-source-excerpts.md](./PLAN-P32-source-excerpts.md), approved 2026-11-29); _`P31`_ implemented 2026-11-29; _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Stage:** _`P32`_ source excerpts implemented 2026-11-29 ([PLAN-P32-source-excerpts.md](./PLAN-P32-source-excerpts.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
 - **Next free:** _`D1017`_, _`S21`_, _`P33`_, _`O151`_, _`L25`_, _`R72`_, _`H1`_, _`K34`_
-- **Working on:** nothing in progress: _`P32.1`_ is implemented and committed.
+- **Working on:** nothing in progress: _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** _`P32.2`_ (approved, PLAN-P32-source-excerpts.md: `CodeBlock`'s excerpt rows and elision rows, issues on lines left out, shown virtual files with excerpts (replacing _`D1015`_), the e2e build of `showcase-excerpts`, the user documentation and live examples), its checkpoint.
+- **Next step:** none planned: ask the user what to work on next (_`O145`_, _`K32`_, or a new specification or plan segment).
 
 ## Open questions
 
@@ -17,7 +17,7 @@
 - `./.workflow/.temp/ci-p31.log`, `stale-errors-repro/blox-run/` (runs 3 and 4: `run3.sh`, `run4.sh`, their logs, `tmp3/`, `cache3/`, `tmp4/`, `cache4/`); ask before deleting them.
 - `./.workflow/.temp/review-p31/` (_`P31`_'s review record and snapshots) and `./.workflow/.temp/p31-format/` (formatting backups); ask before deleting them.
 - `./.workflow/.temp/review-p32/` (_`P32`_'s review record and snapshots, formatting backups), `ci-s20.log`, `ci-p32-plan.log`; ask before deleting them.
-- `./.workflow/.temp/p32.1-format/` (formatting backups) and `ci-p32.1.log`; ask before deleting them.
+- `./.workflow/.temp/p32.1-format/` (formatting backups), `ci-p32.1.log`, `serve-dogfood-p32.1.log`, `ci-p32.2.log` and `serve-dogfood-p32.2.log`; ask before deleting them.
 - `./.workflow/.temp/stale-errors-repro/` (blox's stale-errors report reproduced: the minimal host, the drivers, the logs, `FINDINGS.md`); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 - `./.workflow/.temp/oom-blox/` (blox's bug report, the copy of blox it was reproduced on, the scripts and logs); ask before deleting it.
@@ -74,7 +74,7 @@
 
 ## Running
 
-- `showroom serve --trust` of this repository (http://localhost:5173/, PID 3136809), found running at the start of the 2026-11-29 session, started by an earlier session; `dist/` recompiled under it by _`P32.1`_'s CI run.
+- `showroom serve --trust` of this repository (http://localhost:5173/, `serve-dogfood-p32.2.log`), restarted 2026-11-29 on _`P32.2`_'s `dist/`.
 - _`P30`_'s `showroom serve` (port 5176, task `bx2pjioy4`) found gone on 2026-11-29.
 - `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
 
@@ -562,3 +562,4 @@
 - 2026-11-29: _`P31`_ `serve`'s runs on host rebuilds implemented (a change during a run restarts it; the run in progress shown; stopping without waiting); CI green, the copy of blox checked; option chosen: "Approve and commit (Rec.)".
 - 2026-11-29: Fast path: the issues bar kept in view while the page scrolls (sticky, its list capped at a third of the viewport), asked for at _`P31`_'s review; option chosen: "Approve and commit (Rec.)".
 - 2026-11-29: _`P32.1`_ source excerpts' grammar, resolution and types implemented (`src/excerpts/`, `ShowcaseView`'s new shape, the `showcase-excerpts` fixtures); CI green; its choices recorded as _`D1013`_–_`D1016`_ ("Accept all four (Rec.)"); option chosen: "Approve and commit (Rec.)".
+- 2026-11-29: _`P32.2`_ showing source excerpts implemented (`CodeBlock`'s elision rows, issues on lines left out, shown virtual files with excerpts, `README.md` › Source excerpts and its live showcase, the `ts` example's region); _`P32`_ implemented; CI green; the user's browser check: "Looks right"; option chosen: "Approve and commit (Rec.)".

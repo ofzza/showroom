@@ -22,6 +22,12 @@ A linked showcase is shown inline by default: it stays a link in its text, which
 
 Open [the countdown, in the showcase sidebar](./demo/countdown.ts 'showcase=ts'). Its marker names no showcase views, and a linked showcase shown inline takes none by default (neither `showroom.json`'s `showcaseViews` nor the `ts` showcase adapter's default views apply to it), so the showcase sidebar shows its code pane alone, and its page is never loaded; it is still built and type checked like any other showcase.
 
+## The countdown's story
+
+The same countdown, shown by its story alone: [`countdown.ts`](./demo/countdown.ts) wraps the lines computing the time left in a region, `// #region countdown` to `// #endregion`, and the marker's `view=source#countdown,demo` shows only those lines, then the page running. The DOM it writes into is scaffolding the reader doesn't need: a dimmed `⋯` row stands for each run of lines left out, and the code pane's tab still holds the whole file. Its marker is `showcase=ts block view=source#countdown,demo include=markdown`; anywhere else (e.g. on GitHub), it is a plain link to the whole file.
+
+[The countdown's story](./demo/countdown.ts 'showcase=ts block view=source#countdown,demo include=markdown')
+
 ## Durations
 
 A code block showcase, importing the library by relative paths from this documentation file's folder, shown by the `ts` showcase adapter's default views: its code, then its console, where everything it logs shows.

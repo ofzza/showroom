@@ -237,6 +237,33 @@ describe('app/code-pane', () => {
     expect(getSourceViewTab({ tabs: [..._SHOWCASE.tabs, markdownTab], entryTab: 0 }, { kind: 'source', path: 'README.md' })).toBe(-1);
   });
 
+  it("Shows each source view's excerpt of its own file, an issue on lines left out marking its elision row, and a missing file's message", () => {
+    // D985, D986: repeated views of different files and excerpts, each from its tab
+    const tabs: ShownShowcase['tabs'] = [
+      { label: 'HTML', path: 'README.showcase-1.html', language: 'html', source: { kind: 'virtual', content: '<p>1</p>\n<p>2</p>\n<p>3</p>' } },
+      { label: 'lib.ts', path: 'lib.ts', language: 'ts', source: { kind: 'virtual', content: 'const a = 1;\nconst b = 2;\nconst c = 3;' } },
+      { label: 'gone.ts', path: 'gone.ts', language: 'ts', source: { kind: 'missing' } },
+    ];
+    const views: ShowcaseView[] = [
+      { kind: 'source', path: 'README.showcase-1.html', excerpt: { selectors: 'L2', lines: [{ from: 2, to: 2 }] } },
+      { kind: 'source', path: 'lib.ts', excerpt: { selectors: 'L3', lines: [{ from: 3, to: 3 }] } },
+      { kind: 'source', path: 'lib.ts' },
+      { kind: 'source', path: 'gone.ts', excerpt: { selectors: 'L1', lines: [{ from: 1, to: 1 }] } },
+    ];
+    const issues: ShownShowcase['issues'] = [{ severity: 'error', message: 'Unused a', check: 'type check', path: 'lib.ts', line: 1 }];
+    const html = _render({ ..._SHOWCASE, tabs, views, issues, checks: ['type check'] });
+    const shown = html.split('data-showcase-view="source"').slice(1);
+    expect(shown).toHaveLength(4);
+    expect(shown[0]).toMatch(/data-elision-row="1-1">⋯<\/div><div>2<\/div><div [^>]*data-elision-row="3-3">⋯/);
+    expect(shown[1]).toMatch(/data-line-marker="error" data-elision-row="1-2">⋯<\/div><div>3<\/div><\/div>/);
+    expect(shown[1]).toContain('title="Line 1: Unused a" data-line-band="1-2"');
+    // The whole file, its issue line marked as it is
+    expect(shown[2]).toMatch(/data-line-marker="error">1<\/div><div>2<\/div><div>3<\/div>/);
+    expect(shown[2]).not.toContain('data-elision-row');
+    expect(shown[3].split('data-showcase-view')[0]).toContain(MISSING_FILE_MESSAGE.replace("'", '&#x27;'));
+    expect(shown[3].split('data-showcase-view')[0]).not.toContain('data-elision-row');
+  });
+
   it('Loads no showcase frame where no view needs its page running', () => {
     const { url: _url, ...unloaded } = _SHOWCASE;
     const html = _render({ ...unloaded, views: [_SOURCE] });

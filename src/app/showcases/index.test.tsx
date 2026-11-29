@@ -14,7 +14,6 @@ import {
   DEFAULT_FRAME_HEIGHT,
   OVERHANG_CLIP_WIDTH,
   ShowcaseFrame,
-  getFenceInside,
   getOverhangClipPath,
   getOverhangStyle,
   getRelayTargets,
@@ -145,7 +144,7 @@ describe('app/showcases', () => {
       const sources = getShowcaseSources(content);
       const virtualFiles = scanMarkdown(_PATH, content)
         .virtualFiles.filter(({ views }) => views?.[0] && !isSourceView(views[0]))
-        .map(({ path, offset, views }) => ({ path, documentation: _PATH, offset, views: views!, markdown: sources.get(offset)! }));
+        .map(({ path, offset, views, content }) => ({ path, documentation: _PATH, offset, views: views!, markdown: sources.get(offset)!, content }));
       const html = _render(content, [], 'light', virtualFiles);
       // a.css stays an ordinary code block; b.css shows its fence, marker included; c.css is gone
       expect(html).toContain('class="hljs language-css">');
@@ -153,6 +152,25 @@ describe('app/showcases', () => {
       expect(html).toMatch(/class="hljs language-md">.*showcase file=b.css view=markdown.*class="hljs language-css">/s);
       expect(html).not.toContain('c {}');
       expect(html).not.toContain('data-code-pane-state');
+    });
+
+    it('Shows a virtual file with no showcase adapter whose source view is an excerpt, its fence inside a list item', () => {
+      // D987, D994: shipped though its only view is a source view, and shown from its content, not its fence's Markdown
+      const content = '- An item:\n\n  ```css showcase file=a.css view=source#L2\n  a {}\n  b {}\n  c {}\n  ```\n';
+      const sources = getShowcaseSources(content);
+      const virtualFiles = scanMarkdown(_PATH, content).virtualFiles.map(({ path, offset, views, content: text }) => ({
+        path,
+        documentation: _PATH,
+        offset,
+        views: views!.map((view) => (isSourceView(view) && view.excerpt ? { ...view, excerpt: { ...view.excerpt, lines: [{ from: 2, to: 2 }] } } : view)),
+        markdown: sources.get(offset)!,
+        content: text,
+      }));
+      expect(virtualFiles[0].content).toBe('a {}\nb {}\nc {}');
+      const html = _render(content, [], 'light', virtualFiles);
+      expect(html).toMatch(/data-elision-row="1-1">⋯<\/div><div>2<\/div><div [^>]*data-elision-row="3-3">⋯/);
+      expect(html).toContain('class="hljs language-css">');
+      expect(html).not.toContain('showcase file=a.css');
     });
 
     it('Changes nothing without showcases', () => {
@@ -194,11 +212,6 @@ describe('app/showcases', () => {
     it('Keeps a link, or a fence in a blockquote, whole, as Markdown', () => {
       expect(splitShowcaseMarkdown('[a](a.html "showcase block")')).toEqual([{ text: '[a](a.html "showcase block")', language: 'md' }]);
       expect(splitShowcaseMarkdown('> ```html showcase\n> <p>x</p>\n> ```')).toEqual([{ text: '> ```html showcase\n> <p>x</p>\n> ```', language: 'md' }]);
-    });
-
-    it("Gets a fence's inside, with its language", () => {
-      expect(getFenceInside('```css showcase file=a.css\na {}\n```')).toEqual({ text: 'a {}', language: 'css' });
-      expect(getFenceInside('```css showcase file=a.css\n```')).toEqual({ text: '', language: '' });
     });
   });
 

@@ -160,10 +160,10 @@ export function getShownHostInformation(
       ...(showcase.overlays ? { overlays: true as const } : {}),
     };
   });
-  const virtualFiles = host.virtualFiles.flatMap(({ path, documentation, offset, views }) =>
-    // A single source view is an ordinary code block (its excerpt shown by P32.2)
-    views && !(views.length === 1 && isSourceView(views[0]))
-      ? [{ path, documentation, offset, views, markdown: getSources(documentation).get(offset) ?? '' }]
+  const virtualFiles = host.virtualFiles.flatMap(({ path, documentation, offset, views, content }) =>
+    // A single plain source view is an ordinary code block (D987)
+    views && !(views.length === 1 && isSourceView(views[0]) && !views[0].excerpt)
+      ? [{ path, documentation, offset, views, markdown: getSources(documentation).get(offset) ?? '', content }]
       : [],
   );
   return {

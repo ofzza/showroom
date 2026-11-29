@@ -382,6 +382,7 @@ describe('vite', () => {
         offset: content.indexOf('```css showcase file=b.css'),
         views: ['markdown'],
         markdown: '```css showcase file=b.css view=markdown\n```',
+        content: '',
       },
       {
         path: 'c.css',
@@ -389,6 +390,37 @@ describe('vite', () => {
         offset: content.indexOf('```css showcase file=c.css'),
         views: ['none'],
         markdown: '```css showcase file=c.css view=none\n```',
+        content: '',
+      },
+    ]);
+  });
+
+  it('Ships a virtual file with no showcase adapter whose single source view is an excerpt, with its content', () => {
+    // D987, D994: a plain source view alone is an ordinary code block; an excerpt is not
+    const content = '```css showcase file=a.css view=source#L2\na {}\nb {}\n```\n\n```css showcase file=b.css view=source\nb {}\n```\n';
+    const excerpt: ShowcaseView = { kind: 'source', path: 'a.css', excerpt: { selectors: 'L2', lines: [{ from: 2, to: 2 }] } };
+    const file = (path: string, views: ShowcaseView[], offset: number): VirtualFile => ({
+      path,
+      named: true,
+      views,
+      content: `${path} content`,
+      documentation: 'README.md',
+      line: 1,
+      offset,
+    });
+    const host: HostInformation = {
+      ..._HOST,
+      documentation: [{ path: 'README.md', kind: 'readme', extension: '.md', content }],
+      virtualFiles: [file('a.css', [excerpt], 0), file('b.css', [{ kind: 'source', path: 'b.css' }], content.indexOf('```css showcase file=b.css'))],
+    };
+    expect(getShownHostInformation(host).virtualFiles).toEqual([
+      {
+        path: 'a.css',
+        documentation: 'README.md',
+        offset: 0,
+        views: [excerpt],
+        markdown: '```css showcase file=a.css view=source#L2\na {}\nb {}\n```',
+        content: 'a.css content',
       },
     ]);
   });

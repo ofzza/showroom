@@ -372,7 +372,14 @@ describe('cli/serve', () => {
       });
       expect(getShownChange(excerpt(2), excerpt(2))).toBe('none');
       expect(getShownChange(excerpt(2), excerpt(3))).toBe('reload');
-      const file = { path: 'a.css', documentation: 'README.md', offset: 0, views: ['none' as const], markdown: '```css showcase file=a.css view=none\n```' };
+      const file = {
+        path: 'a.css',
+        documentation: 'README.md',
+        offset: 0,
+        views: ['none' as const],
+        markdown: '```css showcase file=a.css view=none\n```',
+        content: '',
+      };
       expect(getShownChange(shown('a', ['u1']), { ...next, virtualFiles: [file] })).toBe('reload');
     });
   });

@@ -213,13 +213,17 @@ export interface ShownVirtualFile {
    */
   offset: number;
   /**
-   * Its showcase views (`source`, `markdown` or `none`)
+   * Its showcase views (`source` views of itself, an excerpt or not, `markdown` or `none`)
    */
   views: ShowcaseView[];
   /**
    * Its Markdown source, as written in its documentation file (its fence, marker included)
    */
   markdown: string;
+  /**
+   * Its content: the code block's text, which its `source` views show
+   */
+  content: string;
 }
 
 /**

@@ -106,7 +106,7 @@ src/
     layout/             The header and the navigation (inline, or an overlay on narrow viewports), centered at a maximum width
 build/mermaid/          The shared Mermaid bundle's build: Mermaid bundled by Vite into dist/mermaid/, for showcase frames that draw diagrams (never compiled into dist/ itself)
 test/fixtures/          Fixture host repositories the tests run against
-examples/               README.md's own linked showcase's page, and the showcase adapter examples (html/, ts/, react/, angular/, cs/, number-table/)
+examples/               README.md's own linked showcases' pages, and the showcase adapter examples (html/, ts/, react/, angular/, cs/, number-table/)
 ```
 
 Every module lives in `src/`, as an `index.ts` + `index.test.ts` pair. `src/index.ts` re-exports the public ones: `src/host/`, `src/configuration/`, `src/adapters/stack/` (with its stack adapters), the `ShowcaseAdapter` interface and its types from `src/adapters/showcase/`, and `src/cli/` (`main()`) with `src/cli/check/` (`check()`). The rest is internal, and never re-exported:

@@ -4,15 +4,20 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Added
+
+- **Source excerpts**: a `source` view can show another file (`view=source:./lib.ts`) and only some of a file's lines (`view=source#L14-L16`, or a named region, `view=source#setup`, found in any language's `region` comments), joined by `+`; the lines left out are dimmed `⋯` rows, marked by the issues on them, and the file a view names is an included file, a tab of the code pane (see README.md › Source excerpts).
+
 ### Changed
 
+- **A showcase may list `source` views any number of times** (e.g. `view=source#setup,demo,source:./lib.ts`); every other view is still listed once.
 - **`ShowcaseView` names a `source` view's file and excerpt** (a breaking change of exported types): `Showcase.views` and `VirtualFile.views` hold `markdown`, `demo`, `console` and `none` as before, and each `source` view as a `ShowcaseSourceView`, `{ kind: 'source', path, excerpt? }` (the file it shows, relative to the root, and the lines a `ShowcaseExcerpt` picks); what holds views by name alone (`ShowcaseAdapter.defaultViews`, `Configuration.showcaseViews`) holds the new `ShowcaseViewName`. A showcase's `include` also lists the files its `source` views name (see README.md › Custom showcase adapters (experimental)).
-
 - **`showroom serve` shows a run in progress**: after a change, once checking and building take half a second, the issues bar leads with "Updating after a change…" and a spinner, and `serve` writes when a run starts, restarts and ends (with its time), and `No issues.` once the issues clear (see README.md › `showroom serve`).
 - **`showroom serve`'s issues bar stays in view while the page scrolls**: it keeps its place at the page's top, and stays at the top of the window once scrolled past, its list scrolling within it past a third of the window's height.
 
 ### Fixed
 
+- **A virtual file with no showcase adapter shows its code inside a list item too**: shown with `view=source,markdown` or the like, its `source` view was empty when its fence sat in a list item, as it was read again from the fence's Markdown rather than taken from the code block.
 - **`showroom serve` no longer shows errors the host repository's own rebuild already fixed**: a change during a run restarts it, stopping its remaining showcase builds, so a run overlapping the host's build (e.g. a package rebuilt into its `dist/`) never swaps in its transient errors.
 - **Stopping `showroom serve` no longer waits for a run in progress**: it stops the run, and waits only for the showcase build in progress, so its temporary folder is removed before a harness's time limit.
 

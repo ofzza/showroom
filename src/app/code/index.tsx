@@ -5,10 +5,11 @@
  */
 
 import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Options } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import { Button, makeStyles, mergeClasses, tokens, type GriffelStyle } from '@fluentui/react-components';
 import { Checkmark16Regular, Copy16Regular, ErrorCircle16Regular } from '@fluentui/react-icons';
+import { splitLines } from '../../excerpts/index.js';
 
 // #region Token colours
 
@@ -119,6 +120,8 @@ const _useStyles = makeStyles({
     userSelect: 'none',
     borderRight: `1px solid ${tokens.colorNeutralStroke2}`,
   },
+  // An elision row: a dimmed ⋯ in the line number's place, its code line empty
+  elision: { opacity: 0.6 },
   errorNumber: { color: tokens.colorPaletteRedForeground1, fontWeight: tokens.fontWeightSemibold },
   warningNumber: { color: tokens.colorPaletteMarigoldForeground1, fontWeight: tokens.fontWeightSemibold },
   // A faint band across a marked line, its messages as its tooltip; over the code, so its colour is translucent and the code shows through
@@ -140,7 +143,35 @@ const _useStyles = makeStyles({
  * @returns Its number of lines, at least 1
  */
 export function countLines(text: string): number {
-  return text.replace(/(\r\n|\r|\n)$/, '').split(/\r\n|\r|\n/).length;
+  return splitLines(text).length;
+}
+
+/**
+ * Represents a row of a code block showing an excerpt: one of the file's lines, by its number, or an elision row standing for a run of lines left
+ * out
+ */
+export type ExcerptRow = { kind: 'line'; line: number } | { kind: 'elision'; from: number; to: number };
+
+/**
+ * Gets the rows of a code block showing an excerpt: each selected line, with its real number, and an elision row for each run of lines left out,
+ * before the first part (unless it starts at line 1), between two parts that aren't adjacent, and after the last part (unless it ends at the
+ * file's end); parts past the file's end (the file changed since `check` resolved them) are cut at it
+ * @param lines The file's number of lines
+ * @param excerpt The excerpt's parts, in order, each 1-based and inclusive
+ * @returns The rows, in order
+ */
+export function getExcerptRows(lines: number, excerpt: readonly { from: number; to: number }[]): ExcerptRow[] {
+  const rows: ExcerptRow[] = [];
+  let next = 1;
+  for (const { from, to } of excerpt) {
+    const last = Math.min(to, lines);
+    if (from > last || from < next) continue;
+    if (from > next) rows.push({ kind: 'elision', from: next, to: from - 1 });
+    for (let line = from; line <= last; line++) rows.push({ kind: 'line', line });
+    next = last + 1;
+  }
+  if (next <= lines) rows.push({ kind: 'elision', from: next, to: lines });
+  return rows;
 }
 
 /**
@@ -211,6 +242,32 @@ export function getLineMarkers(issues: readonly MarkedIssue[], path: string, off
 }
 
 /**
+ * Gets the text a code block showing an excerpt copies: its lines alone, one line feed between them, never its elision rows
+ * @param lines The file's lines (see splitLines())
+ * @param rows The code block's rows (see getExcerptRows())
+ * @returns The text
+ */
+export function getExcerptText(lines: readonly string[], rows: readonly ExcerptRow[]): string {
+  return rows.flatMap((row) => (row.kind === 'line' ? [lines[row.line - 1]] : [])).join('\n');
+}
+
+/**
+ * Gets the marker of an elision row: the most serious of the issues on the lines it stands for, and their messages, each with its line
+ * @param markers The markers of the file's lines
+ * @param from The first line it stands for
+ * @param to The last line it stands for
+ * @returns The marker, or undefined if none of its lines holds an issue
+ */
+export function getElisionMarker(markers: LineMarkers, from: number, to: number): LineMarker | undefined {
+  const covered = [...markers].filter(([line]) => line >= from && line <= to).sort(([a], [b]) => a - b);
+  if (!covered.length) return undefined;
+  return {
+    severity: covered.some(([, marker]) => marker.severity === 'error') ? 'error' : 'warning',
+    messages: covered.flatMap(([line, marker]) => marker.messages.map((message) => `Line ${line}: ${message}`)),
+  };
+}
+
+/**
  * Represents the properties of a code block
  */
 export interface CodeBlockProps {
@@ -237,49 +294,69 @@ export interface CodeBlockProps {
    */
   view?: boolean;
   /**
-   * The markers of its lines (see getLineMarkers()); none by default
+   * The markers of its lines (see getLineMarkers()), by the file's line numbers; none by default
    */
   markers?: LineMarkers;
+  /**
+   * The excerpt it shows, if any: the parts of the file's lines, in order, each 1-based and inclusive, which its children hold alone, with an empty
+   * line for each elision row (see getExcerptRows() and rehypeExcerpt()); the whole text otherwise
+   */
+  excerpt?: readonly { from: number; to: number }[];
 }
 
 /**
  * Renders a code block: line numbers in a gutter that can't be selected beside the highlighted code, a marked line's number in its issue's colour
- * and a faint band across it (its messages as its tooltip), and a copy button
+ * and a faint band across it (its messages as its tooltip), and a copy button. Showing an excerpt, each of its lines keeps its real number, and
+ * each run of lines left out is an elision row (a dimmed `⋯` in the gutter), marked by the issues on those lines; the copy button copies the
+ * excerpt's lines alone.
  * @param props Properties of the component
  * @returns The code block
  */
-export function CodeBlock({ text, children, fill = false, copy = true, view = false, markers = NO_MARKERS }: CodeBlockProps): ReactNode {
+export function CodeBlock({ text, children, fill = false, copy = true, view = false, markers = NO_MARKERS, excerpt }: CodeBlockProps): ReactNode {
   const styles = _useStyles();
-  const lines = countLines(text);
+  const all = splitLines(text);
+  const rows: ExcerptRow[] = excerpt ? getExcerptRows(all.length, excerpt) : all.map((_, index) => ({ kind: 'line', line: index + 1 }));
+  const marked = rows.map((row) => (row.kind === 'line' ? markers.get(row.line) : getElisionMarker(markers, row.from, row.to)));
+  const copied = excerpt ? getExcerptText(all, rows) : text;
   return (
     <div className={mergeClasses(styles.block, fill && styles.fillBlock, view && styles.viewBlock)}>
       <div className={mergeClasses(styles.scroll, fill && styles.fillScroll, view && styles.viewScroll)}>
         <div className={styles.gutter} aria-hidden="true">
-          {Array.from({ length: lines }, (_, index) => {
-            const marker = markers.get(index + 1);
-            return (
+          {rows.map((row, index) => {
+            const marker = marked[index];
+            return row.kind === 'line' ? (
               <div key={index} className={marker && styles[`${marker.severity}Number`]} data-line-marker={marker?.severity}>
-                {index + 1}
+                {row.line}
+              </div>
+            ) : (
+              <div
+                key={index}
+                className={mergeClasses(styles.elision, marker && styles[`${marker.severity}Number`])}
+                data-line-marker={marker?.severity}
+                data-elision-row={`${row.from}-${row.to}`}
+              >
+                ⋯
               </div>
             );
           })}
         </div>
         <div className={styles.code}>
-          {[...markers].map(([line, marker]) =>
-            line <= lines ? (
+          {rows.map((row, index) => {
+            const marker = marked[index];
+            return marker ? (
               <div
-                key={line}
+                key={index}
                 className={mergeClasses(styles.band, styles[`${marker.severity}Band`])}
-                style={{ top: `calc(${tokens.spacingHorizontalM} + ${line - 1} * ${tokens.lineHeightBase300})` }}
+                style={{ top: `calc(${tokens.spacingHorizontalM} + ${index} * ${tokens.lineHeightBase300})` }}
                 title={marker.messages.join('\n')}
-                data-line-band={line}
+                data-line-band={row.kind === 'line' ? row.line : `${row.from}-${row.to}`}
               />
-            ) : null,
-          )}
+            ) : null;
+          })}
           {children}
         </div>
       </div>
-      {copy && <CopyButton text={text} className={mergeClasses(styles.copy, (fill || view) && styles.scrollCopy)} />}
+      {copy && <CopyButton text={copied} className={mergeClasses(styles.copy, (fill || view) && styles.scrollCopy)} />}
     </div>
   );
 }
@@ -405,6 +482,73 @@ export function getFence(content: string, language: string): Fence {
 }
 
 /**
+ * Represents the few fields of a syntax tree's nodes (hast) that cutting an excerpt reads
+ */
+interface _HastNode {
+  type: string;
+  tagName?: string;
+  value?: string;
+  children?: _HastNode[];
+}
+
+/**
+ * Splits highlighted nodes into lines, at the line breaks of their text: each element holding a line break is closed at it, and opened again on the
+ * next line (as a copy, with that line's children), so every line's tokens keep their classes
+ * @param nodes The nodes, in order
+ * @returns The nodes of each line, in order
+ */
+function _splitIntoLines(nodes: readonly _HastNode[]): _HastNode[][] {
+  const lines: _HastNode[][] = [[]];
+  for (const node of nodes) {
+    const parts =
+      node.type === 'text'
+        ? (node.value ?? '').split(/\r\n|\r|\n/).map((value) => (value ? [{ type: 'text', value }] : []))
+        : node.type === 'element'
+          ? _splitIntoLines(node.children ?? []).map((children) => (children.length ? [{ ...node, children }] : []))
+          : [[node]];
+    parts.forEach((part, index) => {
+      if (index > 0) lines.push([]);
+      lines[lines.length - 1].push(...part);
+    });
+  }
+  return lines;
+}
+
+/**
+ * Finds the `code` element of a highlighted code block's tree
+ * @param node A node of the tree
+ * @returns The `code` element, or undefined if there is none
+ */
+function _findCode(node: _HastNode): _HastNode | undefined {
+  if (node.type === 'element' && node.tagName === 'code') return node;
+  for (const child of node.children ?? []) {
+    const found = _findCode(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * A rehype plugin, run after `rehype-highlight`, cutting a highlighted code block to an excerpt: the whole text is highlighted first, so a part
+ * starting inside a comment or a template string keeps its colours, then its `code` element keeps only the excerpt's lines, in their rows, with an
+ * empty line for each elision row
+ * @param rows The code block's rows (see getExcerptRows())
+ * @returns The transformer
+ */
+export function rehypeExcerpt(rows: readonly ExcerptRow[]): (tree: unknown) => void {
+  return (tree) => {
+    const code = _findCode(tree as _HastNode);
+    if (!code) return;
+    const lines = _splitIntoLines(code.children ?? []);
+    code.children = rows.flatMap((row, index) => [
+      ...(index > 0 ? [{ type: 'text', value: '\n' }] : []),
+      ...(row.kind === 'line' ? (lines[row.line - 1] ?? []) : []),
+    ]);
+    code.children.push({ type: 'text', value: '\n' });
+  };
+}
+
+/**
  * Represents the properties of a highlighted code block
  */
 export interface HighlightedCodeProps {
@@ -432,17 +576,22 @@ export interface HighlightedCodeProps {
    * The markers of its lines (see CodeBlockProps' `markers`)
    */
   markers?: LineMarkers;
+  /**
+   * The excerpt it shows (see CodeBlockProps' `excerpt`); the whole text by default
+   */
+  excerpt?: readonly { from: number; to: number }[];
 }
 
 /**
- * Renders a text as a code block, highlighted as Markdown's code blocks are
+ * Renders a text as a code block, highlighted as Markdown's code blocks are; an excerpt of it, cut after highlighting the whole text
  * @param props Properties of the component
  * @returns The code block
  */
-export function HighlightedCode({ content, language, fill, copy, view, markers }: HighlightedCodeProps): ReactNode {
+export function HighlightedCode({ content, language, fill, copy, view, markers, excerpt }: HighlightedCodeProps): ReactNode {
+  const plugins: Options['rehypePlugins'] = excerpt ? [rehypeHighlight, [rehypeExcerpt, getExcerptRows(countLines(content), excerpt)]] : [rehypeHighlight];
   return (
-    <CodeBlock text={content} fill={fill} copy={copy} view={view} markers={markers}>
-      <ReactMarkdown rehypePlugins={[rehypeHighlight]} skipHtml>
+    <CodeBlock text={content} fill={fill} copy={copy} view={view} markers={markers} excerpt={excerpt}>
+      <ReactMarkdown rehypePlugins={plugins} skipHtml>
         {getFence(content, language).markdown}
       </ReactMarkdown>
     </CodeBlock>

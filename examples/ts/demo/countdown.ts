@@ -5,8 +5,11 @@
 import { Duration } from '../src/duration.js';
 import { Unit } from '../src/units.js';
 
+// #region countdown
 const now = new Date();
 const target = new Date(now.getFullYear() + 1, 0, 1);
+const left = (): string => Duration.between(new Date(), target).format([Unit.Day, Unit.Hour, Unit.Minute, Unit.Second]);
+// #endregion
 console.info(`Counting down to ${target.toDateString()}`);
 
 const root = document.getElementById('root')!;
@@ -18,8 +21,7 @@ display.style.fontVariantNumeric = 'tabular-nums';
 root.append(heading, display);
 
 const tick = (): void => {
-  const left = Duration.between(new Date(), target);
-  display.textContent = left.format([Unit.Day, Unit.Hour, Unit.Minute, Unit.Second]);
+  display.textContent = left();
 };
 tick();
 setInterval(tick, 1000);

@@ -17,6 +17,9 @@ import {
   canCopy,
   copyText,
   countLines,
+  getElisionMarker,
+  getExcerptRows,
+  getExcerptText,
   getFence,
   getLineMarkers,
 } from './index.js';
@@ -290,6 +293,97 @@ describe('app/code', () => {
       expect(html).toContain('&lt;script&gt;');
       expect(html.match(/<code/g)).toHaveLength(1);
       expect(html).toMatch(/><div>1<\/div><div>2<\/div><div>3<\/div><div>4<\/div><div>5<\/div><\/div>/);
+    });
+
+    it("Shows an excerpt's lines alone, each with its real number, an elision row for each run left out", () => {
+      // D967, D993: rows in the gutter and in the code alike, an empty code line for each elision row
+      const content = ['a1', 'b2', 'c3', 'd4', 'e5', 'f6', 'g7'].join('\n');
+      const html = _renderElement(
+        <HighlightedCode
+          content={content}
+          language="no-such-language"
+          excerpt={[
+            { from: 2, to: 3 },
+            { from: 5, to: 5 },
+          ]}
+        />,
+      );
+      expect(html).toMatch(
+        /aria-hidden="true"[^>]*><div class="[^"]+" data-elision-row="1-1">⋯<\/div><div>2<\/div><div>3<\/div><div class="[^"]+" data-elision-row="4-4">⋯<\/div><div>5<\/div><div class="[^"]+" data-elision-row="6-7">⋯<\/div><\/div>/,
+      );
+      expect(html).toContain('<code class="hljs language-no-such-language">\nb2\nc3\n\ne5\n\n</code>');
+    });
+
+    it('Keeps the colours of a part cut through a block comment and a template string', () => {
+      const content = ['/*', ' * A comment', ' */', 'const a = `one', 'two ${b}', 'three`;'].join('\n');
+      const html = _renderElement(
+        <HighlightedCode
+          content={content}
+          language="ts"
+          excerpt={[
+            { from: 2, to: 2 },
+            { from: 5, to: 5 },
+          ]}
+        />,
+      );
+      const code = html.match(/<code [^>]*>([\s\S]*?)<\/code>/)![1];
+      expect(code).toBe('\n<span class="hljs-comment"> * A comment</span>\n\n<span class="hljs-string">two <span class="hljs-subst">${b}</span></span>\n\n');
+    });
+
+    it('Gets the rows of an excerpt: none before line 1 or after the end, none between adjacent parts, cut at the end', () => {
+      expect(getExcerptRows(5, [{ from: 1, to: 5 }])).toEqual([1, 2, 3, 4, 5].map((line) => ({ kind: 'line', line })));
+      expect(
+        getExcerptRows(6, [
+          { from: 1, to: 1 },
+          { from: 2, to: 2 },
+          { from: 5, to: 6 },
+        ]),
+      ).toEqual([
+        { kind: 'line', line: 1 },
+        { kind: 'line', line: 2 },
+        { kind: 'elision', from: 3, to: 4 },
+        { kind: 'line', line: 5 },
+        { kind: 'line', line: 6 },
+      ]);
+      // The file changed since check resolved it: parts past its end are cut, or dropped
+      expect(
+        getExcerptRows(3, [
+          { from: 2, to: 9 },
+          { from: 7, to: 8 },
+        ]),
+      ).toEqual([
+        { kind: 'elision', from: 1, to: 1 },
+        { kind: 'line', line: 2 },
+        { kind: 'line', line: 3 },
+      ]);
+    });
+
+    it("Copies an excerpt's lines alone, one line feed between its parts", () => {
+      const rows = getExcerptRows(4, [
+        { from: 1, to: 1 },
+        { from: 3, to: 4 },
+      ]);
+      expect(getExcerptText(['a', 'b', 'c', 'd'], rows)).toBe('a\nc\nd');
+    });
+
+    it('Marks an elision row with the issues on the lines it stands for, an error over a warning, each message with its line', () => {
+      // D968, D986: no issue is hidden by an excerpt
+      const markers = getLineMarkers(
+        [
+          { severity: 'warning', message: 'Slow', path: 'a.ts', line: 4 },
+          { severity: 'error', message: 'Broke', path: 'a.ts', line: 3 },
+          { severity: 'warning', message: 'Odd', path: 'a.ts', line: 1 },
+        ],
+        'a.ts',
+      );
+      expect(getElisionMarker(markers, 2, 4)).toEqual({ severity: 'error', messages: ['Line 3: Broke', 'Line 4: Slow'] });
+      expect(getElisionMarker(markers, 5, 9)).toBeUndefined();
+      const html = _renderElement(<HighlightedCode content={'a\nb\nc\nd\ne'} language="txt" markers={markers} excerpt={[{ from: 5, to: 5 }]} />);
+      // The elision row is the first row: its band at the top, its number coloured
+      expect(html).toMatch(/<div class="[^"]+" data-line-marker="error" data-elision-row="1-4">⋯<\/div><div>5<\/div>/);
+      expect(html).toContain(
+        'style="top:calc(var(--spacingHorizontalM) + 0 * var(--lineHeightBase300))" title="Line 1: Odd\nLine 3: Broke\nLine 4: Slow" data-line-band="1-4"',
+      );
     });
 
     it("Shows a language highlight.js doesn't know as plain text", () => {

@@ -1,6 +1,6 @@
 # _`P32`_ Source excerpts
 
-approved 2026-11-29 (option chosen: "Approve and commit (Rec.)"), after its zero-context review
+approved 2026-11-29 (option chosen: "Approve and commit (Rec.)"), after its zero-context review; implemented 2026-11-29
 
 Implements _`S20`_ (SPEC-S20-source-excerpts.md): `source` views naming another file and an excerpt of it (line ranges, regions), repeated `source` views, the file included implicitly; with _`S12`_ (SPEC-S12-showcase-views.md) as revised by _`R71`_. Takes _`K33`_ (SPEC-pitfalls.md) as an open point. Two child segments: _`P32.1`_ (the grammar, the excerpts' resolution in `check`, the types, the shown host information) and _`P32.2`_ (the showroom's rendering, the documentation's live examples); each ends green with a checkpoint.
 
@@ -27,11 +27,11 @@ approved 2026-11-29 (option chosen: "Approve and commit (Rec.)"), after its zero
 
 ### _`P32.2`_ Showing excerpts
 
-approved 2026-11-29 (option chosen: "Approve and commit (Rec.)"), after its zero-context review
+approved 2026-11-29 (option chosen: "Approve and commit (Rec.)"), after its zero-context review; implemented 2026-11-29 (option chosen: "Approve and commit (Rec.)"; the user's browser check: "Looks right")
 
 - _`D985`_ (`live`, changed by _`D997`_, refined by _`D993`_): **The `source` view's rendering** (`src/app/showcases/`, `src/app/code-pane/`, `src/app/code/`): each `source` view shows its file's tab (the entry point's, or its `source:` file's, found among the tabs by path), and `CodeBlock` gets the excerpt's lines: the whole text highlighted, then only those lines rendered, each with its real number, and an elision row (a dimmed `⋯` in the number's place, the code column empty) for each run left out (_`D967`_ (SPEC-S20-source-excerpts.md)); the copy button copies the excerpt's lines alone (one line feed between parts, no `⋯`); the height counts elision rows as lines, up to `MAX_CODE_LINES`. A tab not loaded yet, missing, or not text shows as it does today. Repeated views are keyed by position, not by name.
 - _`D986`_ (`live`): **Issues on lines left out** (_`D968`_): the elision row covering an issue's line takes the most severe colour of those issues, and their messages, with their lines, as its tooltip, as a line marker does (`getLineMarkers()`).
-- _`D987`_ (`live`, refined by _`D994`_): **A virtual file with no showcase adapter** whose views hold an excerpt is shipped as a shown virtual file (`VirtualFileViews`), like one whose views aren't `source` alone, its excerpt applied to its fence's inside.
+- _`D987`_ (`live`, refined by _`D994`_, supersedes _`D1015`_): **A virtual file with no showcase adapter** whose views hold an excerpt is shipped as a shown virtual file (`VirtualFileViews`), like one whose views aren't `source` alone, its excerpt applied to its fence's inside.
 - _`D988`_ (`live`): **Tests of _`P32.2`_**: `src/app/code/` (`CodeBlock` with an excerpt on the server: real numbers, elision rows at the start, between parts and at the end, none at line 1 or the file's end, the copied text, the height), `src/app/showcases/` and `src/app/code-pane/` (`ShowcaseBlock` with repeated `source` views of different files and excerpts, each with its tab; an issue's colour and tooltip on an elision row; a missing tab), `src/app/showcases/` (`VirtualFileViews` with an excerpt); an e2e check that `build()` ships a `source:` file's tab (`files/`) for the `showcase-excerpts` fixture.
 - _`D989`_ (`live`, changed by _`D998`_): **Documentation of _`P32.2`_**: `README.md` › Showcase views (the syntax: files, line ranges, regions and their matching rule and names, mixing, repeats, implicit inclusion, where excerpts are allowed, _`D970`_'s note that GitHub and npm show the whole code block), one live showcase in `README.md` showing an excerpt of a region and a `source:` file (its real files in `examples/`), cheat-sheet rows, and the `ts` example (`examples/ts/README.md`) using a region to leave out a showcase's scaffolding; `CHANGELOG.md` (`## Unreleased`: › Added, source excerpts; › Changed, repeated `source` views allowed and `ShowcaseView`'s new shape, a breaking change of an exported type); `AGENTS.md` (Testing's lines on the code pane and `CodeBlock`, a gotcha if one comes up). `ci:showroom` and `src/cli/check/index.integration.test.ts` check the live examples.
 
@@ -58,7 +58,7 @@ Choices made while implementing, accepted at its checkpoint (option chosen: "Acc
 
 - _`D1013`_ (`live`; refines _`D979`_): **An empty region** (its start and end lines adjacent) is an error, "the region … is empty", as it would pick no lines.
 - _`D1014`_ (`live`; refines _`D965`_ (SPEC-S20-source-excerpts.md)): **Adjacent parts are allowed** (e.g. `L1+L2`, or a line range right before a region's lines): only parts out of order or overlapping are errors; the showroom shows no elision row between adjacent parts.
-- _`D1015`_ (`live`, until _`D987`_ is implemented in _`P32.2`_): **In _`P32.1`_, a virtual file with no showcase adapter whose views are a single `source` view**, an excerpt or not, stays an ordinary code block (not shipped), showing its whole code block.
+- _`D1015`_ (`superseded by D987`, implemented in _`P32.2`_): **In _`P32.1`_, a virtual file with no showcase adapter whose views are a single `source` view**, an excerpt or not, stays an ordinary code block (not shipped), showing its whole code block.
 - _`D1016`_ (`live`; refines _`D966`_ (SPEC-S20-source-excerpts.md)): **A comment's closer may follow the word directly**: after `region`, `endregion` or `end region`, whitespace, the line's end, or a closer (`*/`, `-->`, `*)`, `}`), so `{$ENDREGION}` and `{$REGION}` match.
 
 ## Open points

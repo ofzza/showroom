@@ -166,6 +166,24 @@ describe('cli/build (end to end)', () => {
     expect(bundle).toContain('{path:`assets/logo.png`,size:70,text:!1}');
   });
 
+  it("Ships source excerpts: each named file's tab, its excerpt's lines, and its page's copy next to it", async () => {
+    // D988: the showcase-excerpts fixture's linked page names other files by its source views
+    const root = await copy('showcase-excerpts');
+    const { code, stderr } = await run(root);
+    expect(stderr).toBe('');
+    expect(code).toBe(0);
+    const out = join(root, 'showroom');
+    for (const path of ['demo/lib.js', 'demo/styles.css', 'demo/notes.txt', 'demo/page.html']) {
+      expect(await readFile(join(out, 'files', path))).toEqual(await readFile(join(root, path)));
+    }
+    // The html showcase adapter copies the named files next to the page, as included files
+    expect(await readFile(join(out, 'showcases', 'README.md', '2', 'lib.js'))).toEqual(await readFile(join(root, 'demo', 'lib.js')));
+    const bundle = (await Promise.all((await readdir(join(out, 'assets'))).map((name) => readFile(join(out, 'assets', name), 'utf8')))).join('\n');
+    const lib = await readFile(join(root, 'demo', 'lib.js'));
+    expect(bundle).toContain(`files/demo/lib.js?hash=${getShowcaseFrameHash([{ path: 'demo/lib.js', content: lib }])}`);
+    expect(bundle).toMatch(/selectors:`setup\+L12`,lines:\[\{from:3,to:4\},\{from:12,to:12\}\]/);
+  });
+
   it('Builds jsonschema showcases, emitting the shared Mermaid bundle once, where every page reaches it', async () => {
     // See PLAN-P21 D832, D853, D858: one copy of the bundle at mermaid/, each page's import map pointing up to it with its hash
     const root = await copy('showcase-jsonschema');
