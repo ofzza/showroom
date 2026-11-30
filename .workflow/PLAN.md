@@ -351,6 +351,10 @@ None (_`D61`_).
 
 - _`P33`_ Top-layer elements in showcase frames (approved 2026-11-29, implemented 2026-11-29): blox's customizable select picker squeezed to its showcase frame; with the `overlays` key only, every open popover, modal dialog and picker drawn over the page as an overlay, and closed by a press outside it; one segment. [See Top-layer elements in showcase frames](./PLAN-P33-top-layer.md)
 
+## Removing lines from excerpts
+
+- _`P34`_ Removing lines from excerpts (approved 2026-11-30): _`S20`_ as revised by _`R73`_ (SPEC-S20-source-excerpts.md), `!` selectors applied left to right, and a `source` view dedented as a whole; one segment. [See Removing lines from excerpts](./PLAN-P34-excerpt-removal.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.

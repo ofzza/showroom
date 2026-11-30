@@ -3,10 +3,10 @@
 ## Next session: start here
 
 - **Stage:** _`P33`_ top-layer elements in showcase frames implemented 2026-11-29 ([PLAN-P33-top-layer.md](./PLAN-P33-top-layer.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1027`_, _`S21`_, _`P34`_, _`O151`_, _`L25`_, _`R73`_, _`H1`_, _`K34`_
-- **Working on:** nothing in progress: _`P32.1`_ and _`P32.2`_ are implemented and committed.
+- **Next free:** _`D1045`_, _`S21`_, _`P35`_, _`O151`_, _`L25`_, _`R74`_, _`H1`_, _`K34`_
+- **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** none set; `0.1.0-alpha.7` published 2026-11-29 (see History); blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
+- **Next step:** implement _`P34`_ ([PLAN-P34-excerpt-removal.md](./PLAN-P34-excerpt-removal.md), approved 2026-11-30, _`D1033`_–_`D1044`_), then its checkpoint. Before this: `0.1.0-alpha.7` published 2026-11-29 (see History); blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
 
 ## Open questions
 
@@ -14,8 +14,8 @@
 
 ## Waiting on me
 
-- `./.workflow/.temp/publish-alpha7/` (publishing `0.1.0-alpha.7`: the CI log, the pack listing, the consumer smoke test, the install check, a STATE.md backup); ask before deleting it.
-- `~/.npm/_npx/be0506b877dcd92a/` (181 MB: the unrelated `showroom@0.9.3` and Chromium, fetched by a stray `npx showroom` on 2026-11-29, see History): for the user to remove (`rm -rf ~/.npm/_npx/be0506b877dcd92a`) or keep.
+- `./.workflow/.temp/review-p34/` (_`P34`_'s review record and snapshots); ask before deleting it.
+- `./.workflow/.temp/s20-removal/` (copies of the files before the revision); ask before deleting it.
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
 - `./.workflow/.temp/ci-p31.log`, `stale-errors-repro/blox-run/` (runs 3 and 4: `run3.sh`, `run4.sh`, their logs, `tmp3/`, `cache3/`, `tmp4/`, `cache4/`); ask before deleting them.
 - `./.workflow/.temp/review-p31/` (_`P31`_'s review record and snapshots) and `./.workflow/.temp/p31-format/` (formatting backups); ask before deleting them.
@@ -575,3 +575,9 @@
 - 2026-11-29: _`P33`_ top-layer elements in showcase frames implemented (popovers, modal dialogs and pickers over the page with `overlays` only, closed by an outside press); CI green; the user's browser check: "Looks right"; option chosen: "Approve and commit (Rec.)".
 - 2026-11-29: `0.1.0-alpha.7` released by PUBLISH.md's order (option chosen: "PUBLISH.md's order (Recommended)"): changelog commit `d4dc22d`, `npm version` commit `c923678` tagged `v0.1.0-alpha.7`, develop and master pushed (CI and the Showroom workflow green); published with `--ignore-scripts` (option chosen: "Publish now, no re-run"; `dist/` a full build of the same sources, CI already green on the commit), and `latest` moved to it.
 - 2026-11-29: Stop and report: verifying the release, a bare `npx showroom` (after a failed install) fetched and ran the unrelated `showroom@0.9.3` (with puppeteer's Chromium download) into `~/.npm/_npx/be0506b877dcd92a/`; reported; the user: "Resume".
+- 2026-11-30: _`S20`_ revised (_`R73`_): `!` selectors removing lines, from the user's proposal; the user's choices: "Sequential, left to right", Q1 "Removed with it (Rec.)", Q2 "Error both ways (Rec.)", Q3 "Dropped entirely (Rec.)", Q4 "Shown as written (Rec.)", and dedenting "global, not per section"; _`D1027`_–_`D1032`_ drafted, pending re-approval.
+- 2026-11-30: _`S20`_ re-approved (_`R73`_); option chosen: "Re-approve, draft P34 (Recommended)"; the workflow files to be committed with _`P34`_'s approval.
+- 2026-11-30: _`P34`_ drafted (_`D1033`_–_`D1039`_); Q1 "One entry per run (Recommended)", Q2 "Live example in examples/ts (Recommended)", Q3 "Run one reviewer (Recommended)".
+- 2026-11-30: Stop and report: _`P34`_'s reviewer ran one Bash `echo` against its Read/Grep/Glob-only brief (it had no Grep or Glob); stray-write check identical; the user: "resume".
+- 2026-11-30: _`P34`_'s zero-context review: two reviewers (the second Read only, 11 findings, 3 questions; stray-write checks identical); triage accepted ("Accept all (Recommended)"), finding 9 "DOM and tick, one blank line (Recommended)", question 2 "Name the selector only (Recommended)"; _`D1040`_–_`D1044`_.
+- 2026-11-30: _`P34`_ approved; option chosen: "Approve, commit, implement (Recommended)".
