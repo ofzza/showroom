@@ -355,6 +355,10 @@ None (_`D61`_).
 
 - _`P34`_ Removing lines from excerpts (approved 2026-11-30; implemented 2026-12-12): _`S20`_ as revised by _`R73`_ (SPEC-S20-source-excerpts.md), `!` selectors applied left to right, and a `source` view dedented as a whole; one segment. [See Removing lines from excerpts](./PLAN-P34-excerpt-removal.md)
 
+## The `overlay` key and setting
+
+- _`P35`_ The `overlay` key and setting (approved 2026-12-12): _`S19`_ (SPEC-S19-overlays.md) as revised by _`R74`_, the marker key `overlays` renamed `overlay` and given a value, `showroom.json`'s `overlay` (`auto`, `all` or a selector) deciding what is never an overlay itself, from blox's CDK 22 popover host; one segment. [See The `overlay` key and setting](./PLAN-P35-overlay-setting.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.

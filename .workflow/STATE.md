@@ -3,10 +3,10 @@
 ## Next session: start here
 
 - **Stage:** _`P33`_ top-layer elements in showcase frames implemented 2026-11-29 ([PLAN-P33-top-layer.md](./PLAN-P33-top-layer.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1045`_, _`S21`_, _`P35`_, _`O151`_, _`L25`_, _`R74`_, _`H1`_, _`K34`_
+- **Next free:** _`D1076`_, _`S21`_, _`P36`_, _`O152`_, _`L25`_, _`R79`_, _`H1`_, _`K34`_
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** none pending: _`P34`_ implemented and committed 2026-12-12; _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user. blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
+- **Next step:** implement _`P35`_ ([PLAN-P35-overlay-setting.md](./PLAN-P35-overlay-setting.md)) when the user says so; after it, blox renames its markers to `overlay` and the user checks blox's `select` page (_`D1059`_). _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
 
 ## Open questions
 
@@ -14,6 +14,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/p35-draft/` (formatting backups), `review-p35/` (the review's record and snapshots) and `questions-p35/` (its questions); ask before deleting them.
 - `./.workflow/.temp/test-gitignore-format/` (formatting backups) and `ci-test-gitignore.log`, `build-p34.log`, `serve-dogfood-p34.log`; ask before deleting them.
 - `./.workflow/.temp/ci-p34.log`, `p34-format/` (formatting backups); ask before deleting them.
 - `./.workflow/.temp/review-p34/` (_`P34`_'s review record and snapshots); ask before deleting it.
@@ -586,3 +587,5 @@
 - 2026-12-12: The user checked _`P34`_ in a browser: "everything looks good!".
 - 2026-12-12: Fast path (option chosen: "Separate fast-path commit (Recommended)"; design: "Yes, go ahead (Recommended)"): `test/.gitignore`, one block per stack, ignoring folders' contents (`**/obj/*`), with fixtures re-including their own committed files in a `.gitignore` of their own; the `dotnet` fixture's `obj/project.assets.json` stub, overwritten by a Windows IDE's NuGet restore on 2026-12-01, replaced by `obj/Generated.cs`; the IDE's untracked `obj/` files and empty `bin/Debug/` folders in 5 fixtures deleted ("Delete them (Recommended)", "Delete them too (Recommended)").
 - 2026-12-12: _`P34`_ implemented; option chosen: "Approve and commit".
+- 2026-12-12: _`P35`_'s zero-context review (2 read-only reviewers: the rules, and the code fit): 33 findings; questions accepted ("Accept all (Recommended)"), fixes applied ("Apply all, skip #16 (Recommended)"), recorded as _`D1062`_–_`D1075`_; no stray write.
+- 2026-12-12: _`S19`_ revised (_`R74`_, _`R75`_: the `overlay` key and setting, from blox's CDK 22 popover container, _`O151`_) and re-approved, with the drift in _`P24`_ (_`R76`_), _`P25`_ (_`R77`_) and _`P33`_ (_`R78`_); _`P35`_ approved; option chosen: "Approve all, commit (Recommended)".

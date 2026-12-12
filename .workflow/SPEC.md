@@ -254,6 +254,7 @@ The user, 2026-11-23: "Agreed with your general proposal." (a built-in `stack` t
 ## _`S19`_ Overlays over the page
 
 approved 2026-11-24 (option chosen: "Approve and commit (Rec.)"), after its zero-context review
+revised 2026-12-12 (_`R74`_, _`R75`_, SPEC-S19-overlays.md), re-approved 2026-12-12 (option chosen: "Approve all, commit (Recommended)")
 
 [See Overlays over the page](./SPEC-S19-overlays.md)
 
