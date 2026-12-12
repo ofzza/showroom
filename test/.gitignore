@@ -1,0 +1,23 @@
+# Files the fixture host repositories never commit, whatever their stack: what their tools generate (an install, a build, a cache, an IDE).
+# Each pattern ignores a folder's contents (`**/<folder>/*`), never the folder itself, so a fixture that has to commit a file under one of them
+# re-includes it in a `.gitignore` of its own (`!<path>`): git never looks inside an excluded folder, so a whole folder could not be re-included from.
+# The root `.gitignore` ignores `node_modules/` and `dist/` whole, so fixtures can never commit those.
+
+# Node.js / TypeScript
+**/node_modules/*
+**/dist/*
+**/coverage/*
+*.tsbuildinfo
+
+# Vite (its cache)
+**/.vite/*
+
+# Angular (its CLI's cache)
+**/.angular/*
+
+# .NET (build output, NuGet restores, Visual Studio)
+**/bin/*
+**/obj/*
+**/.vs/*
+*.user
+*.suo

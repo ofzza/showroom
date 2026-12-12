@@ -106,6 +106,7 @@ src/
     layout/             The header and the navigation (inline, or an overlay on narrow viewports), centered at a maximum width
 build/mermaid/          The shared Mermaid bundle's build: Mermaid bundled by Vite into dist/mermaid/, for showcase frames that draw diagrams (never compiled into dist/ itself)
 test/fixtures/          Fixture host repositories the tests run against
+test/.gitignore         What no fixture commits, one block per stack; a fixture's exceptions in a .gitignore of its own
 examples/               README.md's own linked showcases' pages, and the showcase adapter examples (html/, ts/, react/, angular/, cs/, number-table/)
 ```
 

@@ -6,7 +6,7 @@
 - **Next free:** _`D1045`_, _`S21`_, _`P35`_, _`O151`_, _`L25`_, _`R74`_, _`H1`_, _`K34`_
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** implement _`P34`_ ([PLAN-P34-excerpt-removal.md](./PLAN-P34-excerpt-removal.md), approved 2026-11-30, _`D1033`_–_`D1044`_), then its checkpoint. Before this: `0.1.0-alpha.7` published 2026-11-29 (see History); blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
+- **Next step:** the `test/.gitignore` fast path's checkpoint (see History, 2026-12-12), then _`P34`_'s checkpoint, its browser check done 2026-12-12 ([PLAN-P34-excerpt-removal.md](./PLAN-P34-excerpt-removal.md)): implemented 2026-11-30, uncommitted, CI green (`./.workflow/.temp/ci-p34.log`); the user's browser check of `examples/ts/README.md` › The countdown without its DOM; the dogfooding `serve` (PID 517338) still runs the previous build, as stopping it was denied by the permission classifier. Before this: `0.1.0-alpha.7` published 2026-11-29 (see History); blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
 
 ## Open questions
 
@@ -14,6 +14,8 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/test-gitignore-format/` (formatting backups) and `ci-test-gitignore.log`, `build-p34.log`, `serve-dogfood-p34.log`; ask before deleting them.
+- `./.workflow/.temp/ci-p34.log`, `p34-format/` (formatting backups); ask before deleting them.
 - `./.workflow/.temp/review-p34/` (_`P34`_'s review record and snapshots); ask before deleting it.
 - `./.workflow/.temp/s20-removal/` (copies of the files before the revision); ask before deleting it.
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
@@ -78,7 +80,7 @@
 ## Running
 
 - `showroom serve --trust` of `./.workflow/.temp/select-picker/host/` (port 5181): stopped 2026-11-29 at the user's request.
-- `showroom serve --trust` of this repository (http://localhost:5173/, `serve-dogfood-p33.log`), restarted 2026-11-29 on _`P33`_'s `dist/`.
+- `showroom serve --trust` of this repository (http://localhost:5173/, PID 49442, `serve-dogfood-p34.log`), started 2026-12-12 on _`P34`_'s `dist/` for the user's browser check.
 - _`P30`_'s `showroom serve` (port 5176, task `bx2pjioy4`) found gone on 2026-11-29.
 - `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
 
@@ -581,3 +583,5 @@
 - 2026-11-30: Stop and report: _`P34`_'s reviewer ran one Bash `echo` against its Read/Grep/Glob-only brief (it had no Grep or Glob); stray-write check identical; the user: "resume".
 - 2026-11-30: _`P34`_'s zero-context review: two reviewers (the second Read only, 11 findings, 3 questions; stray-write checks identical); triage accepted ("Accept all (Recommended)"), finding 9 "DOM and tick, one blank line (Recommended)", question 2 "Name the selector only (Recommended)"; _`D1040`_–_`D1044`_.
 - 2026-11-30: _`P34`_ approved; option chosen: "Approve, commit, implement (Recommended)".
+- 2026-12-12: The user checked _`P34`_ in a browser: "everything looks good!".
+- 2026-12-12: Fast path (option chosen: "Separate fast-path commit (Recommended)"; design: "Yes, go ahead (Recommended)"): `test/.gitignore`, one block per stack, ignoring folders' contents (`**/obj/*`), with fixtures re-including their own committed files in a `.gitignore` of their own; the `dotnet` fixture's `obj/project.assets.json` stub, overwritten by a Windows IDE's NuGet restore on 2026-12-01, replaced by `obj/Generated.cs`; the IDE's untracked `obj/` files and empty `bin/Debug/` folders in 5 fixtures deleted ("Delete them (Recommended)", "Delete them too (Recommended)").

@@ -150,7 +150,7 @@ describe('cli/check', () => {
     });
 
     it('Indexes the .NET code files under the source root, skipping build output', async () => {
-      // src/Numbers/bin/Numbers.cs would be code, if bin/ weren't ignored
+      // src/Numbers/bin/Numbers.cs and src/Numbers/obj/Generated.cs would be code, if bin/ and obj/ weren't ignored
       const { host } = await check(_fixture('dotnet'));
       expect(host?.code).toEqual(['src/Numbers.FSharp/Library.fs', 'src/Numbers/Format.cs', 'src/Numbers/Views/Counter.razor']);
       expect(host?.documentation.map(({ path }) => path)).toEqual(['README.md', 'src/Numbers/README.md']);

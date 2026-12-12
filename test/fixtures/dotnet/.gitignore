@@ -1,0 +1,3 @@
+# Build output this fixture commits on purpose, to show that the dotnet stack adapter's patterns never index it (see test/.gitignore)
+!src/Numbers/bin/Numbers.cs
+!src/Numbers/obj/Generated.cs
