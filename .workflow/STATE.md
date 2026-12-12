@@ -6,7 +6,7 @@
 - **Next free:** _`D1045`_, _`S21`_, _`P35`_, _`O151`_, _`L25`_, _`R74`_, _`H1`_, _`K34`_
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** the `test/.gitignore` fast path's checkpoint (see History, 2026-12-12), then _`P34`_'s checkpoint, its browser check done 2026-12-12 ([PLAN-P34-excerpt-removal.md](./PLAN-P34-excerpt-removal.md)): implemented 2026-11-30, uncommitted, CI green (`./.workflow/.temp/ci-p34.log`); the user's browser check of `examples/ts/README.md` › The countdown without its DOM; the dogfooding `serve` (PID 517338) still runs the previous build, as stopping it was denied by the permission classifier. Before this: `0.1.0-alpha.7` published 2026-11-29 (see History); blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
+- **Next step:** none pending: _`P34`_ implemented and committed 2026-12-12; _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user. blox's `Select` showcase needs `overlays` in its marker to get _`P33`_'s fix.
 
 ## Open questions
 
@@ -585,3 +585,4 @@
 - 2026-11-30: _`P34`_ approved; option chosen: "Approve, commit, implement (Recommended)".
 - 2026-12-12: The user checked _`P34`_ in a browser: "everything looks good!".
 - 2026-12-12: Fast path (option chosen: "Separate fast-path commit (Recommended)"; design: "Yes, go ahead (Recommended)"): `test/.gitignore`, one block per stack, ignoring folders' contents (`**/obj/*`), with fixtures re-including their own committed files in a `.gitignore` of their own; the `dotnet` fixture's `obj/project.assets.json` stub, overwritten by a Windows IDE's NuGet restore on 2026-12-01, replaced by `obj/Generated.cs`; the IDE's untracked `obj/` files and empty `bin/Debug/` folders in 5 fixtures deleted ("Delete them (Recommended)", "Delete them too (Recommended)").
+- 2026-12-12: _`P34`_ implemented; option chosen: "Approve and commit".

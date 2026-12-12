@@ -4,6 +4,16 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Added
+
+- **Removing lines from source excerpts**: a selector after a `!` removes its lines instead of adding them (`view=source#!boilerplate`, `!L3`, `!L3-L5`), a removed region taking its start and end lines with it; the selectors are steps, applied left to right, starting from the whole file when the first one removes lines, so a file can be shown without its scaffolding, and a later step can add back part of what an earlier one removed (`source#!setup+L12`); a step that changes nothing is an error (see README.md › Source excerpts).
+
+### Changed
+
+- **Source excerpts' selectors may come in any order and overlap**: they are no longer refused out of the file's order or overlapping, as each is a step adding or removing lines; an excerpt that worked before picks the same lines.
+- **`source` views are dedented as a whole**: every line a `source` view shows loses the leading whitespace they all share, no longer each run between its `⋯` rows on its own, so the lines inside a wrapper left out stay indented under the lines around it.
+- **`ShowcaseExcerpt.lines` holds runs of consecutive lines** (experimental API): adjacent selectors (`L1-L3+L4-L5`) give one run where they gave two, and `ShowcaseExcerpt.selectors` may hold `!` (see README.md › Custom showcase adapters (experimental)).
+
 ## 0.1.0-alpha.7 (2026-11-29)
 
 ### Added

@@ -1,6 +1,6 @@
 # _`P34`_ Removing lines from excerpts
 
-approved 2026-11-30 (option chosen: "Approve, commit, implement (Recommended)"), after its zero-context review
+approved 2026-11-30 (option chosen: "Approve, commit, implement (Recommended)"), after its zero-context review; implemented 2026-12-12 (option chosen: "Approve and commit")
 
 Implements _`S20`_ (SPEC-S20-source-excerpts.md) as revised by _`R73`_: _`D1027`_–_`D1032`_, selectors prefixed with `!` removing lines, applied left to right, a removed region taking its marker lines with it, a step that changes nothing an error, and a `source` view dedented as a whole. One segment.
 

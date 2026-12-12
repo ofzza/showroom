@@ -18,13 +18,13 @@ An empty region:
 <p>3</p>
 ```
 
-Parts out of order:
+A removal of nothing:
 
-```html showcase view=source:lib.js#b+a,demo
+```html showcase view=source:lib.js#a+!b,demo
 <p>4</p>
 ```
 
-Overlapping parts:
+An addition of nothing:
 
 ```html showcase view=source:lib.js#a+L2,demo
 <p>5</p>
@@ -70,4 +70,10 @@ An excerpt of its own entry point, past its end:
 
 ```html showcase view=source#L2,demo
 <p>12</p>
+```
+
+Nothing left:
+
+```html showcase view=source:lib.js#a+!a,demo
+<p>13</p>
 ```

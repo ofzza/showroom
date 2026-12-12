@@ -97,16 +97,16 @@ export type ShowcaseDisplay = 'inline' | 'block';
 export type ShowcaseViewName = 'markdown' | 'source' | 'demo' | 'console' | 'none';
 
 /**
- * Represents an excerpt of a `source` view's file: the selectors its marker writes after `#` (line ranges and named regions), and the lines they
- * pick
+ * Represents an excerpt of a `source` view's file: the selectors its marker writes after `#` (line ranges and named regions, each adding its lines,
+ * or removing them after a `!`, applied left to right), and the lines they pick
  */
 export interface ShowcaseExcerpt {
   /**
-   * The selectors, as the marker writes them after `#` (e.g. `setup+L40-L42`)
+   * The selectors, as the marker writes them after `#` (e.g. `setup+L40-L42`, or `!boilerplate+L12`)
    */
   selectors: string;
   /**
-   * The runs of lines the selectors pick, in the file's order, each 1-based and inclusive; empty where `check` couldn't resolve them (an error)
+   * The runs of consecutive lines the selectors pick, in the file's order, each 1-based and inclusive (adjacent lines always in one run); empty where `check` couldn't resolve them (an error)
    */
   lines: { from: number; to: number }[];
 }

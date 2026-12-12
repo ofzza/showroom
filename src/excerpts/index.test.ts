@@ -32,25 +32,47 @@ describe('excerpts', () => {
   });
 
   describe('parseSelectors()', () => {
-    // The syntax of what a source view writes after "#" (D963, D964, D974, D1000)
+    // The syntax of what a source view writes after "#" (D963, D964, D974, D1000), each selector optionally removing its lines with "!" (D1027,
+    // D1040)
 
     it('Parses line ranges, regions and their mix, in their order', () => {
-      expect(parseSelectors('L14')).toEqual({ selectors: [{ kind: 'lines', from: 14, to: 14 }] });
+      expect(parseSelectors('L14')).toEqual({ selectors: [{ kind: 'lines', from: 14, to: 14, remove: false }] });
       expect(parseSelectors('L14-L16+L20-L24')).toEqual({
         selectors: [
-          { kind: 'lines', from: 14, to: 16 },
-          { kind: 'lines', from: 20, to: 24 },
+          { kind: 'lines', from: 14, to: 16, remove: false },
+          { kind: 'lines', from: 20, to: 24, remove: false },
         ],
       });
       expect(parseSelectors('setup+L40-L42+demo-the-setup')).toEqual({
         selectors: [
-          { kind: 'region', name: 'setup' },
-          { kind: 'lines', from: 40, to: 42 },
-          { kind: 'region', name: 'demo-the-setup' },
+          { kind: 'region', name: 'setup', remove: false },
+          { kind: 'lines', from: 40, to: 42, remove: false },
+          { kind: 'region', name: 'demo-the-setup', remove: false },
         ],
       });
-      expect(parseSelectors('l14')).toEqual({ selectors: [{ kind: 'region', name: 'l14' }] });
-      expect(parseSelectors('été_1')).toEqual({ selectors: [{ kind: 'region', name: 'été_1' }] });
+      expect(parseSelectors('l14')).toEqual({ selectors: [{ kind: 'region', name: 'l14', remove: false }] });
+      expect(parseSelectors('été_1')).toEqual({ selectors: [{ kind: 'region', name: 'été_1', remove: false }] });
+    });
+
+    it('Parses a removal of each kind', () => {
+      expect(parseSelectors('!dom+L3+!L5-L6+!L8')).toEqual({
+        selectors: [
+          { kind: 'region', name: 'dom', remove: true },
+          { kind: 'lines', from: 3, to: 3, remove: false },
+          { kind: 'lines', from: 5, to: 6, remove: true },
+          { kind: 'lines', from: 8, to: 8, remove: true },
+        ],
+      });
+    });
+
+    it('Refuses a "!" alone or doubled, and a removed line range or name that would be refused without it', () => {
+      expect(parseSelectors('!')).toEqual({ error: expect.stringContaining('Empty selector "!"') });
+      expect(parseSelectors('L1+!')).toEqual({ error: expect.stringContaining('Empty selector "!"') });
+      expect(parseSelectors('!!dom')).toEqual({ error: expect.stringContaining('Invalid region name "!!dom"') });
+      expect(parseSelectors('!L0')).toEqual({ error: expect.stringContaining('line 0') });
+      expect(parseSelectors('!L5-L3')).toEqual({ error: 'Line range "!L5-L3" is reversed' });
+      expect(parseSelectors('!L1-14')).toEqual({ error: expect.stringContaining('Invalid line range "!L1-14"') });
+      expect(parseSelectors('!Dom')).toEqual({ error: expect.stringContaining('Invalid region name "!Dom"') });
     });
 
     it('Refuses line 0, a reversed range, an empty selector, and a name that is no slug', () => {
@@ -143,7 +165,8 @@ describe('excerpts', () => {
   });
 
   describe('resolveExcerpt()', () => {
-    // The lines an excerpt picks (D979), in the file's order and never overlapping (D965), from a file that balances where a region is named (D992)
+    // The lines an excerpt picks (D979): its selectors applied left to right, adding or removing lines (D1027, D1034), each step changing something
+    // (D1030), returned as runs in the file's order (D1038), from a file that balances where a region is named, removed or added (D992, D1041)
 
     const _FILE = [
       'import { a } from "a";', // 1
@@ -179,7 +202,7 @@ describe('excerpts', () => {
       });
     });
 
-    it('Mixes regions and line ranges, adjacent parts allowed', () => {
+    it('Mixes regions and line ranges', () => {
       expect(resolveExcerpt(_FILE, 'L1+setup+L6-L7')).toEqual({
         lines: [
           { from: 1, to: 1 },
@@ -187,6 +210,83 @@ describe('excerpts', () => {
           { from: 6, to: 7 },
         ],
       });
+    });
+
+    it("Gives runs of consecutive lines, in the file's order, whatever the selectors' order", () => {
+      // D1038: adjacent selectors make one run
+      expect(resolveExcerpt(_FILE, 'L1-L3+L4-L5')).toEqual({ lines: [{ from: 1, to: 5 }] });
+      expect(resolveExcerpt(_FILE, 'L1+L2')).toEqual({ lines: [{ from: 1, to: 2 }] });
+      expect(resolveExcerpt(_FILE, 'demo-the-call+setup')).toEqual({
+        lines: [
+          { from: 3, to: 4 },
+          { from: 8, to: 8 },
+        ],
+      });
+      expect(resolveExcerpt(_FILE, 'L8+L1')).toEqual({
+        lines: [
+          { from: 1, to: 1 },
+          { from: 8, to: 8 },
+        ],
+      });
+      // Overlapping selectors, each adding something
+      expect(resolveExcerpt(_FILE, 'L3+setup+L4-L6')).toEqual({ lines: [{ from: 3, to: 6 }] });
+    });
+
+    it('Starts from the whole file when the first selector removes lines', () => {
+      expect(resolveExcerpt(_FILE, '!L1')).toEqual({ lines: [{ from: 2, to: 10 }] });
+      expect(resolveExcerpt(_FILE, '!L1+!L10')).toEqual({ lines: [{ from: 2, to: 9 }] });
+    });
+
+    it("Removes a region with its start and end lines, and other regions' lines as they are", () => {
+      // D1028, D1031
+      expect(resolveExcerpt(_FILE, '!setup')).toEqual({
+        lines: [
+          { from: 1, to: 1 },
+          { from: 6, to: 10 },
+        ],
+      });
+      // An empty region removed is no error: its start and end lines go
+      expect(resolveExcerpt('a\n// #region e\n// #endregion\nb', '!e')).toEqual({
+        lines: [
+          { from: 1, to: 1 },
+          { from: 4, to: 4 },
+        ],
+      });
+    });
+
+    it('Removes lines from what earlier steps added, and adds back what they removed', () => {
+      expect(resolveExcerpt(_FILE, 'setup+!L4')).toEqual({ lines: [{ from: 3, to: 3 }] });
+      expect(resolveExcerpt(_FILE, 'L1-L10+!setup+L4')).toEqual({
+        lines: [
+          { from: 1, to: 1 },
+          { from: 4, to: 4 },
+          { from: 6, to: 10 },
+        ],
+      });
+      expect(resolveExcerpt(_FILE, '!demo-the-call+L8')).toEqual({
+        lines: [
+          { from: 1, to: 6 },
+          { from: 8, to: 8 },
+          { from: 10, to: 10 },
+        ],
+      });
+    });
+
+    it('Refuses a step that changes nothing, and a selection left empty', () => {
+      expect(resolveExcerpt(_FILE, 'L1-L5+!L10')).toEqual({ error: '"!L10" removes no line the excerpt shows' });
+      expect(resolveExcerpt(_FILE, 'L1-L3+L3')).toEqual({ error: '"L3" adds no line the excerpt doesn\'t show already' });
+      // A region holding a line range added before it, which adds the region's other line
+      expect(resolveExcerpt(_FILE, 'L3+setup')).toEqual({ lines: [{ from: 3, to: 4 }] });
+      expect(resolveExcerpt(_FILE, 'setup+L3')).toEqual({ error: '"L3" adds no line the excerpt doesn\'t show already' });
+      expect(resolveExcerpt(_FILE, '!setup+!L3')).toEqual({ error: '"!L3" removes no line the excerpt shows' });
+      expect(resolveExcerpt(_FILE, '!L1-L10')).toEqual({ error: 'the selectors leave no line to show' });
+      expect(resolveExcerpt(_FILE, 'setup+!setup')).toEqual({ error: 'the selectors leave no line to show' });
+    });
+
+    it("Reports a selector's own error before a step that changes nothing", () => {
+      // D1041: a line past the end, not a removal of nothing; an empty region, not an addition of nothing
+      expect(resolveExcerpt(_FILE, 'L1-L5+!L11')).toEqual({ error: "line 11 is past the file's end (10 lines)" });
+      expect(resolveExcerpt('// #region a\n// #endregion\nx', 'L1-L3+a')).toEqual({ error: 'the region "a" at line 1 is empty' });
     });
 
     it('Refuses a line past the end, a missing region, a shared name and an empty region', () => {
@@ -199,25 +299,20 @@ describe('excerpts', () => {
       expect(resolveExcerpt('// #region a\n// #endregion', 'a')).toEqual({ error: 'the region "a" at line 1 is empty' });
     });
 
-    it('Refuses parts out of order, and overlapping ones', () => {
-      expect(resolveExcerpt(_FILE, 'demo-the-call+setup')).toEqual({ error: expect.stringContaining('comes before "demo-the-call"') });
-      expect(resolveExcerpt(_FILE, 'L8+L1')).toEqual({ error: expect.stringContaining('"L1" comes before "L8"') });
-      expect(resolveExcerpt(_FILE, 'L1-L3+L3')).toEqual({ error: '"L3" overlaps "L1-L3"' });
-      // A region holding a selected line range
-      expect(resolveExcerpt(_FILE, 'L3+setup')).toEqual({ error: '"setup" overlaps "L3"' });
-    });
-
     it('Requires a file a region is named in to balance, whichever region is named', () => {
       // D992: a stray start before, a stray end after, and a Markdown heading read as a start are reported, rather than shifting the excerpt
       expect(resolveExcerpt(`// #region stray\n${_FILE}`, 'setup')).toEqual({ error: expect.stringContaining('started at line 1 has no end') });
       expect(resolveExcerpt(`${_FILE}\n// end region of interest`, 'setup')).toEqual({ error: expect.stringContaining('end at line 11 has no start') });
       expect(resolveExcerpt(`# Region overview\n${_FILE}`, 'setup')).toEqual({ error: expect.stringContaining('started at line 1') });
+      // A removed region too (D1041)
+      expect(resolveExcerpt(`// #region stray\n${_FILE}`, '!setup')).toEqual({ error: expect.stringContaining('started at line 1 has no end') });
       // Line ranges alone never need it to
       expect(resolveExcerpt(`# Region overview\n${_FILE}`, 'L2')).toEqual({ lines: [{ from: 2, to: 2 }] });
     });
 
     it('Counts lines as splitLines() does, a byte order mark and carriage returns included', () => {
-      expect(resolveExcerpt('\uFEFF// #region a\r\nx\r\n// #endregion\r\n', 'a+L2')).toEqual({ error: '"L2" overlaps "a"' });
+      expect(resolveExcerpt('\uFEFF// #region a\r\nx\r\n// #endregion\r\n', 'a+L2')).toEqual({ error: '"L2" adds no line the excerpt doesn\'t show already' });
+      expect(resolveExcerpt('\uFEFF// #region a\r\nx\r\n// #endregion\r\n', '!L3')).toEqual({ lines: [{ from: 1, to: 2 }] });
       expect(resolveExcerpt('\uFEFF// #region a\r\nx\r\n// #endregion\r\n', 'a')).toEqual({ lines: [{ from: 2, to: 2 }] });
     });
 

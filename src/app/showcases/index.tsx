@@ -679,7 +679,7 @@ export interface SourceViewProps {
 
 /**
  * Renders a showcase's `source` view: the tab of the file it shows (its entry point's, or the file its marker names), highlighted as a code block
- * (a linked file fetched once shown), the excerpt alone where it has one, its lines dedented run by run (D1017), or why it can't be shown
+ * (a linked file fetched once shown), the excerpt alone where it has one, its lines dedented by the prefix they all share (D1017, D1032), or why it can't be shown
  * @param props Properties of the component
  * @returns The code block, or the message
  */
@@ -698,7 +698,7 @@ const _useFileStyles = makeStyles({
 
 /**
  * Renders a shown virtual file (a virtual file with no showcase adapter): its views alone, with no header bar or code pane; `source` as its
- * content, highlighted in its extension's language, as an ordinary code block, or its excerpt alone, dedented run by run
+ * content, highlighted in its extension's language, as an ordinary code block, or its excerpt alone, dedented by the prefix its lines share
  * @param props Properties of the component: the shown virtual file
  * @returns Its views
  */

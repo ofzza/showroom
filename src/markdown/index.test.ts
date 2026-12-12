@@ -228,6 +228,11 @@ describe('markdown', () => {
           ],
         },
       });
+      // D1040: a removal's "!" kept as written
+      expect(views('source#!dom+L3,source:./lib.ts#!L1-L2').marker?.views).toEqual([
+        { kind: 'source', selectors: '!dom+L3' },
+        { kind: 'source', path: './lib.ts', selectors: '!L1-L2' },
+      ]);
       expect(views('source,source,source#a,source#a').marker?.views).toEqual([
         'source',
         'source',
@@ -248,6 +253,9 @@ describe('markdown', () => {
       expect(error('source#L0')).toMatch(/^Line range "L0" names line 0; lines are numbered from 1 in "source#L0"/);
       expect(error('source#L16-L14')).toMatch(/^Line range "L16-L14" is reversed/);
       expect(error('source#a++b')).toMatch(/^Empty selector/);
+      expect(error('source#')).toContain('"#!<region>"');
+      expect(error('source#!')).toMatch(/^Empty selector "!"/);
+      expect(error('source#!L0')).toMatch(/^Line range "!L0" names line 0/);
       expect(error('source#Setup')).toMatch(/^Invalid region name "Setup"/);
       expect(error('demo#a')).toMatch(/^The view "demo" takes no excerpt, only "source" does: "demo#a"/);
       expect(error('markdown:a.md')).toMatch(/^Unknown view "markdown:a.md"/);
@@ -281,6 +289,9 @@ describe('markdown', () => {
       expect(formatView({ kind: 'source', path: 'docs/a.ts', excerpt: excerpt.excerpt }, 'docs/guide.md', 'docs/a.ts')).toBe('source#setup+L4');
       expect(formatView(excerpt, 'docs/guide.md', 'docs/a.ts')).toBe('source:../lib/b.ts#setup+L4');
       expect(formatView('none', 'docs/guide.md', 'docs/a.ts')).toBe('none');
+      expect(formatView({ kind: 'source', path: 'docs/a.ts', excerpt: { selectors: '!dom+L3', lines: [] } }, 'docs/guide.md', 'docs/a.ts')).toBe(
+        'source#!dom+L3',
+      );
     });
 
     it('Rejects invalid adapter names, options and keys', () => {

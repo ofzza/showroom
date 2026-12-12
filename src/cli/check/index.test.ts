@@ -1022,7 +1022,7 @@ describe('cli/check', () => {
   });
 
   describe('Source excerpts', () => {
-    // Source views naming other files and excerpts (S20, P32.1): resolved on the showcase-excerpts fixture (every form) and the
+    // Source views naming other files and excerpts (S20, P32.1), removals among them (P34): resolved on the showcase-excerpts fixture (every form) and the
     // showcase-excerpts-errors one (every resolution error, each at its marker's line), and on scratch copies for the files check never reads.
 
     /**
@@ -1047,6 +1047,9 @@ describe('cli/check', () => {
         ['demo/notes.txt#L2:2-2', 'demo'],
         ['widget.js#make:2-2', 'demo'],
         ['docs/guide.md#L1+L3:1-1,3-3', 'demo'],
+        // D1027, D1028: the whole file, a region removed with its start and end lines, a line added back; a line and a region next to it removed
+        ['demo/lib.js#!theme-helpers+L9:1-6,9-9,12-12', 'demo'],
+        ['demo/lib.js#!L1+!setup:6-12', 'demo'],
       ]);
       // Each file once, after include='s, a file include= lists keeping its place (D978, D991, D1001)
       expect(host!.showcases.map(({ include, tabs }) => ({ include, tabs }))).toEqual([
@@ -1059,6 +1062,8 @@ describe('cli/check', () => {
         { include: ['demo/notes.txt'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'demo/notes.txt' }, { kind: 'markdown' }] },
         { include: ['widget.js'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'widget.js' }] },
         { include: ['docs/guide.md'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'docs/guide.md' }] },
+        { include: ['demo/lib.js'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'demo/lib.js' }] },
+        { include: ['demo/lib.js'], tabs: [{ kind: 'source' }, { kind: 'file', path: 'demo/lib.js' }] },
       ]);
       expect(host!.virtualFiles.filter(({ named }) => named).map(({ path, views }) => [path, _written(views)])).toEqual([
         ['notes.css', ['notes.css#theme:2-4', 'markdown']],
@@ -1084,13 +1089,14 @@ describe('cli/check', () => {
         'README.md:5: The view "source:lib.js#L99" picks no lines of "lib.js": line 99 is past the file\'s end (8 lines)',
         'README.md:11: The view "source:lib.js#missing" picks no lines of "lib.js": no region is named "missing"',
         'README.md:17: The view "source:lib.js#empty" picks no lines of "lib.js": the region "empty" at line 7 is empty',
-        'README.md:23: The view "source:lib.js#b+a" picks no lines of "lib.js": "a" comes before "b" in the file; list the selectors in the file\'s order',
-        'README.md:29: The view "source:lib.js#a+L2" picks no lines of "lib.js": "L2" overlaps "a"',
+        'README.md:23: The view "source:lib.js#a+!b" picks no lines of "lib.js": "!b" removes no line the excerpt shows',
+        'README.md:29: The view "source:lib.js#a+L2" picks no lines of "lib.js": "L2" adds no line the excerpt doesn\'t show already',
         'README.md:35: The view "source:twice.js#same" picks no lines of "twice.js": 2 regions are named "same", at lines 1, 4',
         'README.md:41: The view "source:unbalanced.js#open" picks no lines of "unbalanced.js": the region started at line 1 has no end, so its regions can\'t be told apart',
         'README.md:47: The view "source:stray.js#a" picks no lines of "stray.js": the region end at line 4 has no start, so its regions can\'t be told apart',
         'README.md:53: The view "source:image.gif#L1" shows an excerpt of "image.gif", which isn\'t text or is larger than 1 MB, so the showroom can\'t show it',
         'README.md:71: The view "source#L2" picks no lines of "README.showcase-11.html": line 2 is past the file\'s end (1 line)',
+        'README.md:77: The view "source:lib.js#a+!a" picks no lines of "lib.js": the selectors leave no line to show',
       ]);
     });
 

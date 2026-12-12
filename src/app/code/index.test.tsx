@@ -387,16 +387,37 @@ describe('app/code', () => {
       );
     });
 
-    it('Dedents each run of shown lines by the whitespace prefix its lines share, adjacent parts as one run', () => {
-      // D1017: the first run shares 4 spaces, the second (two adjacent parts) 2 tabs; a blank line is ignored, and loses what it has of the prefix
-      const lines = ['    a', '      b', '  ', 'x', '\t\tc', '\t\t\td', '\t\te'];
+    it('Dedents every shown line by the whitespace prefix they all share, across elision rows', () => {
+      // D1032, D1035: one prefix for the whole view, 4 spaces here; a blank line is ignored, and loses what it has of the prefix
+      const lines = ['    a', '      b', '  ', 'x', '    c', '        d'];
       const rows = getExcerptRows(lines.length, [
         { from: 1, to: 3 },
-        { from: 5, to: 5 },
-        { from: 6, to: 7 },
+        { from: 5, to: 6 },
       ]);
-      expect(getRowDedents(lines, rows)).toEqual([4, 4, 2, 0, 2, 2, 2]);
-      expect(getExcerptText(lines, rows, getRowDedents(lines, rows))).toBe('a\n  b\n\nc\n\td\ne');
+      expect(getRowDedents(lines, rows)).toEqual([4, 4, 2, 0, 4, 4]);
+      expect(getExcerptText(lines, rows, getRowDedents(lines, rows))).toBe('a\n  b\n\nc\n    d');
+    });
+
+    it('Keeps a run indented deeper than the others indented under them', () => {
+      // A wrapper removed (D1032): the lines inside it keep their indentation under the lines around it
+      const lines = ['  return (', '    <Theme>', '      <div />', '    </Theme>', '  );'];
+      const rows = getExcerptRows(lines.length, [
+        { from: 1, to: 1 },
+        { from: 3, to: 3 },
+        { from: 5, to: 5 },
+      ]);
+      expect(getExcerptText(lines, rows, getRowDedents(lines, rows))).toBe('return (\n    <div />\n);');
+      // Runs indented with tabs and with spaces share nothing, so none is dedented
+      const mixed = ['\t\ta', 'x', '    b'];
+      expect(
+        getRowDedents(
+          mixed,
+          getExcerptRows(mixed.length, [
+            { from: 1, to: 1 },
+            { from: 3, to: 3 },
+          ]),
+        ),
+      ).toEqual([0, 0, 0]);
     });
 
     it('Matches tabs and spaces character by character, never assuming a tab width', () => {

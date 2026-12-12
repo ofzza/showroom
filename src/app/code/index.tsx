@@ -266,32 +266,20 @@ function _commonPrefix(a: string, b: string): string {
 }
 
 /**
- * Gets how many leading characters each row of a code block loses when dedented (D1017): each run of lines between elision rows (a whole file being
- * one run) loses the longest whitespace prefix, compared character by character, that all its lines not blank or whitespace-only start with; a
- * blank or whitespace-only line loses as much of that prefix as it has; elision rows lose nothing
+ * Gets how many leading characters each row of a code block loses when dedented (D1017, D1032): every line it shows, across its elision rows, loses
+ * the longest whitespace prefix, compared character by character, that all its lines not blank or whitespace-only start with; a blank or
+ * whitespace-only line loses as much of that prefix as it has; elision rows lose nothing
  * @param lines The file's lines (see splitLines())
  * @param rows The code block's rows (see getExcerptRows())
  * @returns The number of characters each row loses, by row
  */
 export function getRowDedents(lines: readonly string[], rows: readonly ExcerptRow[]): number[] {
-  const dedents = rows.map(() => 0);
-  const indent = (row: ExcerptRow): string => (row.kind === 'line' ? /^\s*/.exec(lines[row.line - 1] ?? '')![0] : '');
-  const blank = (row: ExcerptRow): boolean => row.kind === 'line' && !(lines[row.line - 1] ?? '').trim();
-  for (let start = 0; start < rows.length;) {
-    if (rows[start].kind !== 'line') {
-      start++;
-      continue;
-    }
-    let end = start;
-    while (end < rows.length && rows[end].kind === 'line') end++;
-    const run = rows.slice(start, end);
-    const prefix = run
-      .filter((row) => !blank(row))
-      .reduce<string | undefined>((shared, row) => (shared === undefined ? indent(row) : _commonPrefix(shared, indent(row))), undefined);
-    run.forEach((row, index) => (dedents[start + index] = prefix ? _commonPrefix(prefix, indent(row)).length : 0));
-    start = end;
-  }
-  return dedents;
+  const indent = (line: number): string => /^\s*/.exec(lines[line - 1] ?? '')![0];
+  const shown = rows.flatMap((row) => (row.kind === 'line' ? [row.line] : []));
+  const prefix = shown
+    .filter((line) => (lines[line - 1] ?? '').trim())
+    .reduce<string | undefined>((shared, line) => (shared === undefined ? indent(line) : _commonPrefix(shared, indent(line))), undefined);
+  return rows.map((row) => (row.kind === 'line' && prefix ? _commonPrefix(prefix, indent(row.line)).length : 0));
 }
 
 /**
@@ -346,7 +334,7 @@ export interface CodeBlockProps {
    */
   excerpt?: readonly { from: number; to: number }[];
   /**
-   * True to dedent its lines, run by run (see getRowDedents()), which its children hold dedented already (see rehypeExcerpt()); false by default
+   * True to dedent its lines, all by one shared prefix (see getRowDedents()), which its children hold dedented already (see rehypeExcerpt()); false by default
    */
   dedent?: boolean;
 }

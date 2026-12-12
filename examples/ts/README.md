@@ -28,6 +28,12 @@ The same countdown, shown by its story alone: [`countdown.ts`](./demo/countdown.
 
 [The countdown's story](./demo/countdown.ts 'showcase=ts block view=source#countdown,demo include=markdown')
 
+## The countdown without its DOM
+
+The same countdown again, this time shown by everything but its scaffolding: [`countdown.ts`](./demo/countdown.ts) also wraps the lines building the page's DOM, and `tick`, which writes the time left into it, in a region, `// #region dom` to `// #endregion`, and the marker's `view=source#!dom,demo` shows the whole file without that region, its start and end lines included. A selector after a `!` removes its lines rather than adding them, so as the file grows, the excerpt shows the new lines without its marker changing. Only the region named loses its start and end lines: the `countdown` region's stay, as written. Its marker is `showcase=ts block view=source#!dom,demo include=markdown`.
+
+[The countdown without its DOM](./demo/countdown.ts 'showcase=ts block view=source#!dom,demo include=markdown')
+
 ## Durations
 
 A code block showcase, importing the library by relative paths from this documentation file's folder, shown by the `ts` showcase adapter's default views: its code, then its console, where everything it logs shows.

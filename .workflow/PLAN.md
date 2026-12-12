@@ -353,7 +353,7 @@ None (_`D61`_).
 
 ## Removing lines from excerpts
 
-- _`P34`_ Removing lines from excerpts (approved 2026-11-30): _`S20`_ as revised by _`R73`_ (SPEC-S20-source-excerpts.md), `!` selectors applied left to right, and a `source` view dedented as a whole; one segment. [See Removing lines from excerpts](./PLAN-P34-excerpt-removal.md)
+- _`P34`_ Removing lines from excerpts (approved 2026-11-30; implemented 2026-12-12): _`S20`_ as revised by _`R73`_ (SPEC-S20-source-excerpts.md), `!` selectors applied left to right, and a `source` view dedented as a whole; one segment. [See Removing lines from excerpts](./PLAN-P34-excerpt-removal.md)
 
 ## Known open issues
 

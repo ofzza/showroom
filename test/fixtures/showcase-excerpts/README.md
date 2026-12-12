@@ -50,3 +50,15 @@ An excerpt of a documentation file:
 ```html showcase view=source:docs/guide.md#L1+L3,demo
 <p>Guide</p>
 ```
+
+Removing lines: a file without a region, one of its lines added back:
+
+```html showcase view=source:demo/lib.js#!theme-helpers+L9,demo
+<p>Removed</p>
+```
+
+Removing a line, then a region right after it:
+
+```html showcase view=source:demo/lib.js#!L1+!setup,demo
+<p>Removed twice</p>
+```

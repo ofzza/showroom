@@ -416,7 +416,7 @@ function _parseViews(value: string): { views: ShowcaseMarkerView[] } | { error: 
     }
     if (hash >= 0) {
       const selectors = raw.slice(hash + 1);
-      if (!selectors) return { error: `"${raw}" has no selectors after "#": use "#L<n>-L<m>" or "#<region>", joined by "+"` };
+      if (!selectors) return { error: `"${raw}" has no selectors after "#": use "#L<n>-L<m>", "#<region>" or, removing lines, "#!<region>", joined by "+"` };
       const parsed = parseSelectors(selectors);
       if ('error' in parsed) return { error: `${parsed.error} in "${raw}"` };
       view.selectors = selectors;
