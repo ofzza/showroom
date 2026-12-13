@@ -4,8 +4,13 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Breaking changes
+
+- **The `overlays` key is renamed `overlay`**: a marker opting into overlays over the page (see README.md › Overlays over the page) says `overlay`, and `overlays` is an unknown key, an error of `check`. `Showcase.overlays: true` is replaced by `Showcase.overlay`, the setting in force (a breaking change of exported types).
+
 ### Added
 
+- **The `overlay` setting**: `showroom.json`'s `overlay` (`"auto"` by default, `"all"`, or a CSS selector), and a marker's own (`overlay=auto`, `overlay=all`, `overlay=<selector>`), say which elements only place a showcase's overlays, never overlays themselves: only what they hold is drawn over the page. `auto` passes over a top-layer element covering the viewport and painting nothing (Angular CDK 22's popover container), and any other absolutely positioned element painting nothing and holding no text; `all` counts every box, as before.
 - **Removing lines from source excerpts**: a selector after a `!` removes its lines instead of adding them (`view=source#!boilerplate`, `!L3`, `!L3-L5`), a removed region taking its start and end lines with it; the selectors are steps, applied left to right, starting from the whole file when the first one removes lines, so a file can be shown without its scaffolding, and a later step can add back part of what an earlier one removed (`source#!setup+L12`); a step that changes nothing is an error (see README.md › Source excerpts).
 
 ### Changed
@@ -13,6 +18,10 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 - **Source excerpts' selectors may come in any order and overlap**: they are no longer refused out of the file's order or overlapping, as each is a step adding or removing lines; an excerpt that worked before picks the same lines.
 - **`source` views are dedented as a whole**: every line a `source` view shows loses the leading whitespace they all share, no longer each run between its `⋯` rows on its own, so the lines inside a wrapper left out stay indented under the lines around it.
 - **`ShowcaseExcerpt.lines` holds runs of consecutive lines** (experimental API): adjacent selectors (`L1-L3+L4-L5`) give one run where they gave two, and `ShowcaseExcerpt.selectors` may hold `!` (see README.md › Custom showcase adapters (experimental)).
+
+### Fixed
+
+- **Angular CDK 22's overlays no longer cover the page below their showcase**: with the `overlay` key, CDK's popover container, which fills the viewport, was drawn over the page as an overlay of its own, the showcase frame's background hiding the page below it; now only its pane is.
 
 ## 0.1.0-alpha.7 (2026-11-29)
 

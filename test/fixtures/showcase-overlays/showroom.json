@@ -1,1 +1,1 @@
-{ "stack": "typescript", "project": { "sourceRoot": "." } }
+{ "stack": "typescript", "project": { "sourceRoot": ".", "documentation": ["errors.md"] }, "overlay": ".popover-container" }

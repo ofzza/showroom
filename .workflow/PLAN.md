@@ -357,7 +357,7 @@ None (_`D61`_).
 
 ## The `overlay` key and setting
 
-- _`P35`_ The `overlay` key and setting (approved 2026-12-12): _`S19`_ (SPEC-S19-overlays.md) as revised by _`R74`_, the marker key `overlays` renamed `overlay` and given a value, `showroom.json`'s `overlay` (`auto`, `all` or a selector) deciding what is never an overlay itself, from blox's CDK 22 popover host; one segment. [See The `overlay` key and setting](./PLAN-P35-overlay-setting.md)
+- _`P35`_ The `overlay` key and setting (approved 2026-12-12; implemented 2026-12-13): _`S19`_ (SPEC-S19-overlays.md) as revised by _`R74`_, the marker key `overlays` renamed `overlay` and given a value, `showroom.json`'s `overlay` (`auto`, `all` or a selector) deciding what is never an overlay itself, from blox's CDK 22 popover host; one segment. [See The `overlay` key and setting](./PLAN-P35-overlay-setting.md)
 
 ## Known open issues
 

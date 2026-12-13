@@ -273,7 +273,7 @@ describe('app/showcases', () => {
     });
 
     describe('Overlays over the page', () => {
-      // A showcase opted in (`overlays`) gets `overlays=1` in its URL; with an overhang (given as the starting one, as no message comes in the
+      // A showcase opted in (`overlay`) gets `overlay=<setting>` in its URL; with an overhang (given as the starting one, as no message comes in the
       // server-side rendering), its iframe is as high as its whole page, pulled back by negative margins, clipped, and its box raised (S19 and P25 in
       // .workflow/). The registry, the relay and the stacking are checked in a browser by the user.
 
@@ -285,13 +285,13 @@ describe('app/showcases', () => {
        * @param props The showcase's opt-in, and the showcase frame's properties
        * @returns The rendered HTML
        */
-      const renderOut = (props: { overlays?: boolean; initialOverhang?: ShownOverhang; overhang?: boolean; hidden?: boolean; minHeight?: number }) =>
+      const renderOut = (props: { overlay?: false | string; initialOverhang?: ShownOverhang; overhang?: boolean; hidden?: boolean; minHeight?: number }) =>
         renderToString(
           <SSRProvider>
             <FluentProvider theme={webLightTheme}>
               <ThemeContext.Provider value="light">
                 <ShowcaseFrame
-                  showcase={props.overlays === false ? showcase : { ...showcase, overlays: true }}
+                  showcase={props.overlay === false ? showcase : { ...showcase, overlay: props.overlay ?? 'auto' }}
                   initialOverhang={props.initialOverhang ?? below}
                   overhang={props.overhang}
                   hidden={props.hidden}
@@ -328,7 +328,8 @@ describe('app/showcases', () => {
 
       it('Renders an opted-in showcase frame with its overlays out, its box raised', () => {
         const html = renderOut({});
-        expect(html).toContain('&amp;theme=light&amp;overlays=1');
+        expect(html).toContain('&amp;theme=light&amp;overlay=auto');
+        expect(renderOut({ overlay: '.a+.b' })).toContain('&amp;overlay=.a%2B.b');
         expect(html).toContain('height:400px');
         expect(html).toContain('margin-bottom:-289px');
         expect(html).toContain('clip-path:path(');
@@ -337,13 +338,13 @@ describe('app/showcases', () => {
       });
 
       it('Keeps its overlays in when not opted in, hidden, collapsed, or with nothing out', () => {
-        const optedOut = renderOut({ overlays: false });
-        expect(optedOut).not.toContain('overlays=1');
+        const optedOut = renderOut({ overlay: false });
+        expect(optedOut).not.toContain('overlay=');
         const hidden = renderOut({ hidden: true });
-        expect(hidden).not.toContain('overlays=1');
+        expect(hidden).not.toContain('overlay=');
         // Collapsed in the showcase sidebar: still opted in, its overlays kept in (D924)
         const collapsed = renderOut({ overhang: false });
-        expect(collapsed).toContain('overlays=1');
+        expect(collapsed).toContain('overlay=auto');
         const inside = renderOut({ initialOverhang: { height: 111, offset: 0, flow: 111, boxes: [], open: true } });
         for (const html of [optedOut, hidden, collapsed, inside]) {
           expect(html).not.toContain('margin-bottom');

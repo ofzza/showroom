@@ -28,10 +28,10 @@ export const SHOWROOM_MESSAGE_SOURCE = 'showroom';
 export const THEME_PARAMETER = 'theme';
 
 /**
- * Name of the query parameter of a showcase frame's URL opting it into overlays over the page (`?overlays=1`), for a showcase whose marker has the
- * `overlays` key
+ * Name of the query parameter of a showcase frame's URL opting it into overlays over the page, for a showcase whose marker has the `overlay` key: its
+ * value is the `overlay` setting in force (`?overlay=auto`, `?overlay=all`, or a selector, encoded), an empty one taken as `auto`
  */
-export const OVERLAYS_PARAMETER = 'overlays';
+export const OVERLAY_PARAMETER = 'overlay';
 
 /**
  * Attribute the frame script sets on a showcase frame's `<html>` to the current theme, for the showcase's `[data-showroom-theme=dark]` selectors
@@ -279,11 +279,12 @@ export function createOutsidePointerMessage(phase: PressPhase, x: number, y: num
  * Gets the URL of a showcase frame, with its initial theme, and opted into overlays over the page where asked
  * @param url URL of the showcase frame's page, with or without a query (e.g. its hash)
  * @param theme The initial theme
- * @param overlays True to opt the showcase frame into overlays over the page
- * @returns The URL with the theme (and `overlays=1`) added to its query
+ * @param overlay The `overlay` setting in force, to opt the showcase frame into overlays over the page; left out otherwise
+ * @returns The URL with the theme (and `overlay=<setting>`, encoded) added to its query
  */
-export function getThemedFrameUrl(url: string, theme: FrameTheme, overlays = false): string {
-  return `${url}${url.includes('?') ? '&' : '?'}${THEME_PARAMETER}=${theme}${overlays ? `&${OVERLAYS_PARAMETER}=1` : ''}`;
+export function getThemedFrameUrl(url: string, theme: FrameTheme, overlay?: string): string {
+  const opted = overlay === undefined ? '' : `&${OVERLAY_PARAMETER}=${encodeURIComponent(overlay)}`;
+  return `${url}${url.includes('?') ? '&' : '?'}${THEME_PARAMETER}=${theme}${opted}`;
 }
 
 // #endregion
@@ -311,9 +312,9 @@ export interface FrameScriptConstants {
    */
   themeAttribute: string;
   /**
-   * See OVERLAYS_PARAMETER
+   * See OVERLAY_PARAMETER
    */
-  overlaysParameter: string;
+  overlayParameter: string;
   /**
    * See MAX_REPEATED_GROWTHS
    */
@@ -344,7 +345,7 @@ export const FRAME_SCRIPT_CONSTANTS: FrameScriptConstants = {
   showroomSource: SHOWROOM_MESSAGE_SOURCE,
   themeParameter: THEME_PARAMETER,
   themeAttribute: THEME_ATTRIBUTE,
-  overlaysParameter: OVERLAYS_PARAMETER,
+  overlayParameter: OVERLAY_PARAMETER,
   maxRepeatedGrowths: MAX_REPEATED_GROWTHS,
   consoleLevels: CONSOLE_LEVELS,
   consoleMaxLines: CONSOLE_MAX_LINES,
@@ -359,7 +360,9 @@ export const FRAME_SCRIPT_CONSTANTS: FrameScriptConstants = {
  * every CONSOLE_FLUSH_MS, and at once on `pagehide`. Values are formatted readably: strings as they are, an `Error` as its stack, objects and arrays
  * as indented JSON (`[Circular]` for cycles, `BigInt`s, `Map`s, `Set`s, DOM nodes and functions described), and anything else by `String()`. Once
  * the document is loaded, it posts `ready`, and `resize` whenever its content's height changes, absolutely positioned content (overlays) included,
- * re-measured at most once per animation frame; growth by the same amount again and again stops being reported. It is inlined into each showcase
+ * re-measured at most once per animation frame; growth by the same amount again and again stops being reported. Opted into overlays over the page
+ * (the URL's `overlay`, the setting in force), it also reports its overhang and the open top-layer elements, measuring an element that only places
+ * overlays through what it holds (see OVERLAY_PARAMETER). It is inlined into each showcase
  * frame page as its source text, so it references no outer names: everything it uses comes from `window`, and its constants from its argument.
  * @param constants The frame script's constants
  */
@@ -372,11 +375,12 @@ export function frameScript(constants: FrameScriptConstants): void {
     root.setAttribute(constants.themeAttribute, theme);
     root.style.colorScheme = theme;
   };
-  let overlaysOn = false;
+  // The `overlay` setting in force, opted into overlays over the page: `auto`, `all` or a selector; undefined otherwise
+  let overlay: string | undefined;
   try {
     const query = new window.URLSearchParams(window.location.search);
     applyTheme(query.get(constants.themeParameter));
-    overlaysOn = query.get(constants.overlaysParameter) === '1';
+    if (query.has(constants.overlayParameter)) overlay = query.get(constants.overlayParameter) || 'auto';
   } catch (_err) {
     // A page without a readable location keeps the default theme, and isn't opted into overlays over the page
   }
@@ -498,6 +502,21 @@ export function frameScript(constants: FrameScriptConstants): void {
 
   // #endregion
 
+  // #region Overlay setting
+
+  // A selector is tried once: one the browser rejects is warned about in the console panel, and every box counts from then on (D1051, D1073)
+  const overlayOn = overlay !== undefined;
+  if (overlay !== undefined && overlay !== 'auto' && overlay !== 'all') {
+    try {
+      window.document.querySelectorAll(overlay);
+    } catch (err) {
+      console.warn(`showroom: the overlay selector "${overlay}" is not valid, so every box counts: ${(err as Error)?.message ?? String(err)}`);
+      overlay = 'all';
+    }
+  }
+
+  // #endregion
+
   // #region Theme and height
 
   window.addEventListener('message', (event: MessageEvent) => {
@@ -508,6 +527,11 @@ export function frameScript(constants: FrameScriptConstants): void {
       if (typeof data.x === 'number' && Number.isFinite(data.x) && typeof data.y === 'number' && Number.isFinite(data.y)) replay(data.phase, data.x, data.y);
     }
   });
+
+  // A box, in pixels from the viewport's top left; and an overlay found, with its box, and whether it is held by an open top-layer element, so never
+  // pushes the page down (D907)
+  type Box = { top: number; bottom: number; left: number; right: number };
+  type Found = { element: Element; rect: Box; topLayer?: boolean };
 
   // Gets an element's computed style, once per measure
   let styles = new Map<Element, CSSStyleDeclaration>();
@@ -534,18 +558,23 @@ export function frameScript(constants: FrameScriptConstants): void {
     return null;
   };
 
-  // Checks if the browser clips an absolutely positioned element: an ancestor from its containing block upward, below `<body>` (whose overflow is
+  // Gets how the browser clips an absolutely positioned element: by an ancestor from its containing block upward, below `<body>` (whose overflow is
   // the viewport's), whose vertical overflow isn't visible; an absolutely positioned ancestor goes on from its own containing block, and a fixed one
-  // escapes every ancestor above it
-  const isClipped = (element: Element, body: HTMLElement) => {
+  // escapes every ancestor above it. True when clipped (it never sticks out, so it needs no room); else the box a passed-through clipping ancestor
+  // clips it to, as that ancestor is no overlay itself (D1073); undefined when nothing clips it
+  const clipOf = (element: Element, body: HTMLElement): true | Box | undefined => {
+    let box: Box | undefined;
     let ancestor = containingBlock(element, body);
     while (ancestor && ancestor !== body) {
       const style = styleOf(ancestor);
-      if (style.overflowY && style.overflowY !== 'visible') return true;
-      if (style.position === 'fixed') return false;
+      if (style.overflowY && style.overflowY !== 'visible') {
+        if (!isPassedThrough(ancestor)) return true;
+        box = intersect(ancestor.getBoundingClientRect(), box);
+      }
+      if (style.position === 'fixed') return box;
       ancestor = style.position === 'absolute' ? containingBlock(ancestor, body) : ancestor.parentElement;
     }
-    return false;
+    return box;
   };
 
   // Checks if an element is inside a fixed layer: it or an ancestor below `<body>` is fixed (an overlay container, a modal's root)
@@ -606,6 +635,124 @@ export function frameScript(constants: FrameScriptConstants): void {
     return { rect, natural, shown: rect.height };
   };
 
+  // Gets the part of a box inside another, if given
+  const intersect = (rect: Box, clip: Box | undefined): Box =>
+    clip
+      ? {
+          top: Math.max(rect.top, clip.top),
+          bottom: Math.min(rect.bottom, clip.bottom),
+          left: Math.max(rect.left, clip.left),
+          right: Math.min(rect.right, clip.right),
+        }
+      : { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+  const isEmpty = (rect: Box) => !(rect.right - rect.left > 0 && rect.bottom - rect.top > 0);
+
+  // Checks if a box fills the viewport: the document's client area (without its scrollbars), within 1 px
+  const fillsViewport = (rect: Box) => {
+    const width = root.clientWidth || window.innerWidth;
+    const height = root.clientHeight || window.innerHeight;
+    return rect.top <= 1 && rect.left <= 1 && rect.right >= width - 1 && rect.bottom >= height - 1;
+  };
+
+  // Gets a computed colour's alpha, in any syntax: 0 for `transparent`, a fourth comma-separated argument, or the part after `/`; 1 otherwise
+  const alphaOf = (color: string | undefined) => {
+    const value = (color || '').trim();
+    if (!value || value === 'transparent') return 0;
+    const open = value.indexOf('(');
+    if (open < 0) return 1;
+    const inner = value.slice(open + 1, value.lastIndexOf(')') < 0 ? undefined : value.lastIndexOf(')'));
+    const slash = inner.lastIndexOf('/');
+    const parts = inner.split(',');
+    const alpha = slash >= 0 ? inner.slice(slash + 1).trim() : parts.length === 4 ? parts[3].trim() : undefined;
+    if (alpha === undefined) return 1;
+    const number = parseFloat(alpha);
+    if (Number.isNaN(number)) return 1;
+    return alpha.endsWith('%') ? number / 100 : number;
+  };
+
+  // Checks if an element paints nothing itself (D1063): no background colour or image, no border, no outline, no box shadow, backdrop filter,
+  // filter or mask
+  const paintsNothing = (element: Element) => {
+    const style = styleOf(element) as unknown as Record<string, string | undefined>;
+    const none = (value: string | undefined) => !value || value === 'none';
+    const lineless = (kind: string | undefined, width: string | undefined, color: string | undefined) =>
+      !kind || kind === 'none' || kind === 'hidden' || px(width) === 0 || alphaOf(color) === 0;
+    return (
+      alphaOf(style.backgroundColor) === 0 &&
+      none(style.backgroundImage) &&
+      ['Top', 'Right', 'Bottom', 'Left'].every((side) => lineless(style[`border${side}Style`], style[`border${side}Width`], style[`border${side}Color`])) &&
+      lineless(style.outlineStyle, style.outlineWidth, style.outlineColor) &&
+      none(style.boxShadow) &&
+      none(style.backdropFilter) &&
+      none(style.filter) &&
+      none(style.maskImage)
+    );
+  };
+
+  // Checks if an element holds text of its own: a text node with more than whitespace among its children
+  const holdsText = (element: Element) =>
+    Array.from(element.childNodes || []).some((node) => node.nodeType === 3 && (node.textContent || '').trim().length > 0);
+
+  // The open top-layer elements of the current measure, opted into overlays over the page
+  let layer = new Set<Element>();
+
+  // Checks if an element only places overlays, and is never an overlay itself (D1048, D1063, D1073): opted into overlays over the page, an
+  // absolutely positioned or open top-layer element (or one of their children, gone through) that the setting picks: with `all`, none; with a
+  // selector, those it matches; with `auto`, an open top-layer element filling the viewport and painting nothing, or any other element painting
+  // nothing and holding no text. A picker, which has no element of its own, never is
+  let passed = new Map<Element, boolean>();
+  const passesThrough = (element: Element) => {
+    if (!overlayOn || overlay === 'all') return false;
+    const topLayer = layer.has(element);
+    if (topLayer && element.tagName === 'SELECT') return false;
+    let result = passed.get(element);
+    if (result !== undefined) return result;
+    if (overlay !== 'auto') {
+      try {
+        result = element.matches(overlay as string);
+      } catch (_err) {
+        result = false;
+      }
+    } else {
+      // A replaced element (an image, a form control) paints its content
+      const replaced = /^(IMG|SVG|VIDEO|AUDIO|CANVAS|IFRAME|OBJECT|EMBED|INPUT|TEXTAREA|SELECT|PROGRESS|METER)$/.test((element.tagName || '').toUpperCase());
+      result = !replaced && paintsNothing(element) && (topLayer ? fillsViewport(element.getBoundingClientRect()) : !holdsText(element));
+    }
+    passed.set(element, result);
+    return result;
+  };
+
+  // Checks if an ancestor clipping an overlay is passed through: only an absolutely positioned or open top-layer element can be
+  const isPassedThrough = (element: Element) => (styleOf(element).position === 'absolute' || layer.has(element)) && passesThrough(element);
+
+  // Goes through a passed-through element's children, as overlays of their own (D1073): nothing when the element doesn't show (`display: none`, or a
+  // clip), and with `visibility: hidden`, only the children setting `visibility: visible`; a fixed child never, and an absolutely positioned or
+  // open top-layer one left to their own scans; a `display: contents` child looked through; a child passed through too, or filling the viewport
+  // inside a fixed layer (a backdrop), gone through the same way; any other that shows, observed and measured, clipped to the element's box when
+  // its overflow isn't visible
+  const measureThrough = (element: Element, body: HTMLElement, topLayer: boolean, clip: Box | undefined, into: Found[]) => {
+    const style = styleOf(element);
+    if (style.display === 'none' || (style.clip && style.clip !== 'auto')) return;
+    const hidden = style.visibility === 'hidden';
+    const clips = style.display !== 'contents' && [style.overflowX, style.overflowY].some((value) => value && value !== 'visible');
+    const inner = clips ? intersect(element.getBoundingClientRect(), clip) : clip;
+    for (const child of Array.from(element.children || [])) {
+      const childStyle = styleOf(child);
+      if (childStyle.position === 'fixed' || childStyle.position === 'absolute' || layer.has(child)) continue;
+      if (childStyle.display === 'none' || (childStyle.clip && childStyle.clip !== 'auto')) continue;
+      const rect = child.getBoundingClientRect();
+      if (childStyle.display === 'contents' || passesThrough(child) || (fillsViewport(rect) && inFixedLayer(child, body))) {
+        measureThrough(child, body, topLayer, inner, into);
+        continue;
+      }
+      if (childStyle.visibility === 'hidden' || (hidden && childStyle.visibility !== 'visible')) continue;
+      const box = intersect(rect, inner);
+      if (isEmpty(box)) continue;
+      observe(child);
+      into.push({ element: child, rect: box, topLayer });
+    }
+  };
+
   // The room each open top-layer element needed so far, held while it stays open, so the frame never see-saws as the browser places it anew
   let held = new Map<Element, number>();
 
@@ -618,9 +765,11 @@ export function frameScript(constants: FrameScriptConstants): void {
     observer.observe(element);
   };
 
-  // The overlays of the last measure; and, opted into overlays over the page, how far the page is pushed down for overlays reaching above its top,
-  // the overlays that caused it (the push is reset once none of them shows), and `<html>`'s own top padding before it
+  // The overlays of the last measure, and those a press can land in (without the open top-layer elements passed through, D1062); and, opted into
+  // overlays over the page, how far the page is pushed down for overlays reaching above its top, the overlays that caused it (the push is reset once
+  // none of them shows), and `<html>`'s own top padding before it
   let overlays: Element[] = [];
+  let inside: Element[] = [];
   let offset = 0;
   let pushers: Element[] = [];
   let ownPadding: string | undefined;
@@ -659,24 +808,40 @@ export function frameScript(constants: FrameScriptConstants): void {
       const childBottom = child.getBoundingClientRect().bottom + (parseFloat(childStyle.marginBottom) || 0);
       flow = Math.max(flow, childBottom + below);
     }
-    const found: { element: Element; rect: DOMRect }[] = [];
+    // Opted into overlays over the page, the open top-layer elements are judged as such, whatever their position
+    passed = new Map();
+    layer = new Set(overlayOn ? openTopLayer() : []);
+    const found: Found[] = [];
     for (const element of Array.from(body.getElementsByTagName('*'))) {
       const elementStyle = styleOf(element);
-      if (elementStyle.position !== 'absolute' || elementStyle.display === 'none' || elementStyle.visibility === 'hidden') continue;
-      // A clip is the visually hidden pattern, and an empty box shows nothing (a portal's own node)
+      if (elementStyle.position !== 'absolute' || elementStyle.display === 'none' || layer.has(element)) continue;
+      // A clip is the visually hidden pattern
       if (elementStyle.clip && elementStyle.clip !== 'auto') continue;
+      const clip = clipOf(element, body);
+      if (clip === true) continue;
+      // An element that only places overlays is never one itself: what it holds is (D1048)
+      if (passesThrough(element)) {
+        measureThrough(element, body, false, clip, found);
+        continue;
+      }
+      if (elementStyle.visibility === 'hidden') continue;
+      // An empty box shows nothing (a portal's own node)
       const rect = element.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0) || isClipped(element, body)) continue;
+      if (!(rect.width > 0 && rect.height > 0)) continue;
+      const box = intersect(rect, clip);
+      if (isEmpty(box)) continue;
       // A backdrop fills the viewport inside a fixed layer: judged by its size alone, it would follow the frame's own height
       const fills = rect.top <= 0 && rect.left <= 0 && rect.right >= window.innerWidth && rect.bottom >= window.innerHeight;
       if (fills && inFixedLayer(element, body)) continue;
       observe(element);
-      found.push({ element, rect });
+      found.push({ element, rect: box });
     }
     overlays = found.map(({ element }) => element);
-    if (overlaysOn) {
-      // Pushes the page down by what reaches above its top, measuring again once it moved; or back, once none of what caused it shows
-      const above = found.filter(({ rect }) => rect.top + scroll < 0);
+    inside = overlays;
+    if (overlayOn) {
+      // Pushes the page down by what reaches above its top, measuring again once it moved; or back, once none of what caused it shows; what an open
+      // top-layer element holds never pushes, as it is placed against the viewport
+      const above = found.filter(({ rect, topLayer }) => !topLayer && rect.top + scroll < 0);
       if (above.length) {
         pushers = [...pushers, ...above.map(({ element }) => element)];
         push(offset - Math.min(...above.map(({ rect }) => rect.top + scroll)));
@@ -691,11 +856,12 @@ export function frameScript(constants: FrameScriptConstants): void {
       }
     }
     // Opted into overlays over the page, the open top-layer elements, each needing the viewport's height, plus how far it sticks out above and
-    // below it, plus how much the browser squeezes it (a squeezed one's box tells nothing of its place)
-    const layered: { element: Element; rect: { top: number; bottom: number; left: number; right: number }; room: number }[] = [];
-    if (overlaysOn) {
+    // below it, plus how much the browser squeezes it (a squeezed one's box tells nothing of its place). One passed through keeps its room and stays
+    // open, but its box is no overlay's: what it holds is measured instead (D1062)
+    const layered: { element: Element; rect: Box; room: number; through: boolean }[] = [];
+    if (overlayOn) {
       const room = new Map<Element, number>();
-      for (const element of openTopLayer()) {
+      for (const element of layer) {
         const box = topLayerBox(element);
         if (!box) continue;
         const { rect, natural, shown } = box;
@@ -703,10 +869,13 @@ export function frameScript(constants: FrameScriptConstants): void {
         const over = squeeze ? 0 : Math.max(0, -rect.top) + Math.max(0, rect.bottom - window.innerHeight);
         const needed = Math.max(held.get(element) ?? 0, Math.ceil(scroll + window.innerHeight + over + squeeze));
         room.set(element, needed);
-        layered.push({ element, rect, room: needed });
+        const through = passesThrough(element);
+        if (through) measureThrough(element, body, true, undefined, found);
+        layered.push({ element, rect, room: needed, through });
       }
       held = room;
-      overlays = [...overlays, ...layered.map(({ element }) => element)];
+      overlays = [...found.map(({ element }) => element), ...layered.map(({ element }) => element)];
+      inside = [...found.map(({ element }) => element), ...layered.filter(({ through }) => !through).map(({ element }) => element)];
     }
     styles = new Map();
     const content = Math.max(0, Math.ceil(flow + scroll));
@@ -726,11 +895,11 @@ export function frameScript(constants: FrameScriptConstants): void {
       }
     }
     const report: Record<string, unknown> = { type: 'resize', height: last };
-    if (overlaysOn) {
-      const reach = (rect: { top: number; bottom: number }) => rect.top + scroll < offset || Math.ceil(rect.bottom + scroll) > content;
+    if (overlayOn) {
+      const reach = (rect: Box) => rect.top + scroll < offset || Math.ceil(rect.bottom + scroll) > content;
       report.offset = offset;
       report.flow = Math.min(content, last);
-      report.boxes = [...found, ...layered]
+      report.boxes = [...found, ...layered.filter(({ through }) => !through)]
         .filter(({ rect }) => reach(rect))
         .map(({ rect }) => ({
           left: Math.floor(rect.left),
@@ -770,7 +939,7 @@ export function frameScript(constants: FrameScriptConstants): void {
   // Checks if an element is safe to press as "outside": in no overlay, and the page itself or inside a fixed layer (a backdrop), never its content
   const isSafe = (element: Element | null): element is Element => {
     const body = window.document.body;
-    if (!element || !body || overlays.some((overlay) => overlay.contains(element))) return false;
+    if (!element || !body || inside.some((found) => found.contains(element))) return false;
     if (element === body || element === root) return true;
     styles = new Map();
     const safe = inFixedLayer(element, body);
@@ -783,7 +952,7 @@ export function frameScript(constants: FrameScriptConstants): void {
   // safe to press (else on `<body>`), always at a point inside the viewport
   let pressed: { target: Element; x: number; y: number } | undefined;
   const replay = (phase: 'down' | 'click', x: number, y: number) => {
-    if (!overlaysOn || !window.document.body) return;
+    if (!overlayOn || !window.document.body) return;
     if (phase === 'down' || !pressed) {
       if (!overlays.length) return;
       const right = Math.max(0, window.innerWidth - 1);
@@ -879,7 +1048,7 @@ export function frameScript(constants: FrameScriptConstants): void {
     window.document.addEventListener('transitionend', schedule, true);
     window.document.addEventListener('animationend', schedule, true);
     // Opted into overlays over the page, a popover or a dialog opening or closing (D1026); a picker fires nothing but its focus moving
-    if (overlaysOn) {
+    if (overlayOn) {
       for (const type of ['toggle', 'focusin', 'focusout']) window.document.addEventListener(type, schedule, true);
     }
     measure();

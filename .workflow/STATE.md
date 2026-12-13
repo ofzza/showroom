@@ -2,11 +2,11 @@
 
 ## Next session: start here
 
-- **Stage:** _`P33`_ top-layer elements in showcase frames implemented 2026-11-29 ([PLAN-P33-top-layer.md](./PLAN-P33-top-layer.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1076`_, _`S21`_, _`P36`_, _`O152`_, _`L25`_, _`R79`_, _`H1`_, _`K34`_
+- **Stage:** _`P35`_ the `overlay` key and setting implemented 2026-12-13 ([PLAN-P35-overlay-setting.md](./PLAN-P35-overlay-setting.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Next free:** _`D1077`_, _`S21`_, _`P36`_, _`O152`_, _`L25`_, _`R79`_, _`H1`_, _`K34`_
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** implement _`P35`_ ([PLAN-P35-overlay-setting.md](./PLAN-P35-overlay-setting.md)) when the user says so; after it, blox renames its markers to `overlay` and the user checks blox's `select` page (_`D1059`_). _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
+- **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
 
 ## Open questions
 
@@ -14,6 +14,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/p35-impl-format/` (the `AGENTS.md` formatting backups), `ci-p35-unit.log`, `ci-p35.log`; ask before deleting them.
 - `./.workflow/.temp/p35-draft/` (formatting backups), `review-p35/` (the review's record and snapshots) and `questions-p35/` (its questions); ask before deleting them.
 - `./.workflow/.temp/test-gitignore-format/` (formatting backups) and `ci-test-gitignore.log`, `build-p34.log`, `serve-dogfood-p34.log`; ask before deleting them.
 - `./.workflow/.temp/ci-p34.log`, `p34-format/` (formatting backups); ask before deleting them.
@@ -81,7 +82,7 @@
 ## Running
 
 - `showroom serve --trust` of `./.workflow/.temp/select-picker/host/` (port 5181): stopped 2026-11-29 at the user's request.
-- `showroom serve --trust` of this repository (http://localhost:5173/, PID 49442, `serve-dogfood-p34.log`), started 2026-12-12 on _`P34`_'s `dist/` for the user's browser check.
+- `showroom serve --trust` of this repository (http://localhost:5173/, PID 669105, `serve-dogfood-p35.log`), started 2026-12-12 on _`P35`_'s `dist/` (the _`P34`_ one, PID 49442, stopped).
 - _`P30`_'s `showroom serve` (port 5176, task `bx2pjioy4`) found gone on 2026-11-29.
 - `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
 
@@ -589,3 +590,4 @@
 - 2026-12-12: _`P34`_ implemented; option chosen: "Approve and commit".
 - 2026-12-12: _`P35`_'s zero-context review (2 read-only reviewers: the rules, and the code fit): 33 findings; questions accepted ("Accept all (Recommended)"), fixes applied ("Apply all, skip #16 (Recommended)"), recorded as _`D1062`_–_`D1075`_; no stray write.
 - 2026-12-12: _`S19`_ revised (_`R74`_, _`R75`_: the `overlay` key and setting, from blox's CDK 22 popover container, _`O151`_) and re-approved, with the drift in _`P24`_ (_`R76`_), _`P25`_ (_`R77`_) and _`P33`_ (_`R78`_); _`P35`_ approved; option chosen: "Approve all, commit (Recommended)".
+- 2026-12-13: _`P35`_ implemented; options chosen: "Keep it, as D1076 (Recommended)" (replaced elements never passed through by `auto`, _`D1076`_), "Approve and commit".

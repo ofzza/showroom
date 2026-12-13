@@ -676,7 +676,7 @@ describe('app/code-pane', () => {
     // keeps them in (D924).
 
     const overhang = { height: 400, offset: 0, flow: 20, boxes: [{ left: 0, top: 10, right: 200, bottom: 400 }], open: true };
-    const opted: ShownShowcase = { ..._SHOWCASE, views: ['demo'], overlays: true };
+    const opted: ShownShowcase = { ..._SHOWCASE, views: ['demo'], overlay: 'auto' };
 
     /**
      * Renders a block with its showcase frame's overhang to start with
@@ -706,7 +706,7 @@ describe('app/code-pane', () => {
         const html = render(opted, state);
         expect(html).toMatch(/data-code-pane-state="[a-z]+"[^>]*style="[^"]*z-index:1/);
         expect(html).toContain('data-overhang="1"');
-        expect(html).toContain('overlays=1');
+        expect(html).toContain('overlay=auto');
       }
       expect(render({ ...opted, display: 'inline' }, 'half', true)).toContain('data-overhang="1"');
     });
@@ -714,12 +714,12 @@ describe('app/code-pane', () => {
     it("Lowers the showcase sidebar's sticky header bar under the showcase frame while its overlays are out", () => {
       // See D943 (SPEC-S12-showcase-views.md): the overlays cover the header bar, its console line included; above it otherwise, as content scrolls
       expect(render({ ...opted, display: 'inline' }, 'half', true)).toContain('data-header-bar-level="0"');
-      expect(render({ ...opted, display: 'inline', overlays: undefined }, 'half', true)).toContain('data-header-bar-level="3"');
+      expect(render({ ...opted, display: 'inline', overlay: undefined }, 'half', true)).toContain('data-header-bar-level="3"');
       expect(render(opted, 'half')).not.toContain('data-header-bar-level');
     });
 
     it('Keeps a block lowered when not opted in, and collapsed in the showcase sidebar', () => {
-      const optedOut = render({ ...opted, overlays: undefined }, 'hidden');
+      const optedOut = render({ ...opted, overlay: undefined }, 'hidden');
       const collapsed = render({ ...opted, display: 'inline' }, 'sidebar', true);
       for (const html of [optedOut, collapsed]) {
         expect(html).not.toContain('data-overhang');

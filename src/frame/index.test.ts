@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  OVERLAYS_PARAMETER,
+  OVERLAY_PARAMETER,
   createOutsidePointerMessage,
   CONSOLE_FLUSH_MS,
   CONSOLE_LEVELS,
@@ -67,6 +67,32 @@ interface _FakeElement {
    * @returns True
    */
   dispatchEvent: (event: unknown) => boolean;
+  /**
+   * Its tag's name, `DIV` unless given
+   */
+  tagName: string;
+  /**
+   * The elements added with it as their parent
+   */
+  readonly children: _FakeElement[];
+  /**
+   * Its child nodes: a text node, if it holds text
+   */
+  childNodes: { nodeType: number; textContent: string }[];
+  /**
+   * The selectors it matches
+   */
+  selectors: string[];
+  /**
+   * Checks if it matches a selector, as one of its selectors
+   * @param selector The selector
+   * @returns True if it matches it
+   */
+  matches: (selector: string) => boolean;
+  /**
+   * Its scroll height, its box's height
+   */
+  scrollHeight: number;
 }
 
 /**
@@ -135,7 +161,17 @@ interface _FakeFrame {
    * @param element Its parent (`<body>`'s child by default, or `body` for `<body>` itself), computed style and box
    * @returns The element
    */
-  addElement: (element: { parent?: _FakeElement | 'body'; style?: Record<string, string>; bottom: number; height?: number; width?: number }) => _FakeElement;
+  addElement: (element: {
+    parent?: _FakeElement | 'body' | object;
+    style?: Record<string, string>;
+    bottom: number;
+    height?: number;
+    width?: number;
+    left?: number;
+    tag?: string;
+    selectors?: string[];
+    text?: string;
+  }) => _FakeElement;
   /**
    * Removes an element, as the page would
    * @param element The element
@@ -252,6 +288,16 @@ function _createFrame(options: { search?: string; parent?: boolean; readyState?:
         dispatched.push({ target: element, type, init });
         return true;
       },
+      tagName: 'DIV',
+      get children() {
+        return elements.filter((other) => other.parentElement === element);
+      },
+      childNodes: [],
+      selectors: [],
+      matches: (selector) => element.selectors.includes(selector),
+      get scrollHeight() {
+        return element.rect.height;
+      },
     };
     return element;
   };
@@ -364,8 +410,11 @@ function _createFrame(options: { search?: string; parent?: boolean; readyState?:
       nextFrame();
     },
     child,
-    addElement: ({ parent = child, style = {}, bottom, height = 100, width = 200 }) => {
-      const element = createElement(parent === 'body' ? body : parent, style, { bottom, height, width });
+    addElement: ({ parent = child, style = {}, bottom, height = 100, width = 200, left, tag = 'DIV', selectors = [], text }) => {
+      const element = createElement(parent === 'body' ? body : parent, style, { bottom, height, width, left });
+      element.tagName = tag;
+      element.selectors = selectors;
+      if (text !== undefined) element.childNodes = [{ nodeType: 3, textContent: text }];
       elements = [...elements, element];
       return element;
     },
@@ -414,6 +463,7 @@ interface _TopLayerElement {
   contains: (other: unknown) => boolean;
   hidePopover: () => void;
   close: () => void;
+  dispatchEvent: (event: { type: string }) => boolean;
 }
 
 /**
@@ -467,6 +517,7 @@ function _topLayer(
     contains: (other) => other === element,
     hidePopover: () => void calls.push('hidePopover'),
     close: () => void calls.push('close'),
+    dispatchEvent: (event) => calls.push(`dispatch ${event.type}`) > 0,
   };
   return element;
 }
@@ -576,8 +627,17 @@ describe('frame', () => {
       expect(createThemeMessage('dark')).toEqual({ source: SHOWROOM_MESSAGE_SOURCE, type: 'theme', theme: 'dark' });
       expect(getThemedFrameUrl('showcases/README.md/1/index.html', 'light')).toBe('showcases/README.md/1/index.html?theme=light');
       expect(getThemedFrameUrl('showcases/README.md/1/index.html?hash=0123abcd', 'dark')).toBe('showcases/README.md/1/index.html?hash=0123abcd&theme=dark');
-      expect(getThemedFrameUrl('a/index.html?hash=1', 'dark', true)).toBe(`a/index.html?hash=1&theme=dark&${OVERLAYS_PARAMETER}=1`);
-      expect(getThemedFrameUrl('a/index.html', 'light', false)).toBe('a/index.html?theme=light');
+      expect(getThemedFrameUrl('a/index.html?hash=1', 'dark', 'auto')).toBe(`a/index.html?hash=1&theme=dark&${OVERLAY_PARAMETER}=auto`);
+      expect(getThemedFrameUrl('a/index.html', 'light', undefined)).toBe('a/index.html?theme=light');
+    });
+
+    it('Encodes the overlay setting in the URL, and the query gives it back as written', () => {
+      // See D1068 (PLAN-P35-overlay-setting.md): an encoded `+` stays the sibling combinator, never a space
+      for (const selector of ['.a+.b', '#pane', '[data-x="a=b"]', '.md\\:flex', '.a .b']) {
+        const url = getThemedFrameUrl('a/index.html?hash=1', 'dark', selector);
+        expect(new URLSearchParams(url.slice(url.indexOf('?'))).get(OVERLAY_PARAMETER)).toBe(selector);
+      }
+      expect(getThemedFrameUrl('a/index.html', 'dark', '.a+.b')).toBe('a/index.html?theme=dark&overlay=.a%2B.b');
     });
 
     it('Recognises an overhang and presses, and creates the message of a press outside', () => {
@@ -901,9 +961,10 @@ describe('frame', () => {
   });
 
   describe('Overlays over the page', () => {
-    // A showcase frame opted in (`?overlays=1`) reports its overhang with its height, pushes its page down for overlays above its top, and replays
-    // presses outside it; every showcase frame reports its own presses (S19 and P25 in .workflow/). On the stubbed frame, `<body>`'s child ends at
-    // 100.2 px (its content's bottom 111 px), the viewport is 300 × 400 px, and layout after a push is moved by hand.
+    // A showcase frame opted in (`?overlay=all`, which counts every box, as before the setting) reports its overhang with its height, pushes its
+    // page down for overlays above its top, and replays presses outside it; every showcase frame reports its own presses (S19 and P25 in
+    // .workflow/). On the stubbed frame, `<body>`'s child ends at 100.2 px (its content's bottom 111 px), the viewport is 300 × 400 px, and layout
+    // after a push is moved by hand.
 
     const resizes = (frame: _FakeFrame) => _messages(frame).filter((message) => message.type === 'resize');
     const box = { left: 0, top: 100, right: 200, bottom: 400 };
@@ -917,7 +978,7 @@ describe('frame', () => {
     });
 
     it("Reports its content's bottom and the boxes of the overlays reaching out of it", () => {
-      const frame = _createFrame({ search: '?theme=dark&overlays=1' });
+      const frame = _createFrame({ search: '?theme=dark&overlay=all' });
       frame.child.style.position = 'relative';
       _run(frame);
       const panel = frame.addElement({ style: { position: 'absolute' }, bottom: 400, height: 300 });
@@ -932,7 +993,7 @@ describe('frame', () => {
 
     it('Posts whenever its overhang changes, the height or not', () => {
       // See PLAN-P25 D919: an overlay opening inside the content changes only `open`, and one moving sideways only its box
-      const frame = _createFrame({ search: '?overlays=1' });
+      const frame = _createFrame({ search: '?overlay=all' });
       _run(frame);
       frame.addElement({ style: { position: 'absolute' }, bottom: 100, height: 50 });
       frame.mutate();
@@ -955,7 +1016,7 @@ describe('frame', () => {
 
     it('Holds its height once growth stops, still reporting its overhang', () => {
       // An overlay anchored to the viewport's bottom grows with the iframe: the guard holds the height, and the content's bottom never exceeds it
-      const frame = _createFrame({ search: '?overlays=1' });
+      const frame = _createFrame({ search: '?overlay=all' });
       _run(frame);
       const layer = frame.addElement({ parent: 'body', style: { position: 'fixed' }, bottom: 111, height: 111 });
       const panel = frame.addElement({ parent: layer, style: { position: 'absolute' }, bottom: 131, height: 50 });
@@ -982,7 +1043,7 @@ describe('frame', () => {
     it('Pushes its page down for an overlay above its top, until what caused it closes', () => {
       // See PLAN-P25 D907 and D926: the push only grows while what caused it shows (an overlay placed above its trigger moves down with the page,
       // and would otherwise fit, be unpushed, and reach above again), and a permanent decoration never holds it; the page's own padding is kept
-      const frame = _createFrame({ search: '?overlays=1' });
+      const frame = _createFrame({ search: '?overlay=all' });
       frame.rootStyle.paddingTop = '4px';
       const decoration = frame.addElement({ style: { position: 'absolute' }, bottom: 50, height: 20 });
       const panel = frame.addElement({ style: { position: 'absolute' }, bottom: 0, height: 100 });
@@ -1031,7 +1092,7 @@ describe('frame', () => {
 
     describe('Top-layer elements', () => {
       // Open popovers, modal dialogs and customizable selects' pickers, found by `document.querySelectorAll()`, are overlays over the page with
-      // `overlays` only (P33 in .workflow/: D1020, D1023, D1025, D1026); built by hand, as the walk over `<body>`'s elements never meets them. The
+      // `overlay` only (P33 in .workflow/: D1020, D1023, D1025, D1026); built by hand, as the walk over `<body>`'s elements never meets them. The
       // viewport is 400 px high, and the content's bottom 111 px.
 
       // A customizable select whose picker is open, squeezed to 18 px: its button, then three options, 72 px together, and the picker's 1 px borders
@@ -1047,7 +1108,7 @@ describe('frame', () => {
             { top: 75, bottom: 99 },
           ],
         });
-      const opened = (elements: Record<string, unknown[] | 'throws'>, search = '?overlays=1', bottom?: number) => {
+      const opened = (elements: Record<string, unknown[] | 'throws'>, search = '?overlay=all', bottom?: number) => {
         const frame = _createFrame({ search });
         for (const [selector, found] of Object.entries(elements)) frame.setQuery(selector, found);
         if (bottom !== undefined) frame.setBottom(bottom);
@@ -1055,7 +1116,7 @@ describe('frame', () => {
         return frame;
       };
 
-      it('Finds and measures nothing without the overlays key, and listens to nothing more', () => {
+      it('Finds and measures nothing without the overlay key, and listens to nothing more', () => {
         // D1025: without the key, they render inside the iframe as the browser renders them
         const frame = opened({ ':popover-open': [_topLayer({ popover: 'auto', rect: { top: 300, bottom: 700, left: 0, right: 100 } })] }, '');
         expect(frame.queried).toEqual([]);
@@ -1096,7 +1157,7 @@ describe('frame', () => {
 
       it("Sizes an open picker from its options, never its select's button, and ignores a native select's popup", () => {
         // 72 px of options and 2 px of borders, shown in 18 px: 56 px more than the viewport; the content ends at 40 px, so its box reaches out
-        const frame = opened({ 'select:open': [picker(), picker('auto')] }, '?overlays=1', 30);
+        const frame = opened({ 'select:open': [picker(), picker('auto')] }, '?overlay=all', 30);
         expect(resizes(frame).at(-1)).toMatchObject({ height: 456, boxes: [{ left: 8, top: 26, right: 100, bottom: 100 }], open: true });
       });
 
@@ -1151,12 +1212,310 @@ describe('frame', () => {
         expect(styled.style.getPropertyValue('appearance')).toBe('base-select');
       });
 
-      it('Closes nothing on a press outside without the overlays key', () => {
+      it('Closes nothing on a press outside without the overlay key', () => {
         const auto = _topLayer({ popover: 'auto', scrollHeight: 50, rect: { top: 10, bottom: 60, left: 0, right: 50 } });
         const frame = opened({ ':popover-open': [auto] }, '');
         frame.setElementFromPoint(() => frame.body);
         for (const phase of ['down', 'click'] as const) frame.dispatch('message', { source: frame.parent, data: createOutsidePointerMessage(phase, 10, 500) });
         expect(auto.calls).toEqual([]);
+      });
+    });
+
+    describe('The overlay setting', () => {
+      // An element that only places overlays is never an overlay itself, only what it holds is (P35 in .workflow/: D1068, D1073; D1062–D1066 in
+      // SPEC-S19-overlays.md): `auto` picks an open top-layer element filling the viewport and painting nothing (CDK 22's popover container), and
+      // any other absolutely positioned element painting nothing and holding no text; a selector, what it matches; `all`, nothing (the tests above).
+      // Fake elements paint nothing unless their style says otherwise; the viewport is 300 × 400 px.
+
+      const white = { backgroundColor: 'rgb(255, 255, 255)' };
+      const boxes = (frame: _FakeFrame) => resizes(frame).at(-1)?.boxes;
+
+      /**
+       * Builds CDK 22's popover container: an open `manual` popover, fixed, filling the viewport, scrolling its overflow as a popover does, with a
+       * pane inside it, absolutely positioned, painted, from 300 to 500 px
+       * @param frame The stubbed frame
+       * @param container The container's computed style, over CDK's
+       * @returns The container and its pane
+       */
+      const cdk = (frame: _FakeFrame, container: Record<string, string> = {}) => {
+        const host = _topLayer({
+          popover: 'manual',
+          computed: { position: 'fixed', overflowY: 'auto', overflowX: 'auto', ...container },
+          scrollHeight: 400,
+          rect: { top: 0, bottom: 400, left: 0, right: 300 },
+        });
+        const pane = frame.addElement({ parent: host, style: { position: 'absolute', ...white }, bottom: 500, height: 200, left: 10 });
+        Object.defineProperty(host, 'children', {
+          get: () =>
+            frame.child.children
+              .filter(() => false)
+              .concat(
+                frame.body.children.filter(() => false),
+                [pane],
+              ),
+        });
+        frame.setQuery(':popover-open', [host]);
+        return { host, pane };
+      };
+      const paneBox = { left: 10, top: 300, right: 210, bottom: 400 };
+
+      it("Passes CDK's popover container through with auto: its pane is the overlay, its own box none, its room held", () => {
+        const frame = _createFrame({ search: '?overlay=auto' });
+        cdk(frame);
+        _run(frame);
+        // The pane is clipped to the container's box, which scrolls its overflow; the container's room is the viewport's height
+        expect(resizes(frame).at(-1)).toMatchObject({ height: 400, flow: 111, boxes: [paneBox], open: true });
+      });
+
+      it('Takes an empty setting as auto', () => {
+        const frame = _createFrame({ search: '?overlay=' });
+        cdk(frame);
+        _run(frame);
+        expect(boxes(frame)).toEqual([paneBox]);
+      });
+
+      it('Keeps a top-layer element that paints, or that leaves part of the viewport out, an overlay of its own', () => {
+        const painted: Record<string, string>[] = [
+          white,
+          { backgroundImage: 'linear-gradient(red, blue)' },
+          { borderTopStyle: 'solid', borderTopWidth: '1px', borderTopColor: 'rgb(0, 0, 0)' },
+          { outlineStyle: 'solid', outlineWidth: '2px', outlineColor: 'red' },
+          { boxShadow: 'rgb(0, 0, 0) 0px 2px 4px 0px' },
+          { backdropFilter: 'blur(2px)' },
+          { filter: 'blur(2px)' },
+          { maskImage: 'url(mask.png)' },
+        ];
+        for (const container of [...painted, { position: 'fixed' }]) {
+          const frame = _createFrame({ search: '?overlay=auto' });
+          const { host } = cdk(frame, container);
+          if (container.position) host.rect = { top: 0, bottom: 380, left: 0, right: 300 };
+          _run(frame);
+          expect(boxes(frame)).toContainEqual({ left: 0, top: 0, right: 300, bottom: container.position ? 380 : 400 });
+        }
+      });
+
+      it('Reads a colour as transparent in any syntax, and a border or outline as none when it draws nothing', () => {
+        const clear: Record<string, string>[] = [
+          { backgroundColor: 'transparent' },
+          { backgroundColor: 'rgba(0, 0, 0, 0)' },
+          { backgroundColor: 'color(srgb 1 1 1 / 0)' },
+          { backgroundColor: 'oklch(0.5 0.1 20 / 0%)' },
+          { borderTopStyle: 'solid', borderTopWidth: '0px', borderTopColor: 'red' },
+          { borderTopStyle: 'hidden', borderTopWidth: '2px', borderTopColor: 'red' },
+          { borderTopStyle: 'solid', borderTopWidth: '2px', borderTopColor: 'rgba(0, 0, 0, 0)' },
+          { outlineStyle: 'none', outlineWidth: '3px', outlineColor: 'red' },
+        ];
+        for (const container of clear) {
+          const frame = _createFrame({ search: '?overlay=auto' });
+          cdk(frame, container);
+          _run(frame);
+          expect(boxes(frame)).toEqual([paneBox]);
+        }
+        for (const backgroundColor of ['rgba(0, 0, 0, 0.5)', 'rgb(0 0 0)', 'oklch(0.5 0.1 20 / 50%)', 'white']) {
+          const frame = _createFrame({ search: '?overlay=auto' });
+          cdk(frame, { backgroundColor });
+          _run(frame);
+          // Not passed through, the container scrolling its overflow clips its pane, as before the setting
+          expect(boxes(frame)).toEqual([{ left: 0, top: 0, right: 300, bottom: 400 }]);
+        }
+      });
+
+      it('Judges the viewport without its scrollbar', () => {
+        const frame = _createFrame({ search: '?overlay=auto' });
+        const { host } = cdk(frame);
+        host.rect = { top: 0, bottom: 400, left: 0, right: 285 };
+        Object.assign((frame.window.document as { documentElement: object }).documentElement, { clientWidth: 285, clientHeight: 400 });
+        _run(frame);
+        expect(boxes(frame)).toEqual([paneBox]);
+      });
+
+      it('Keeps a passed-through popover open for the relay, closes it on a press outside, and presses it as outside', () => {
+        // See D1062 (SPEC-S19-overlays.md): the container stays open, but a point on it is no overlay's, and inside a fixed layer
+        const frame = _createFrame({ search: '?overlay=auto' });
+        const { host, pane } = cdk(frame);
+        host.popover = 'auto';
+        Object.assign(host, {
+          dispatchEvent: (event: { type: string; init: Record<string, unknown> }) =>
+            frame.dispatched.push({ target: host, type: event.type, init: event.init }) > 0,
+        });
+        _run(frame);
+        frame.setElementFromPoint((_x, y) => (y >= 300 ? pane : host));
+        frame.dispatch('message', { source: frame.parent, data: createOutsidePointerMessage('down', 50, 350) });
+        frame.dispatch('message', { source: frame.parent, data: createOutsidePointerMessage('click', 50, 350) });
+        // The bottom corners are on the pane, an overlay; the top left corner is on the container
+        expect(frame.dispatched.map(({ target, type, init }) => [target === host, type, init.clientX, init.clientY])[0]).toEqual([true, 'pointerdown', 0, 0]);
+        expect(host.calls).toContain('hidePopover');
+        // A closed dialog by any, passed through, likewise
+        const dialogFrame = _createFrame({ search: '?overlay=auto' });
+        const dialog = _topLayer({
+          tagName: 'DIALOG',
+          attributes: { closedby: 'any' },
+          computed: { position: 'fixed' },
+          rect: { top: 0, bottom: 400, left: 0, right: 300 },
+        });
+        dialogFrame.setQuery(':modal', [dialog]);
+        _run(dialogFrame);
+        expect(resizes(dialogFrame).at(-1)).toMatchObject({ boxes: [], open: true });
+        dialogFrame.setElementFromPoint(() => dialog);
+        dialogFrame.dispatch('message', { source: dialogFrame.parent, data: createOutsidePointerMessage('down', 50, 350) });
+        dialogFrame.dispatch('message', { source: dialogFrame.parent, data: createOutsidePointerMessage('click', 50, 350) });
+        expect(dialog.calls).toContain('close');
+      });
+
+      it("Measures a passed-through top-layer element's in-flow children instead, observed, never pushing the page down", () => {
+        const frame = _createFrame({ search: '?overlay=auto' });
+        const host = _topLayer({ popover: 'manual', computed: { position: 'fixed' }, rect: { top: 0, bottom: 400, left: 0, right: 300 } });
+        const menu = frame.addElement({ parent: host, style: white, bottom: 50, height: 100, left: 20 });
+        Object.defineProperty(host, 'children', { get: () => [menu] });
+        frame.setQuery(':popover-open', [host]);
+        _run(frame);
+        expect(boxes(frame)).toEqual([{ left: 20, top: -50, right: 220, bottom: 50 }]);
+        expect(frame.rootStyle.paddingTop).toBeUndefined();
+        expect(frame.observed).toContain(menu);
+      });
+
+      it('Goes through the children as the browser shows them: clipped, hidden, display: contents, and passed through themselves', () => {
+        const frame = _createFrame({ search: '?overlay=auto' });
+        // CDK's flexible bounding box: absolutely positioned, partial, painting nothing, clipping its overflow, holding a pane
+        const wrapper = frame.addElement({ style: { position: 'absolute', overflowY: 'hidden', overflowX: 'hidden' }, bottom: 300, height: 150, width: 250 });
+        const pane = frame.addElement({ parent: wrapper, style: white, bottom: 350, height: 200, left: 10 });
+        // A display: contents child, holding a painted one; a hidden one; one with display: none; one wrapping a painted one
+        const contents = frame.addElement({ parent: wrapper, style: { display: 'contents' }, bottom: 0, height: 0, width: 0 });
+        const inner = frame.addElement({ parent: contents, style: white, bottom: 200, height: 20, left: 30 });
+        frame.addElement({ parent: wrapper, style: { ...white, visibility: 'hidden' }, bottom: 280, height: 20 });
+        frame.addElement({ parent: wrapper, style: { ...white, display: 'none' }, bottom: 280, height: 20 });
+        const nested = frame.addElement({ parent: wrapper, bottom: 290, height: 10 });
+        frame.addElement({ parent: nested, style: white, bottom: 260, height: 10, left: 40 });
+        _run(frame);
+        expect(boxes(frame)).toEqual([
+          { left: 10, top: 150, right: 210, bottom: 300 },
+          { left: 30, top: 180, right: 230, bottom: 200 },
+          { left: 40, top: 250, right: 240, bottom: 260 },
+        ]);
+        expect(frame.observed).toEqual(expect.arrayContaining([pane, inner]));
+        expect(frame.observed).not.toContain(wrapper);
+      });
+
+      it('Passes nothing of a container that is hidden or clipped, but the children shown under visibility: hidden', () => {
+        for (const style of [{ display: 'none' }, { clip: 'rect(0px, 0px, 0px, 0px)' }] as Record<string, string>[]) {
+          const frame = _createFrame({ search: '?overlay=auto' });
+          const wrapper = frame.addElement({ style: { position: 'absolute', ...style }, bottom: 300, height: 150 });
+          frame.addElement({ parent: wrapper, style: white, bottom: 300, height: 100 });
+          _run(frame);
+          expect(boxes(frame)).toEqual([]);
+        }
+        const frame = _createFrame({ search: '?overlay=auto' });
+        const wrapper = frame.addElement({ style: { position: 'absolute', visibility: 'hidden' }, bottom: 300, height: 150 });
+        // Computed styles inherit `visibility`, which the fake's don't: a child setting none is hidden too
+        frame.addElement({ parent: wrapper, style: { ...white, visibility: 'hidden' }, bottom: 250, height: 100 });
+        frame.addElement({ parent: wrapper, style: { ...white, visibility: 'visible' }, bottom: 300, height: 100 });
+        _run(frame);
+        expect(boxes(frame)).toEqual([{ left: 0, top: 200, right: 200, bottom: 300 }]);
+      });
+
+      it('Passes a child filling the viewport inside a fixed layer through, as a backdrop', () => {
+        const frame = _createFrame({ search: '?overlay=auto' });
+        const host = _topLayer({ popover: 'manual', computed: { position: 'fixed' }, rect: { top: 0, bottom: 400, left: 0, right: 300 } });
+        const backdrop = frame.addElement({ parent: host, style: white, bottom: 400, height: 400, width: 300 });
+        const paper = frame.addElement({ parent: backdrop, style: white, bottom: 350, height: 100 });
+        Object.defineProperty(host, 'children', { get: () => [backdrop] });
+        frame.setQuery(':popover-open', [host]);
+        _run(frame);
+        expect(boxes(frame)).toEqual([{ left: 0, top: 250, right: 200, bottom: 350 }]);
+        expect(frame.observed).toContain(paper);
+      });
+
+      it('Keeps an absolutely positioned element that paints or holds text an overlay, and never passes an image or a form control', () => {
+        for (const options of [
+          { style: { position: 'absolute', ...white } },
+          { style: { position: 'absolute' }, text: 'Tooltip' },
+          { style: { position: 'absolute' }, tag: 'IMG' },
+        ]) {
+          const frame = _createFrame({ search: '?overlay=auto' });
+          frame.addElement({ ...options, bottom: 300, height: 100 });
+          _run(frame);
+          expect(boxes(frame)).toEqual([{ left: 0, top: 200, right: 200, bottom: 300 }]);
+        }
+        // Whitespace is no text
+        const frame = _createFrame({ search: '?overlay=auto' });
+        frame.addElement({ style: { position: 'absolute' }, text: '\n  ', bottom: 300, height: 100 });
+        _run(frame);
+        expect(boxes(frame)).toEqual([]);
+      });
+
+      it('Judges an open top-layer element positioned absolutely as a top-layer element, once', () => {
+        for (const search of ['?overlay=all', '?overlay=auto']) {
+          const frame = _createFrame({ search });
+          const popover = frame.addElement({ style: { position: 'absolute', ...white }, bottom: 300, height: 100 });
+          frame.setQuery(':popover-open', [popover]);
+          _run(frame);
+          expect(resizes(frame).at(-1)).toMatchObject({ height: 400, boxes: [{ left: 0, top: 200, right: 200, bottom: 300 }] });
+        }
+      });
+
+      it("Never passes a customizable select's picker through", () => {
+        for (const search of ['?overlay=auto', '?overlay=select']) {
+          const frame = _createFrame({ search });
+          const select = _topLayer({
+            tagName: 'SELECT',
+            computed: { appearance: 'base-select' },
+            pickerStyle: { appearance: 'base-select', height: '72px' },
+            childRects: [{ top: 300, bottom: 372 }],
+          });
+          Object.assign(select, { matches: () => true });
+          frame.setQuery('select:open', [select]);
+          _run(frame);
+          expect(boxes(frame)).toEqual([{ left: 8, top: 300, right: 100, bottom: 372 }]);
+        }
+      });
+
+      it('Passes what a selector matches through, absolutely positioned or in the top layer, and nested ones the same way', () => {
+        const frame = _createFrame({ search: `?overlay=${encodeURIComponent('.wrap')}` });
+        const wrapper = frame.addElement({ style: { position: 'absolute', ...white }, selectors: ['.wrap'], bottom: 300, height: 150 });
+        const nested = frame.addElement({ parent: wrapper, style: white, selectors: ['.wrap'], bottom: 300, height: 150 });
+        frame.addElement({ parent: nested, style: white, bottom: 280, height: 30, left: 5 });
+        // A painted one it doesn't match stays an overlay, and a top-layer one it matches is passed through
+        frame.addElement({ style: { position: 'absolute' }, bottom: 50, height: 10 });
+        const host = _topLayer({ popover: 'manual', computed: { position: 'fixed', ...white }, rect: { top: 0, bottom: 400, left: 0, right: 300 } });
+        Object.assign(host, { matches: (selector: string) => selector === '.wrap' });
+        frame.setQuery(':popover-open', [host]);
+        frame.setQuery('.wrap', [wrapper, nested]);
+        _run(frame);
+        expect(resizes(frame).at(-1)).toMatchObject({
+          height: 400,
+          boxes: [{ left: 5, top: 250, right: 205, bottom: 280 }],
+        });
+      });
+
+      it("Warns about a selector the browser doesn't know before it is ready, then counts every box", () => {
+        // See D1051 (SPEC-S19-overlays.md): the warning reaches the console panel, counted in the runtime status mark
+        const frame = _createFrame({ search: '?overlay=%3A%3Anope' });
+        frame.setQuery('::nope', 'throws');
+        const { host } = cdk(frame);
+        _run(frame);
+        expect(frame.original).toEqual([['warn', ['showroom: the overlay selector "::nope" is not valid, so every box counts: Unknown selector ::nope']]]);
+        vi.advanceTimersByTime(CONSOLE_FLUSH_MS);
+        expect(_batches(frame)).toEqual([
+          {
+            lines: [{ level: 'warn', text: 'showroom: the overlay selector "::nope" is not valid, so every box counts: Unknown selector ::nope' }],
+            dropped: 0,
+          },
+        ]);
+        expect(
+          _messages(frame)
+            .map((message) => message.type)
+            .slice(0, 2),
+        ).toEqual(['start', 'ready']);
+        expect(boxes(frame)).toHaveLength(1);
+        expect(host.calls).toContain('layout');
+      });
+
+      it('Passes nothing through without the key', () => {
+        const frame = _createFrame();
+        const wrapper = frame.addElement({ style: { position: 'absolute' }, bottom: 300, height: 150 });
+        frame.addElement({ parent: wrapper, style: white, bottom: 500, height: 100 });
+        _run(frame);
+        expect(_heights(frame)).toEqual([300]);
       });
     });
 
@@ -1169,7 +1528,7 @@ describe('frame', () => {
       const events = (frame: _FakeFrame) =>
         frame.dispatched.map(({ target, type, init }) => [target === frame.body ? 'body' : target, type, init.clientX, init.clientY]);
       const open = (options: Parameters<typeof _createFrame>[0] = {}) => {
-        const frame = _createFrame({ search: '?overlays=1', ...options });
+        const frame = _createFrame({ search: '?overlay=all', ...options });
         frame.child.style.position = 'relative';
         const panel = frame.addElement({ style: { position: 'absolute' }, bottom: 400, height: 300 });
         _run(frame);
@@ -1238,7 +1597,7 @@ describe('frame', () => {
         const { frame } = open();
         frame.setElementFromPoint(() => frame.body);
         press(frame, 'down', 10, 300, {});
-        const closed = _createFrame({ search: '?overlays=1' });
+        const closed = _createFrame({ search: '?overlay=all' });
         _run(closed);
         closed.setElementFromPoint(() => closed.body);
         press(closed, 'down', 10, 300);

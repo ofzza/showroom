@@ -243,11 +243,11 @@ describe('vite', () => {
     expect(getShownHostInformation(_HOST, { frames: new Map(), recordings }).showcases[1].recording).toBeUndefined();
   });
 
-  it("Carries a showcase's overlays only when its marker has the key", () => {
-    const host = { ..._HOST, showcases: [{ ..._HOST.showcases[0], overlays: true as const }, _HOST.showcases[1]] };
+  it("Carries a showcase's overlay setting only when its marker has the key", () => {
+    const host = { ..._HOST, showcases: [{ ..._HOST.showcases[0], overlay: '.pane' }, _HOST.showcases[1]] };
     const shown = getShownHostInformation(host, { frames: _FRAMES, trusted: true });
-    expect(shown.showcases.map(({ overlays }) => overlays)).toEqual([true, undefined]);
-    expect('overlays' in shown.showcases[1]).toBe(false);
+    expect(shown.showcases.map(({ overlay }) => overlay)).toEqual(['.pane', undefined]);
+    expect('overlay' in shown.showcases[1]).toBe(false);
   });
 
   it('Shows every showcase as its source without trust, with nothing built', () => {

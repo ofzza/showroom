@@ -346,10 +346,14 @@ describe('cli/serve', () => {
       expect(getShownChange(shown('a', ['u1']), update({ url: undefined, recording: { lines: [], dropped: 0, exitCode: 0 } }))).toBe('showcases');
     });
 
-    it('Reloads when a showcase opts into overlays or out of them', () => {
-      // The `overlays` key changes its showcase frame's URL (`overlays=1`, D923 in .workflow/PLAN-P25-overlay-overhang.md), so it is loaded again
+    it('Reloads when a showcase opts into overlays, out of them, or changes its overlay setting', () => {
+      // The `overlay` key changes its showcase frame's URL (`overlay=<setting>`, D923 in .workflow/PLAN-P25-overlay-overhang.md, D1068 in
+      // .workflow/PLAN-P35-overlay-setting.md), so it is loaded again
       const next = shown('a', ['u1']);
-      expect(getShownChange(next, { ...next, showcases: [{ ...next.showcases[0], overlays: true }] })).toBe('reload');
+      const opted = { ...next, showcases: [{ ...next.showcases[0], overlay: 'auto' }] };
+      expect(getShownChange(next, opted)).toBe('reload');
+      expect(getShownChange(opted, next)).toBe('reload');
+      expect(getShownChange(opted, { ...next, showcases: [{ ...next.showcases[0], overlay: '.cdk-overlay-popover' }] })).toBe('reload');
     });
 
     it('Needs a full reload when anything else changed', () => {

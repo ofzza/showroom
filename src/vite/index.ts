@@ -157,7 +157,7 @@ export function getShownHostInformation(
       issues,
       buildMark: trusted && hasBuildMark(showcase, issues),
       ...(recording ? { recording } : {}),
-      ...(showcase.overlays ? { overlays: true as const } : {}),
+      ...(showcase.overlay !== undefined ? { overlay: showcase.overlay } : {}),
     };
   });
   const virtualFiles = host.virtualFiles.flatMap(({ path, documentation, offset, views, content }) =>

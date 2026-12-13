@@ -94,6 +94,8 @@ describe('index', () => {
     expectTypeOf<StackAdapter['defaultProject']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<CheckIssue['line']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<Configuration['customShowcaseAdapters']>().toEqualTypeOf<Record<string, string> | undefined>();
+    expectTypeOf<Configuration['overlay']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<Showcase['overlay']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<HostInformation['showcases']>().toEqualTypeOf<Showcase[]>();
     expectTypeOf<HostInformation['virtualFiles']>().toEqualTypeOf<VirtualFile[]>();
     expectTypeOf<HostInformation['linkedFiles']>().toEqualTypeOf<LinkedFile[]>();

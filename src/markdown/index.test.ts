@@ -169,33 +169,53 @@ describe('markdown', () => {
       expect(parseShowcaseMarker('showcase file=a.css view=none').marker?.views).toEqual(['none']);
     });
 
-    it('Parses the overlays key', () => {
-      expect(parseShowcaseMarker('showcase overlays')).toEqual({ marker: { hasOptions: false, overlays: true } });
-      expect(parseShowcaseMarker('showcase=react block view=demo overlays').marker).toEqual({
-        adapter: 'react',
+    it('Parses the overlay key, bare or with its setting', () => {
+      expect(parseShowcaseMarker('showcase overlay')).toEqual({ marker: { hasOptions: false, overlay: true } });
+      expect(parseShowcaseMarker('showcase=react block view=demo overlay=all').marker).toEqual({
         hasOptions: false,
+        adapter: 'react',
         display: 'block',
         views: ['demo'],
-        overlays: true,
+        overlay: 'all',
       });
-      expect(parseShowcaseMarker('showcase overlays=yes').error).toMatch(/^The key "overlays" takes no value/);
-      expect(parseShowcaseMarker('showcase overlays=').error).toMatch(/^The key "overlays" takes no value/);
-      expect(parseShowcaseMarker('showcase overlays overlays').error).toMatch(/^Repeated key "overlays"/);
-      expect(parseShowcaseMarker('showcase Overlays').error).toMatch(/^Unknown key "Overlays"/);
+      expect(parseShowcaseMarker('showcase overlay=auto').marker?.overlay).toBe('auto');
+      // A selector is everything after the first `=`, never split on `,` or `+` (D1069 in .workflow/PLAN-P35-overlay-setting.md)
+      expect(parseShowcaseMarker('showcase overlay=.cdk-overlay-popover').marker?.overlay).toBe('.cdk-overlay-popover');
+      expect(parseShowcaseMarker('showcase overlay=[data-x=a],.b+.c>d').marker?.overlay).toBe('[data-x=a],.b+.c>d');
     });
 
-    it('Gives a showcase overlays only when its marker has the key', () => {
+    it('Refuses an overlay key without a setting, repeated, in another case, and the old overlays key', () => {
+      expect(parseShowcaseMarker('showcase overlay=').error).toMatch(
+        /^The key "overlay" needs a value \("overlay=auto", "overlay=all" or "overlay=<selector>"\) in showcase marker/,
+      );
+      expect(parseShowcaseMarker('showcase overlay overlay=all').error).toMatch(/^Repeated key "overlay"/);
+      // `auto` and `all` are only the values in lower case, never selectors (D1064 in .workflow/SPEC-S19-overlays.md)
+      expect(parseShowcaseMarker('showcase overlay=AUTO').error).toMatch(/^The key "overlay": "AUTO" is not a setting; write "auto" in lower case/);
+      expect(parseShowcaseMarker('showcase overlay=All').error).toMatch(/^The key "overlay": "All" is not a setting; write "all" in lower case/);
+      // Renamed outright, with no alias (D1045)
+      expect(parseShowcaseMarker('showcase overlays').error).toMatch(/^Unknown key "overlays"/);
+      expect(parseShowcaseMarker('showcase Overlay').error).toMatch(/^Unknown key "Overlay"/);
+    });
+
+    it('Gives a showcase its overlay setting as written only when its marker has the key', () => {
       const scan = scanMarkdown(
         'guide.md',
-        '```html showcase overlays\n<p>a</p>\n```\n\n[b](./b.html "showcase view=demo overlays")\n\n[c](./c.html "showcase block")',
+        '```html showcase overlay\n<p>a</p>\n```\n\n[b](./b.html "showcase view=demo overlay=.pane")\n\n[c](./c.html "showcase block")',
       );
       expect(scan.errors).toEqual([]);
-      expect(scan.showcases.map(({ id, overlays }) => [id, overlays])).toEqual([
+      expect(scan.showcases.map(({ id, overlay }) => [id, overlay])).toEqual([
         ['guide.md#1', true],
-        ['guide.md#2', true],
+        ['guide.md#2', '.pane'],
         ['guide.md#3', undefined],
       ]);
-      expect(scan.showcases[2]).not.toHaveProperty('overlays');
+      expect(scan.showcases[2]).not.toHaveProperty('overlay');
+    });
+
+    it("Reads an overlay selector after Markdown's escapes", () => {
+      // See D1065 (SPEC-S19-overlays.md): a backslash before punctuation is Markdown's escape, so `.md\\:flex` is written for `.md\:flex`
+      const scan = scanMarkdown('guide.md', '```html showcase overlay=.md\\\\:flex\n<p>a</p>\n```\n\n[b](./b.html "showcase block overlay=.md\\\\:flex")');
+      expect(scan.errors).toEqual([]);
+      expect(scan.showcases.map(({ overlay }) => overlay)).toEqual(['.md\\:flex', '.md\\:flex']);
     });
 
     it('Rejects misused view keys', () => {
@@ -732,8 +752,8 @@ describe('markdown', () => {
       expect(errors('```css showcase file=a.css include=markdown\n```')).toEqual([
         expect.stringMatching(/^A virtual file with no showcase adapter can't include files/),
       ]);
-      expect(errors('```css showcase file=a.css overlays\n```')).toEqual([
-        'A virtual file with no showcase adapter has no showcase frame, so it can\'t have the key "overlays"',
+      expect(errors('```css showcase file=a.css overlay\n```')).toEqual([
+        'A virtual file with no showcase adapter has no showcase frame, so it can\'t have the key "overlay"',
       ]);
       // A block must be a paragraph's only content, apart from whitespace
       expect(errors('See [c](./c.html "showcase block").')).toEqual(['A linked showcase shown as a block must be alone in its paragraph']);

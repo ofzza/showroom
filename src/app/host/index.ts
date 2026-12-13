@@ -167,9 +167,10 @@ export interface ShownShowcase {
    */
   recording?: ShowcaseRecording;
   /**
-   * True when the showcase's marker has the `overlays` key: its overlays are drawn over the page around its showcase frame; left out otherwise
+   * The `overlay` setting in force when the showcase's marker has the `overlay` key: its overlays are drawn over the page around its showcase frame,
+   * the setting passed on to its frame script; left out otherwise
    */
-  overlays?: true;
+  overlay?: string;
 }
 
 /**

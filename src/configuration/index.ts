@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getStackAdapterNames } from '../adapters/stack/index.js';
 import type { ShowcaseViewName } from '../host/index.js';
-import { checkShowcaseViews } from '../markdown/index.js';
+import { checkOverlaySetting, checkShowcaseViews } from '../markdown/index.js';
 import { NAVIGATION_URL_SCHEMES, isAllowedNavigationUrl, isNavigationGlob, isNavigationUrl } from '../navigation/index.js';
 
 // #region Configuration
@@ -48,6 +48,12 @@ export interface Configuration {
    * The showroom's navigation, in place of the default one: its items, in their order; documentation files it doesn't list are left out of it
    */
   navigation?: NavigationEntry[];
+  /**
+   * Which elements only place overlays, never overlays themselves, for every showcase whose marker has the `overlay` key without a value: `auto`
+   * (the default: an open top-layer element filling the viewport and painting nothing, or any other absolutely positioned element painting nothing
+   * and holding no text), `all` (none: every box counts) or a CSS selector (the elements it matches)
+   */
+  overlay?: string;
 }
 
 /**
@@ -153,6 +159,7 @@ const _KEYS: Record<keyof Configuration, (value: unknown) => boolean> = {
     !Array.isArray(value) &&
     Object.values(value).every((item) => typeof item === 'string' || _isStringArray(item)),
   navigation: Array.isArray,
+  overlay: (value) => typeof value === 'string',
 };
 
 /**
@@ -165,6 +172,7 @@ const _EXPECTED: Record<keyof Configuration, string> = {
   customShowcaseAdapters: 'an object mapping showcase adapter names to paths (non-empty strings)',
   showcaseViews: 'an object mapping showcase adapter names to a view or an array of views',
   navigation: 'an array of navigation items',
+  overlay: 'a string: "auto", "all" or a selector',
 };
 
 /**
@@ -342,6 +350,9 @@ export function validateConfiguration(value: unknown): ConfigurationResult {
         const problem = checkShowcaseViews(typeof views === 'string' ? [views] : views);
         if (problem) errors.push(`${CONFIGURATION_FILE_NAME}: "showcaseViews" of "${name}": ${problem}`);
       }
+    } else if (key === 'overlay') {
+      const problem = checkOverlaySetting(record[key] as string);
+      if (problem) errors.push(`${CONFIGURATION_FILE_NAME}: "overlay": ${problem}`);
     } else if (key === 'navigation') {
       errors.push(..._checkNavigation(record[key] as unknown[]).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
     } else if (key === 'project') {

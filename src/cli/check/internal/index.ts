@@ -178,6 +178,15 @@ export async function getCustomShowcaseAdapterModules(root: string, listed: Reco
 
 // #endregion
 
+// #region Overlay setting
+
+/**
+ * The `overlay` setting in force for a showcase whose marker has the bare `overlay` key, when `showroom.json` sets none (D1046, D1070)
+ */
+export const DEFAULT_OVERLAY = 'auto';
+
+// #endregion
+
 // #region Silenced warnings
 
 /**

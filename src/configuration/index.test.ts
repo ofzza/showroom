@@ -30,6 +30,7 @@ describe('configuration', () => {
         customShowcaseAdapters: { mine: './adapters/mine.js' },
         showcaseViews: { ts: 'source', mine: ['markdown', 'demo'], html: 'none' },
         navigation: [{ path: '/' }],
+        overlay: 'auto',
       };
       expect(validateConfiguration(value)).toEqual({ configuration: value, errors: [] });
     });
@@ -97,6 +98,33 @@ describe('configuration', () => {
       expect(validateConfiguration({ stack: 'typescript', showcaseViews: { ts: 'source#setup', html: ['demo', 'source:lib.ts'] } }).errors).toEqual([
         'showroom.json: "showcaseViews" of "ts": "source#setup" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"',
         'showroom.json: "showcaseViews" of "html": "source:lib.ts" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"',
+      ]);
+    });
+
+    it('Accepts an overlay setting: auto, all or a selector', () => {
+      for (const overlay of ['auto', 'all', '.cdk-overlay-popover', '.a .b > c']) {
+        expect(validateConfiguration({ stack: 'typescript', overlay }).errors).toEqual([]);
+      }
+    });
+
+    it('Rejects an overlay setting that is no string, empty, whitespace alone, or auto or all in another case', () => {
+      // `null` is refused too: elsewhere in showroom.json it means the default, not "none" (D1046 in .workflow/SPEC-S19-overlays.md)
+      for (const overlay of [null, 1, true, ['auto'], {}]) {
+        expect(validateConfiguration({ stack: 'typescript', overlay }).errors).toEqual([
+          'showroom.json: "overlay" must be a string: "auto", "all" or a selector',
+        ]);
+      }
+      for (const overlay of ['', '  ']) {
+        expect(validateConfiguration({ stack: 'typescript', overlay }).errors).toEqual([
+          'showroom.json: "overlay": the setting is empty; use "auto", "all" or a selector',
+        ]);
+      }
+      // See D1064 (SPEC-S19-overlays.md): never taken for a selector
+      expect(validateConfiguration({ stack: 'typescript', overlay: 'Auto' }).errors).toEqual([
+        'showroom.json: "overlay": "Auto" is not a setting; write "auto" in lower case',
+      ]);
+      expect(validateConfiguration({ stack: 'typescript', overlay: 'ALL' }).errors).toEqual([
+        'showroom.json: "overlay": "ALL" is not a setting; write "all" in lower case',
       ]);
     });
   });

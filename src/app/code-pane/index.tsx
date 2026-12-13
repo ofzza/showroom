@@ -926,7 +926,11 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
   const [reloads, setReloads] = useState(0);
   // Raised while its showcase frame's overlays are out over the page: at first, as its showcase frame starts out (the tests' rendering)
   const [level, setLevel] = useState(() =>
-    initialOverhang && showcase.overlays && showcase.views.includes('demo') && !fill && getOverhangStyle(initialOverhang, SHOWCASE_BLOCK_FRAME_MIN_HEIGHT)
+    initialOverhang &&
+    showcase.overlay !== undefined &&
+    showcase.views.includes('demo') &&
+    !fill &&
+    getOverhangStyle(initialOverhang, SHOWCASE_BLOCK_FRAME_MIN_HEIGHT)
       ? 1
       : 0,
   );
@@ -948,7 +952,7 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
         block
         minHeight={hidden ? undefined : SHOWCASE_BLOCK_FRAME_MIN_HEIGHT}
         console={shared}
-        overlay={!showcase.views.includes('console')}
+        consolePanel={!showcase.views.includes('console')}
         hidden={hidden}
         onResize={setLastHeight}
         overhang={!fill}

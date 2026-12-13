@@ -418,7 +418,7 @@ export interface ShowcaseFrameProps {
   /**
    * False to leave out the console panel over the showcase frame (a block with a `console` view); true by default
    */
-  overlay?: boolean;
+  consolePanel?: boolean;
   /**
    * True to run the showcase frame hidden (a `console` view with no `demo` view): laid out at its real width and height, invisible, clipped to no
    * height, out of reach of the pointer, the keyboard and screen readers
@@ -454,9 +454,9 @@ export interface ShowcaseFrameProps {
  * moment: at mount, and again when the showcase's URL changes (a rebuilt showcase frame in `serve`), keeping its height until the showcase frame
  * reports its new one; later themes are only posted to it, so a theme change never reloads it. Its console is cleared on every load (`start`), fed
  * its `console` messages, and told when it is `ready`. Its real presses are relayed to the other showcase frames as presses outside them. Opted into
- * overlays over the page (the showcase's `overlays`, shown), its URL says so, and its overlays reaching out of its content are drawn over the page
- * around it (its iframe as high as its whole page, pulled back by negative margins, clipped to its content and its overlays, its box raised), and
- * presses outside it are relayed to it. Asked to reload (`reload` increased), it loads its URL again, in the theme of the moment, the same iframe
+ * overlays over the page (the showcase's `overlay`, shown), its URL says so, with the setting in force, and its overlays reaching out of its
+ * content are drawn over the page around it (its iframe as high as its whole page, pulled back by negative margins, clipped to its content and its
+ * overlays, its box raised), and presses outside it are relayed to it. Asked to reload (`reload` increased), it loads its URL again, in the theme of the moment, the same iframe
  * keeping its height until the showcase frame reports its new one (D948).
  * @param props Properties of the component
  * @returns The showcase frame
@@ -467,7 +467,7 @@ export function ShowcaseFrame({
   minHeight,
   initialConsole,
   console,
-  overlay = true,
+  consolePanel = true,
   hidden = false,
   onResize,
   overhang: shown = true,
@@ -479,11 +479,12 @@ export function ShowcaseFrame({
   const theme = useContext(ThemeContext);
   const frame = useRef<HTMLIFrameElement>(null);
   // A hidden showcase frame is never opted in (D912): nothing shows it
-  const overlays = showcase.overlays === true && !hidden;
-  const [loaded, setLoaded] = useState(() => ({ url: showcase.url, overlays, reload, src: getThemedFrameUrl(showcase.url, theme, overlays) }));
-  if (loaded.url !== showcase.url || loaded.overlays !== overlays || loaded.reload !== reload) {
+  const overlay = hidden ? undefined : showcase.overlay;
+  const overlays = overlay !== undefined;
+  const [loaded, setLoaded] = useState(() => ({ url: showcase.url, overlay, reload, src: getThemedFrameUrl(showcase.url, theme, overlay) }));
+  if (loaded.url !== showcase.url || loaded.overlay !== overlay || loaded.reload !== reload) {
     // Adjusting state while rendering, as React recommends for state derived from a changed prop
-    setLoaded({ url: showcase.url, overlays, reload, src: getThemedFrameUrl(showcase.url, theme, overlays) });
+    setLoaded({ url: showcase.url, overlay, reload, src: getThemedFrameUrl(showcase.url, theme, overlay) });
   }
   const src = loaded.src;
   // Asked to reload with its URL unchanged (the theme too), React sets nothing, so the same URL is set again by hand, as setting `src` navigates
@@ -564,7 +565,7 @@ export function ShowcaseFrame({
   }, [onOverhang]);
   useEffect(() => latestOnOverhang.current?.(level), [level]);
 
-  const consoleMinHeight = overlay && !hidden ? getConsoleMinHeight(consoleState) : 0;
+  const consoleMinHeight = consolePanel && !hidden ? getConsoleMinHeight(consoleState) : 0;
   const iframe = (
     <iframe
       ref={frame}
@@ -591,7 +592,7 @@ export function ShowcaseFrame({
       data-overhang={out ? level : undefined}
     >
       {iframe}
-      {overlay && <ConsolePanel state={consoleState} dispatch={dispatchConsole} />}
+      {consolePanel && <ConsolePanel state={consoleState} dispatch={dispatchConsole} />}
     </div>
   );
 }

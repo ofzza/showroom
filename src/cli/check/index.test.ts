@@ -646,17 +646,38 @@ describe('cli/check', () => {
       ]);
     });
 
-    it('Reports the overlays key where no demo view shows the showcase frame', async () => {
-      // The showcase-overlays fixture: overlays on a code block showcase, a linked showcase shown as a block and an inline one with a demo view
-      // pass; an inline one with no views (no defaults), a showcase whose view= has no demo, a ts showcase (whose default views have no demo) and a
-      // virtual file with no showcase adapter fail (D912, D925 in .workflow/SPEC-S19-overlays.md)
+    it('Reports the overlay key where no demo view shows the showcase frame', async () => {
+      // The showcase-overlays fixture: overlay on a code block showcase, a linked showcase shown as a block and an inline one with a demo view
+      // pass (README.md); an inline one with no views (no defaults), a showcase whose view= has no demo, a ts showcase (whose default views have no
+      // demo) and a virtual file with no showcase adapter fail (errors.md; D912, D925 in .workflow/SPEC-S19-overlays.md)
       const result = await check(_fixture('showcase-overlays'), { trust: false });
       expect(result.issues.filter(({ severity }) => severity === 'error').map(({ path, line, message }) => `${path}:${line}: ${message}`)).toEqual([
-        'README.md:23: A virtual file with no showcase adapter has no showcase frame, so it can\'t have the key "overlays"',
-        'README.md:13: A showcase without the view "demo" can\'t have "overlays", as nothing shows its showcase frame (its views: none)',
-        'README.md:15: A showcase without the view "demo" can\'t have "overlays", as nothing shows its showcase frame (its views: source, console)',
-        'README.md:19: A showcase without the view "demo" can\'t have "overlays", as nothing shows its showcase frame (its views: source, console)',
+        'errors.md:15: A virtual file with no showcase adapter has no showcase frame, so it can\'t have the key "overlay"',
+        'errors.md:5: A showcase without the view "demo" can\'t have "overlay", as nothing shows its showcase frame (its views: none)',
+        'errors.md:7: A showcase without the view "demo" can\'t have "overlay", as nothing shows its showcase frame (its views: source, console)',
+        'errors.md:11: A showcase without the view "demo" can\'t have "overlay", as nothing shows its showcase frame (its views: source, console)',
       ]);
+    });
+
+    it("Resolves each showcase's overlay setting: its marker's, else showroom.json's, else auto", async () => {
+      // See D1052 (SPEC-S19-overlays.md), D1056 and D1069 (PLAN-P35-overlay-setting.md); without the key, none
+      const scratch = await copyFixture('showcase-overlays');
+      try {
+        await rm(join(scratch.path, 'errors.md'));
+        const overlays = async () => {
+          const result = await check(scratch.path, { trust: false });
+          expect(result.issues.filter(({ severity }) => severity === 'error')).toEqual([]);
+          return result.host!.showcases.map((showcase) => ('overlay' in showcase ? showcase.overlay : 'none'));
+        };
+        expect(await overlays()).toEqual(['.popover-container', 'all', 'auto', '.pane', 'none']);
+        await writeFile(
+          join(scratch.path, 'showroom.json'),
+          JSON.stringify({ stack: 'typescript', project: { sourceRoot: '.', documentation: ['errors.md'] } }),
+        );
+        expect(await overlays()).toEqual(['auto', 'all', 'auto', '.pane', 'none']);
+      } finally {
+        await scratch.remove();
+      }
     });
   });
 

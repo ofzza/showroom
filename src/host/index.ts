@@ -200,10 +200,11 @@ export interface Showcase {
    */
   views: ShowcaseView[];
   /**
-   * True when its marker has the `overlays` key: its overlays (content placed outside its page's flow, e.g. a dropdown) are drawn over the page
-   * around its showcase frame instead of growing it; left out otherwise
+   * The `overlay` setting in force when its marker has the `overlay` key (its marker's value, else `showroom.json`'s `overlay`, else `auto`): its
+   * overlays (content placed outside its page's flow, e.g. a dropdown) are drawn over the page around its showcase frame instead of growing it, and
+   * the setting decides which elements only place overlays, never overlays themselves (`auto`, `all` or a selector); left out otherwise
    */
-  overlays?: true;
+  overlay?: string;
 }
 
 /**

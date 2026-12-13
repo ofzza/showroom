@@ -1,25 +1,20 @@
 # Showcase overlays
 
-The `overlays` key, where it can be and where it can't.
+The `overlay` key, where it can be: a bare key takes `showroom.json`'s `overlay`, a selector, and a marker's own setting overrides it. Where it can't
+be is in `errors.md`.
 
-```html showcase overlays
-<p>A code block showcase with overlays</p>
+```html showcase overlay
+<p>A code block showcase with overlays, taking showroom.json's selector</p>
 ```
 
-[The page as a block](./page.html 'showcase block overlays')
+[The page as a block](./page.html 'showcase block overlay=all')
 
-An inline showcase with a demo view: [the page](./page.html 'showcase view=demo overlays').
+An inline showcase with a demo view: [the page](./page.html 'showcase view=demo overlay=auto').
 
-An inline showcase with no views: [the page](./page.html 'showcase overlays').
-
-```html showcase view=source,console overlays
-<p>No demo view</p>
+```html showcase overlay=.pane
+<p>A code block showcase with a selector of its own</p>
 ```
 
-```ts showcase=ts overlays
-console.log('The ts showcase adapter shows source and console by default');
-```
-
-```css showcase file=plain.css overlays
-/* A virtual file with no showcase adapter */
+```html showcase
+<p>A code block showcase without overlays</p>
 ```

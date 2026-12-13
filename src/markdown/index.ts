@@ -213,6 +213,19 @@ export function checkShowcaseViews(views: readonly unknown[]): string | undefine
 }
 
 /**
+ * Checks an `overlay` setting, as a marker's `overlay=` or `showroom.json`'s `overlay` gives it: `auto`, `all` or a selector, not empty nor
+ * whitespace alone, and never `auto` or `all` in another case (D1064)
+ * @param value The setting
+ * @returns The problem with the setting, or undefined if it is valid
+ */
+export function checkOverlaySetting(value: string): string | undefined {
+  if (!value.trim()) return 'the setting is empty; use "auto", "all" or a selector';
+  const lower = value.trim().toLowerCase();
+  if ((lower === 'auto' || lower === 'all') && value !== lower) return `"${value}" is not a setting; write "${lower}" in lower case`;
+  return undefined;
+}
+
+/**
  * Represents a showcase view as a marker writes it: a view's name, or a `source` view naming a file (its path URL-decoded, as written, relative to
  * the documentation file's folder) or an excerpt (its selectors, as written)
  */
@@ -256,15 +269,15 @@ export interface ShowcaseMarker {
    */
   views?: ShowcaseMarkerView[];
   /**
-   * True if the marker has the `overlays` key
+   * The `overlay` key's value as written (`auto`, `all` or a selector), or true for the bare key, if the marker has it
    */
-  overlays?: true;
+  overlay?: string | true;
 }
 
 /**
  * Keys a showcase marker can have after its adapter and options
  */
-const _MARKER_KEYS = ['file', 'anchor', 'inline', 'block', 'include', 'view', 'overlays'];
+const _MARKER_KEYS = ['file', 'anchor', 'inline', 'block', 'include', 'view', 'overlay'];
 
 /**
  * Pattern of a showcase adapter's name
@@ -283,8 +296,8 @@ export function isShowcaseMarker(word: string): boolean {
 /**
  * Parses a showcase marker: `showcase`, `showcase=<adapter>` or `showcase=<adapter>(<JSON5 options>)`, followed by space-separated keys
  * (`file=<name>`; `inline` or `block`; `include=<path>,<path>`; `view=<view>,<view>`, each `source` view optionally naming a file, `source:<path>`,
- * and an excerpt, `#<selectors>`; `overlays`; `anchor=<name>` is reserved). Keys are checked on
- * their own here; where each may be used is the scan's (and, for `overlays`, the views', `check`'s) to check
+ * and an excerpt, `#<selectors>`; `overlay`, or `overlay=<setting>`, `auto`, `all` or a selector, everything after its first `=`; `anchor=<name>` is
+ * reserved). Keys are checked on their own here; where each may be used is the scan's (and, for `overlay`, the views', `check`'s) to check
  * @param text The marker and its keys
  * @returns The marker, or the error that prevents parsing it
  */
@@ -345,11 +358,19 @@ export function parseShowcaseMarker(text: string): { marker: ShowcaseMarker; err
       marker.display = key;
       continue;
     }
-    if (key === 'overlays') {
-      if (equals >= 0) {
-        return { error: `The key "overlays" takes no value in showcase marker ${quoted}` };
+    if (key === 'overlay') {
+      if (equals < 0) {
+        marker.overlay = true;
+        continue;
       }
-      marker.overlays = true;
+      if (!value) {
+        return { error: `The key "overlay" needs a value ("overlay=auto", "overlay=all" or "overlay=<selector>") in showcase marker ${quoted}` };
+      }
+      const problem = checkOverlaySetting(value);
+      if (problem) {
+        return { error: `The key "overlay": ${problem}, in showcase marker ${quoted}` };
+      }
+      marker.overlay = value;
       continue;
     }
     if (key === 'include') {
@@ -520,9 +541,10 @@ export interface MarkdownError {
 
 /**
  * Represents a showcase as scanning finds it: its views are the marker's, or undefined when its marker has no `view=`, for `check` to apply the
- * defaults (a linked showcase shown inline has none: its marker's views, or `none`)
+ * defaults (a linked showcase shown inline has none: its marker's views, or `none`); its `overlay` the marker's value, or true for the bare key,
+ * which `check` resolves to `showroom.json`'s `overlay` or the default
  */
-export type ScannedShowcase = Omit<Showcase, 'views'> & { views?: ShowcaseView[] };
+export type ScannedShowcase = Omit<Showcase, 'views' | 'overlay'> & { views?: ShowcaseView[]; overlay?: string | true };
 
 /**
  * Represents a heading of a documentation file's Markdown
@@ -684,7 +706,7 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
       include: [...include.paths, ...implicit],
       tabs: [..._getTabs(marker.tabs, include.paths), ...implicit.map((file) => ({ kind: 'file' as const, path: file }))],
       ...(kind === 'link' && marker.display !== 'block' ? { views: views.views ?? ['none' as const] } : views.views ? { views: views.views } : {}),
-      ...(marker.overlays ? { overlays: true as const } : {}),
+      ...(marker.overlay !== undefined ? { overlay: marker.overlay } : {}),
     });
   };
 
@@ -717,8 +739,8 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
         if (marker.include !== undefined) {
           return error(node, `A virtual file with no showcase adapter can't include files; only a showcase's marker can have an "include" key`);
         }
-        if (marker.overlays) {
-          return error(node, `A virtual file with no showcase adapter has no showcase frame, so it can't have the key "overlays"`);
+        if (marker.overlay !== undefined) {
+          return error(node, `A virtual file with no showcase adapter has no showcase frame, so it can't have the key "overlay"`);
         }
         const built = marker.views?.find((view) => view === 'demo' || view === 'console');
         if (built) {

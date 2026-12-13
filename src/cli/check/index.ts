@@ -48,7 +48,7 @@ import {
 import { createRunSession } from '../../host-copy/index.js';
 import { resolveNavigation } from '../../navigation/index.js';
 import { buildShowcases, getBuildShowcasesIssues } from '../../showcases/index.js';
-import { createIgnoreMatcher, getCustomShowcaseAdapterModules, resolveOutputFolder } from './internal/index.js';
+import { DEFAULT_OVERLAY, createIgnoreMatcher, getCustomShowcaseAdapterModules, resolveOutputFolder } from './internal/index.js';
 
 // #region Types
 
@@ -443,6 +443,8 @@ async function _checkShowcases(
   report: 'check' | 'build',
 ): Promise<boolean> {
   const listed = configuration.customShowcaseAdapters ?? {};
+  // The overlay setting a bare `overlay` key takes
+  const overlay = configuration.overlay ?? DEFAULT_OVERLAY;
 
   // The default views the configuration sets, each for a showcase adapter there is
   const configured = new Map<string, ShowcaseViewName[]>();
@@ -492,7 +494,7 @@ async function _checkShowcases(
         }
         adapters.set(showcase.adapter, adapter);
       }
-      await _validateShowcase(showcase, showcase.adapter, adapters.get(showcase.adapter)!, configured, used, error);
+      await _validateShowcase(showcase, showcase.adapter, adapters.get(showcase.adapter)!, configured, overlay, used, error);
     }
 
     // Decide whether to trust the host repository, given what would run
@@ -525,7 +527,7 @@ async function _checkShowcases(
         if (!adapter) continue; // A custom showcase adapter that didn't load, reported already
         for (const showcase of found) {
           const error = (message: string): void => void issues.push({ severity: 'error', message, path: showcase.documentation, line: showcase.line });
-          await _validateShowcase(showcase, name, adapter, configured, used, error);
+          await _validateShowcase(showcase, name, adapter, configured, overlay, used, error);
         }
       }
 
@@ -557,7 +559,7 @@ async function _checkShowcases(
       for (const [name, found] of custom) {
         for (const showcase of found) {
           const error = (message: string): void => void issues.push({ severity: 'error', message, path: showcase.documentation, line: showcase.line });
-          _resolveViews(showcase, configured.get(name) ?? [...DEFAULT_SHOWCASE_VIEWS], error);
+          _resolveViews(showcase, configured.get(name) ?? [...DEFAULT_SHOWCASE_VIEWS], overlay, error);
         }
       }
       issues.push(..._getUntrustedWarnings(showcases.length, custom, used, adapters, report));
@@ -576,24 +578,32 @@ async function _checkShowcases(
 }
 
 /**
- * Resolves a showcase's views: its marker's, or else the defaults given; a showcase shown as a block with the view `none` can't include files, and
- * one whose views have no `demo` can't have `overlays` (nothing shows its showcase frame)
- * @param showcase The showcase, given its views in place
+ * Resolves a showcase's views: its marker's, or else the defaults given; and its `overlay` setting: its marker's value, or else the one given for the
+ * bare key. A showcase shown as a block with the view `none` can't include files, and one whose views have no `demo` can't have `overlay` (nothing
+ * shows its showcase frame)
+ * @param showcase The showcase, given its views and its `overlay` setting in place
  * @param defaults The default views: the configuration's for its showcase adapter, or else the showcase adapter's own
+ * @param overlay The `overlay` setting a bare `overlay` key takes: the configuration's, or else the default
  * @param error Reports an error at the showcase
  * @returns The showcase with its views, or undefined after an error
  */
-function _resolveViews(showcase: ScannedShowcase, defaults: readonly ShowcaseViewName[], error: (message: string) => void): Showcase | undefined {
-  const resolved: Showcase = Object.assign(showcase, { views: showcase.views ?? defaults.map((name) => toShowcaseView(name, showcase.entry)) });
+function _resolveViews(
+  showcase: ScannedShowcase,
+  defaults: readonly ShowcaseViewName[],
+  overlay: string,
+  error: (message: string) => void,
+): Showcase | undefined {
+  if (showcase.overlay === true) showcase.overlay = overlay;
+  const resolved = Object.assign(showcase, { views: showcase.views ?? defaults.map((name) => toShowcaseView(name, showcase.entry)) }) as Showcase;
   // A linked showcase shown inline shows its tabs in the showcase sidebar, whatever its views
   if (resolved.views.includes('none') && resolved.tabs.length > 1 && resolved.display === 'block') {
     error(`A showcase shown with the view "none" can't have "include=", as nothing would show its tabs`);
     return undefined;
   }
   // Overlays are drawn over the page around a shown showcase frame: only a `demo` view shows one (an inline showcase's too, in the sidebar)
-  if (resolved.overlays && !resolved.views.includes('demo')) {
+  if (resolved.overlay !== undefined && !resolved.views.includes('demo')) {
     const views = resolved.views.map((view) => formatView(view, showcase.documentation, showcase.entry)).join(', ');
-    error(`A showcase without the view "demo" can't have "overlays", as nothing shows its showcase frame (its views: ${views})`);
+    error(`A showcase without the view "demo" can't have "overlay", as nothing shows its showcase frame (its views: ${views})`);
     return undefined;
   }
   return resolved;
@@ -606,6 +616,7 @@ function _resolveViews(showcase: ScannedShowcase, defaults: readonly ShowcaseVie
  * @param name Name of its showcase adapter
  * @param adapter Its showcase adapter
  * @param configured The default views the configuration sets, by showcase adapter
+ * @param overlay The `overlay` setting a bare `overlay` key takes
  * @param used The showcases whose validation passed, by showcase adapter, added to
  * @param error Reports an error at the showcase
  */
@@ -614,6 +625,7 @@ async function _validateShowcase(
   name: string,
   adapter: ShowcaseAdapter,
   configured: ReadonlyMap<string, ShowcaseViewName[]>,
+  overlay: string,
   used: Map<string, Showcase[]>,
   error: (message: string) => void,
 ): Promise<void> {
@@ -622,7 +634,7 @@ async function _validateShowcase(
     error(`Showcase adapter "${name}" records its showcases, which have no showcase frame: they can't have the view "demo"`);
     return;
   }
-  const resolved = _resolveViews(showcase, configured.get(name) ?? getDefaultViews(adapter), error);
+  const resolved = _resolveViews(showcase, configured.get(name) ?? getDefaultViews(adapter), overlay, error);
   if (!resolved) return;
   const valid = used.get(name) ?? [];
   used.set(name, valid);
