@@ -6,7 +6,7 @@
 - **Next free:** _`D1077`_, _`S21`_, _`P36`_, _`O152`_, _`L25`_, _`R79`_, _`H1`_, _`K34`_
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
+- **Next step:** finish publishing `0.1.0-beta.1` (`CHANGELOG.md`'s release heading, uncommitted), after the fast path above is committed. Then: blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
 
 ## Open questions
 
@@ -591,3 +591,5 @@
 - 2026-12-12: _`P35`_'s zero-context review (2 read-only reviewers: the rules, and the code fit): 33 findings; questions accepted ("Accept all (Recommended)"), fixes applied ("Apply all, skip #16 (Recommended)"), recorded as _`D1062`_–_`D1075`_; no stray write.
 - 2026-12-12: _`S19`_ revised (_`R74`_, _`R75`_: the `overlay` key and setting, from blox's CDK 22 popover container, _`O151`_) and re-approved, with the drift in _`P24`_ (_`R76`_), _`P25`_ (_`R77`_) and _`P33`_ (_`R78`_); _`P35`_ approved; option chosen: "Approve all, commit (Recommended)".
 - 2026-12-13: _`P35`_ implemented; options chosen: "Keep it, as D1076 (Recommended)" (replaced elements never passed through by `auto`, _`D1076`_), "Approve and commit".
+- 2026-12-16: publishing `0.1.0-beta.1` (`/ig-repo publish`, PUBLISH.md's order; the user pushed `develop` and asked to merge into `master`, publish from `master`, bring `develop` up to date and push everything) stopped on a local e2e failure: the C# extension's language server (from Windows) had restored the .NET fixtures, its third time; option chosen: "Stop the publish".
+- 2026-12-16: fast path: `build()`'s e2e test on `showcase-cs` compares the host's listings before and after the build, not a fixed list, so an IDE's restore can't fail it (the 2026-12-12 recommendation to leave it was wrong); the `AGENTS.md` gotcha updated; option chosen: "Before/after listing (Recommended)".
