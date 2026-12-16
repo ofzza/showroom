@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-beta.1 (2026-12-16)
+
 ### Breaking changes
 
 - **The `overlays` key is renamed `overlay`**: a marker opting into overlays over the page (see README.md › Overlays over the page) says `overlay`, and `overlays` is an unknown key, an error of `check`. `Showcase.overlays: true` is replaced by `Showcase.overlay`, the setting in force (a breaking change of exported types).
