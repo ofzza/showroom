@@ -6,7 +6,7 @@
 - **Next free:** _`D1077`_, _`S21`_, _`P36`_, _`O152`_, _`L25`_, _`R79`_, _`H1`_, _`K34`_
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
-- **Next step:** finish publishing `0.1.0-beta.1` (`CHANGELOG.md`'s release heading, uncommitted), after the fast path above is committed. Then: blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
+- **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
 
 ## Open questions
 
@@ -82,7 +82,7 @@
 ## Running
 
 - `showroom serve --trust` of `./.workflow/.temp/select-picker/host/` (port 5181): stopped 2026-11-29 at the user's request.
-- `showroom serve --trust` of this repository (http://localhost:5173/, PID 669105, `serve-dogfood-p35.log`), started 2026-12-12 on _`P35`_'s `dist/` (the _`P34`_ one, PID 49442, stopped).
+- `showroom serve --trust` of this repository (http://localhost:5173/, `serve-dogfood-beta1.log`), restarted 2026-12-16 on the `0.1.0-beta.1` build (PIDs 669105 and 495843 stopped).
 - _`P30`_'s `showroom serve` (port 5176, task `bx2pjioy4`) found gone on 2026-11-29.
 - `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
 
@@ -593,3 +593,4 @@
 - 2026-12-13: _`P35`_ implemented; options chosen: "Keep it, as D1076 (Recommended)" (replaced elements never passed through by `auto`, _`D1076`_), "Approve and commit".
 - 2026-12-16: publishing `0.1.0-beta.1` (`/ig-repo publish`, PUBLISH.md's order; the user pushed `develop` and asked to merge into `master`, publish from `master`, bring `develop` up to date and push everything) stopped on a local e2e failure: the C# extension's language server (from Windows) had restored the .NET fixtures, its third time; option chosen: "Stop the publish".
 - 2026-12-16: fast path: `build()`'s e2e test on `showcase-cs` compares the host's listings before and after the build, not a fixed list, so an IDE's restore can't fail it (the 2026-12-12 recommendation to leave it was wrong); the `AGENTS.md` gotcha updated; option chosen: "Before/after listing (Recommended)".
+- 2026-12-16: `0.1.0-beta.1` released by PUBLISH.md's order (option chosen: "PUBLISH.md's order (Recommended)"; version chosen: "0.1.0-beta.1"): fast path `58769b7`, changelog commit `09bf0ba`, `npm version` commit `11b11ba` tagged `v0.1.0-beta.1`; package contents and the consumer smoke test checked; develop and master pushed (CI and the Showroom workflow green); `npm publish --tag beta` ran prepublishOnly's CI green (option chosen: "Re-run CI first") but stopped at 2FA (EOTP, no terminal for the browser sign-in), so published with `--ignore-scripts --otp`, and `latest` moved to it.
