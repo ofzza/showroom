@@ -5,7 +5,6 @@
 - **Stage:** _`P36`_ manually resized showcase frames implemented 2026-12-17 ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
 - **Next free:** _`D1128`_, _`S22`_, _`P37`_, _`O153`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
-- **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
 
@@ -15,83 +14,12 @@
 
 ## Waiting on me
 
-- `./.workflow/.temp/o152-format/` (formatting backups) and `ci-o152.log`; ask before deleting them.
-- `./.workflow/.temp/p36-impl-format/` (formatting backups), `p36-check/` (the browser check's host), `ci-p36.log`, `ci-p36-serve.log`, `ci-p36-serve-head.log`, `serve-dogfood-p36.log`, `serve-p36-check.log`; ask before deleting them.
-- `./.workflow/.temp/p36-draft/` (formatting backups) and `review-p36/` (_`P36`_'s review record and snapshots); ask before deleting them.
-- `./.workflow/.temp/s21-draft/` (backups), `questions-s21/`, `review-s21/` (_`S21`_'s review record and snapshots), `ci-s21.log`; ask before deleting them.
-
-- `./.workflow/.temp/p35-impl-format/` (the `AGENTS.md` formatting backups), `ci-p35-unit.log`, `ci-p35.log`; ask before deleting them.
-- `./.workflow/.temp/p35-draft/` (formatting backups), `review-p35/` (the review's record and snapshots) and `questions-p35/` (its questions); ask before deleting them.
-- `./.workflow/.temp/test-gitignore-format/` (formatting backups) and `ci-test-gitignore.log`, `build-p34.log`, `serve-dogfood-p34.log`; ask before deleting them.
-- `./.workflow/.temp/ci-p34.log`, `p34-format/` (formatting backups); ask before deleting them.
-- `./.workflow/.temp/review-p34/` (_`P34`_'s review record and snapshots); ask before deleting it.
-- `./.workflow/.temp/s20-removal/` (copies of the files before the revision); ask before deleting it.
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
-- `./.workflow/.temp/ci-p31.log`, `stale-errors-repro/blox-run/` (runs 3 and 4: `run3.sh`, `run4.sh`, their logs, `tmp3/`, `cache3/`, `tmp4/`, `cache4/`); ask before deleting them.
-- `./.workflow/.temp/review-p31/` (_`P31`_'s review record and snapshots) and `./.workflow/.temp/p31-format/` (formatting backups); ask before deleting them.
-- `./.workflow/.temp/review-p32/` (_`P32`_'s review record and snapshots, formatting backups), `ci-s20.log`, `ci-p32-plan.log`; ask before deleting them.
-- `./.workflow/.temp/p32.1-format/` (formatting backups), `ci-p32.1.log`, `serve-dogfood-p32.1.log`, `ci-p32.2.log`, `serve-dogfood-p32.2.log`, `ci-dedent.log` and `serve-dogfood-dedent.log`; ask before deleting them.
-- `./.workflow/.temp/stale-errors-repro/` (blox's stale-errors report reproduced: the minimal host, the drivers, the logs, `FINDINGS.md`); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
-- `./.workflow/.temp/oom-blox/` (blox's bug report, the copy of blox it was reproduced on, the scripts and logs); ask before deleting it.
-- `./.workflow/.temp/ci-copy-button.log`, `serve-dogfood-copy-button.log`, `copy-button-format/` (formatting backup); ask before deleting them.
-- `./.workflow/.temp/p29-format/` (formatting backups, and the fixtures' snapshot before CI), `ci-p29.log`, `ci-p29-serve.log`, `ci-p29-e2e.log`, `serve-dogfood-p29.log`; ask before deleting them.
-- `./.workflow/.temp/p28-format/` (formatting backups), `ci-p28.log`, `serve-dogfood-p28.log`; ask before deleting them.
-- `./.workflow/.temp/p27-format/` (formatting backups), `p27-check/` (the served nested-groups copy), `ci-p27.log`, `serve-dogfood-p27.log`, `serve-p27-check.log`; ask before deleting them.
-- `./.workflow/.temp/p26-format/` (formatting backups), `ci-p26.log`, `p26-build.log`, `serve-dogfood-p26.log`; ask before deleting them.
-- `./.workflow/.temp/spike-overlay-overhang/` (the spike, its conclusions in _`P25`_'s evidence), `review-p25/` (the review's record and snapshots), `p25-check/`, `p25-format/` (formatting backups), `ci-p25.log`, `p25-build.log`, `serve-p25-check.log`, `serve-dogfood-p25.log`; ask before deleting them.
-- `./.workflow/.temp/p24-check/` (the browser check's host), `p24-format/` (formatting backups), `ci-p24.log`, `p24-build.log`, `serve-p24-check.log`, `serve-dogfood-p24.log`; ask before deleting them.
-- `./.workflow/.temp/p23-migrate/` (the migration script, its file list and copies), `p23-check/` (the served `project-overrides` copy), `p23-format/` (formatting backups), `p23-readme-ts/` (`README.md`'s samples, type checked), `ci-p23.log`, `ci-o144.log`, `serve-check-p23.log`, `serve-dogfood-p23.log`; ask before deleting them.
-- `./.workflow/.temp/review-p23/` (_`P23`_'s review record, snapshots and formatting backups); ask before deleting it.
-- `./.workflow/.temp/s18-revision/` (formatting backups); ask before deleting it.
-- `./.workflow/.temp/review-p22/` (_`P22`_'s review record and snapshots), `p22-format/`, `s18-format/` (formatting backups), `p22-readme-ts/` (`README.md`'s samples, type checked), `p22-check/` (the served `stackless` copy), `ci-s18.log`, `ci-p22.log`, `serve-dogfood-p22.log`, `serve-p22-check.log`; ask before deleting them.
-- `./.workflow/.temp/publish-smoke/` (0.1.0-alpha.3's consumer smoke test) and `publish-alpha3-build.log`, `publish-alpha3-ci.log`; ask before deleting them.
-- `./.workflow/.temp/ci-d862.log`, `ci-docs.log` and `serve-review-p21.log`; ask before deleting them.
-- `./.workflow/.temp/p21.2-check/` (a fixture copy served, screenshots), `p21.2-format/` (formatting backups), `ci-p21.2.log`, `ci-p21.2-rest.log`, `serve-dogfood-p21.2.log`; ask before deleting them.
-- `./.workflow/.temp/p21.1-format/` (formatting backups) and `ci-p21.1.log`, `serve-dogfood-p21.1.log`; ask before deleting them.
-- `./.workflow/.temp/review-p21/` (the review's record, `REVIEW.md`, and its snapshots); ask before deleting it.
-- `./.workflow/.temp/questions-p21/` (_`P21`_'s choices, recorded as _`D832`_–_`D839`_) and `p21-format/` (formatting backups); ask before deleting them.
-- `./.workflow/.temp/spike-jsonschema/` (_`O130`_'s spike: its install, mapper, pages, bundles and `NOTES.md`; its conclusions are in _`P21`_'s evidence) and `p21-format/` (formatting backups); ask before deleting them.
-- `./.workflow/.temp/questions-s17/` (_`S17`_'s choices); ask before deleting it.
-- `./.workflow/.temp/review-s17/` (the review's record, `REVIEW.md`, its snapshots and formatting backups); ask before deleting it.
-- `./.workflow/.temp/ci-cs-failure/` (the reproduction: `dotnet-install.sh`, an empty home and cache folder, a copy of `countdown.cs`, the `AGENTS.md` formatting backup, `ci.log`); ask before deleting it.
-- `./.workflow/.temp/p20.2-plan-format/` (formatting backups), `p20.2-check/` (fixture copies and a cache folder checked by hand), `ci-p20.2.log`, `ci-p20.2-rest.log`, `serve-dogfood-p20.2.log`; ask before deleting them.
-- `./.workflow/.temp/questions-p20.1/` (_`P20.1`_'s implementation choices, recorded as _`D791`_–_`D798`_), `p20.1-format/` (formatting backups), `p20.1-readme-ts/` (`README.md`'s samples, type checked), `p20.1-check/` (the fixture copy served at the checkpoint), `ci-p20.1.log`, `serve-dogfood-p20.1.log`, `serve-p20.1-check.log`; ask before deleting them.
-- `./.workflow/.temp/questions-p20/` (_`P20`_'s choices, recorded as _`D768`_–_`D781`_, and formatting backups); ask before deleting it.
-- `./.workflow/.temp/review-p20/` (the review's record, `REVIEW.md`, its snapshots and formatting backups); ask before deleting it.
-- `./.workflow/.temp/spike-cs/`: its conclusions are now in _`D778`_'s evidence (PLAN-P20-recorded.md); ask before deleting it.
-- `./.workflow/.temp/p19.1-format/` (formatting backups); ask before deleting it.
-- `./.workflow/.temp/review-p19/` (the review's record, `REVIEW.md`, its snapshots and formatting backups); ask before deleting it.
-- `./.workflow/.temp/questions-p19/` (_`P19`_'s choices, recorded as _`D740`_–_`D751`_, and formatting backups); ask before deleting it.
-- `./.workflow/.temp/review-s14-s16/` (the review's record, `REVIEW.md`, its snapshots and formatting backups); ask before deleting it.
-- `./.workflow/.temp/questions-s14-s16/` (the drafts' choices, recorded as _`D693`_–_`D719`_); ask before deleting it.
-- `./.workflow/.temp/questions-p17/` (its choices, recorded as _`D641`_–_`D649`_), `s13-format/`, `p17-format/`, `p17-check/`, `ci-p17.log`, `ci-p17-align.log`, `serve-dogfood-p17.log` and `serve-p17-check.log`; ask before deleting them.
-- `./.workflow/.temp/questions-p16/` (its choices, recorded as _`D615`_–_`D626`_); ask before deleting it.
-- `./.workflow/.temp/p16-check/`, `p16-format/`, `ci-p16.log`, `serve-dogfood-p16.log`, `serve-p16-check.log`; ask before deleting them.
-- `./.workflow/.temp/p15.6-check/`, `ci-p15.6.log`, `ci-p15.6-rerun.log`, `serve-dogfood-p15.6.log`, `serve-p15.6-check.log`; ask before deleting them.
-- `./.workflow/.temp/questions-p15.6/` (its choices, recorded as _`D602`_–_`D610`_); ask before deleting it.
-- `./.workflow/.temp/p15.6-format/` (formatting backups); ask before deleting it.
-- `./.workflow/.temp/p15.5-check/` (the scratch host), `p15.5-check-shot-*.png`, `p15.5-format/` and `ci-p15.5.log`, `serve-*.log`; ask before deleting them.
-- `./.workflow/.temp/questions-p15.5/` (its choices, recorded as _`D583`_–_`D595`_); ask before deleting it.
-- `./.workflow/.temp/p15.4-check/`, `p15.4-check-shot-*.png`, `p15.4-format/`, `p15.4-readme-ts/` and `ci-p15.4.log`; ask before deleting them.
-- `./.workflow/.temp/p15.3-check/` (the scratch host and `p15.3-check-shot.png`), `p15.3-format/` (formatting backups) and `ci-p15.3.log`; ask before deleting them.
-- `./.workflow/.temp/questions-p15.3/` (its choices, recorded as _`D559`_–_`D568`_); ask before deleting it.
-
-- `./.workflow/.temp/ci-p15.1.log` and `ci-p15.2.log` (the `npm run ci` logs); ask before deleting them.
-
-- `./.workflow/.temp/spike-vite-deps/` is kept at the user's request; ask again before deleting it.
-- `./.workflow/.temp/showcases-ideas/NOTES.md` holds proposals for planning (not decided; its format ideas are superseded by _`S6.5`_ and _`S6.6`_); read it when planning starts, and ask before deleting it.
-
-- `./.workflow/.temp/review-s12/` (the review's record) and `./.workflow/.temp/questions-s12/` (the draft's choices) are applied to _`S12`_; ask before deleting them.
-- `./.workflow/.temp/showcase-views/NOTES.md` holds the settled showcase views discussion, the input for its specification segment; ask before deleting it.
 
 ## Running
 
-- `showroom serve --trust` of `./.workflow/.temp/select-picker/host/` (port 5181): stopped 2026-11-29 at the user's request.
-- `showroom serve --trust` of this repository (http://localhost:5173/, `serve-dogfood-p36.log`), restarted 2026-12-17 on _`P36`_'s build with _`D1126`_ (node PID 2311539; the `0.1.0-beta.1` one was found gone).
-- `showroom serve --trust` of `./.workflow/.temp/p36-check/` (http://localhost:5174/, `serve-p36-check.log`, node PID 2311548), for _`P36`_'s browser check.
-- _`P30`_'s `showroom serve` (port 5176, task `bx2pjioy4`) found gone on 2026-11-29.
-- `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
+- `showroom serve --trust` of this repository (http://localhost:5173/, `./.workflow/.temp/serve-dogfood.log`, node PID 2269024), restarted 2026-12-17 after the housekeeping.
 
 ## History
 
@@ -615,3 +543,5 @@
 - 2026-12-17: Stop and report: a `dotnet build` left running by the agent's cs-only `serve` test run (the harness leaking a `serve()` that never listened); stopped (`kill -KILL -- -2434437`) on the user's go-ahead ("Yes, please").
 - 2026-12-17: _`O152`_ resolved by _`D1127`_ (PLAN-P36-manual-height.md): the user chose fixes 1 and 2 ("Just 1 and 2 are fine.").
 - 2026-12-17: _`O152`_'s fix (fast path) approved (option chosen: "Approve and commit"); the `serve` tier's cs test still times out on this machine's load, failing on `HEAD` before it too.
+- 2026-12-17: Housekeeping: `develop` pushed (`3e05a80`); `.workflow/.temp/` cleared but for `o147-spike/` and `select-picker/` (option chosen: "Delete all but those two (Recommended)"); the stale "Working on" line (_`S20`_) dropped.
+- 2026-12-17: Stop and report: the housekeeping deletion removed `p36-check/` and the logs of the two running `serve`s; on the user's go-ahead ("Proceed as suggested"), the `p36-check` serve stopped and the dogfooding serve restarted with a fresh log.
