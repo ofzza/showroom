@@ -2,9 +2,9 @@
 
 ## Next session: start here
 
-- **Stage:** _`P36`_ manually resized showcase frames implemented 2026-12-17 ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)); _`O152`_, _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1127`_, _`S22`_, _`P37`_, _`O153`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
-- **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ (the `serve` tier's cs listen timeout on this machine, failing on `HEAD` too) waits.
+- **Stage:** _`P36`_ manually resized showcase frames implemented 2026-12-17 ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Next free:** _`D1128`_, _`S22`_, _`P37`_, _`O153`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
+- **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -15,6 +15,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/o152-format/` (formatting backups) and `ci-o152.log`; ask before deleting them.
 - `./.workflow/.temp/p36-impl-format/` (formatting backups), `p36-check/` (the browser check's host), `ci-p36.log`, `ci-p36-serve.log`, `ci-p36-serve-head.log`, `serve-dogfood-p36.log`, `serve-p36-check.log`; ask before deleting them.
 - `./.workflow/.temp/p36-draft/` (formatting backups) and `review-p36/` (_`P36`_'s review record and snapshots); ask before deleting them.
 - `./.workflow/.temp/s21-draft/` (backups), `questions-s21/`, `review-s21/` (_`S21`_'s review record and snapshots), `ci-s21.log`; ask before deleting them.
@@ -611,3 +612,6 @@
 - 2026-12-17: _`P36`_ implemented (frame script `fit` and `manual-height`, `src/app/showcases/resize/`, `ShowcaseFrame` and `ShowcaseBlock`, the "Fit to content" button, tests and documentation); waiting on its checkpoint.
 - 2026-12-17: _`P36`_'s browser check: the user found a showcase sized to its viewport growing on every reload (the page-vs-sidebar difference was the scratch host's margins, fixed there); _`D1126`_ added (option chosen: "Showroom keeps a ceiling (Recommended)"), _`P36`_ revised, pending re-approval; the `serve` tier's two failures, on `HEAD` too, recorded as _`O152`_.
 - 2026-12-17: _`P36`_ implemented, and re-approved for _`D1126`_ (browser re-check: "All works"; option chosen: "Re-approve and commit (Recommended)").
+- 2026-12-17: Stop and report: a `dotnet build` left running by the agent's cs-only `serve` test run (the harness leaking a `serve()` that never listened); stopped (`kill -KILL -- -2434437`) on the user's go-ahead ("Yes, please").
+- 2026-12-17: _`O152`_ resolved by _`D1127`_ (PLAN-P36-manual-height.md): the user chose fixes 1 and 2 ("Just 1 and 2 are fine.").
+- 2026-12-17: _`O152`_'s fix (fast path) approved (option chosen: "Approve and commit"); the `serve` tier's cs test still times out on this machine's load, failing on `HEAD` before it too.

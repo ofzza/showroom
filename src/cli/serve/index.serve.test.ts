@@ -40,9 +40,9 @@ interface _Served {
 
 describe('cli/serve (serve)', () => {
   // Runs serve() in-process on fixture copies, each in a scratch folder of its own removed after the test, with the showroom the `serve` project's
-  // global setup compiled (`appDir`), on port 0 (any free port), and stops it through its AbortSignal. No test edits files: Vite's watcher ignores
-  // everything under `node_modules/`, where the copies are (see AGENTS.md › Gotchas and known issues), so updates are left to the host watcher's
-  // unit tests, and to the user's browser check.
+  // global setup compiled (`appDir`), on port 0 (any free port), and stops it through its AbortSignal, also when it never listens. No test edits
+  // files: Vite's watcher ignores everything under `node_modules/`, where the copies are (see AGENTS.md › Gotchas and known issues), so updates are
+  // left to the host watcher's unit tests, and to the user's browser check.
 
   const copies: ScratchFolder[] = [];
   const running: _Served[] = [];
@@ -76,12 +76,24 @@ describe('cli/serve (serve)', () => {
       trust,
     });
     let stopped: Promise<number> | undefined;
-    const served: _Served = {
-      url: await Promise.race([
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let listened: string;
+    try {
+      listened = await Promise.race([
         url,
         code.then((exit) => Promise.reject(new Error(`serve() exited with ${exit} before listening: ${stderr}`))),
-        new Promise<never>((_, fail) => setTimeout(() => fail(new Error('serve() did not listen in time')), _LISTEN_TIMEOUT)),
-      ]),
+        new Promise<never>((_, fail) => (timeout = setTimeout(() => fail(new Error('serve() did not listen in time')), _LISTEN_TIMEOUT))),
+      ]);
+    } catch (error) {
+      // A serve() that never listened is stopped too, or it would run on into the next tests, its run folder still registered (O152)
+      controller.abort();
+      await code.catch(() => undefined);
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+    const served: _Served = {
+      url: listened,
       stderr: () => stderr,
       stop: () => (stopped ??= (controller.abort(), code)),
     };
@@ -291,9 +303,11 @@ describe('cli/serve (serve)', () => {
 
   it('Keeps its cache folder, with the source maps, registered for the command line to remove, and removes it once stopped', async () => {
     // D952, D957 (.workflow/PLAN-P30-serve-memory.md): Vite's own SIGTERM listener may exit before serve's finally, so the command line removes it
+    const before = getRegisteredRunFolders();
     const served = await start('showcase-ts');
-    // Its folder is the one registered; a test stopping serve soon after it starts may leave Vite's late optimizer output behind (O147)
-    const folder = getRegisteredRunFolders().find((path) => dirname(path) === tmpdir() && basename(path).startsWith('showroom-'));
+    // Its folder is the one it registered, never another serve()'s (O152); a test stopping serve soon after it starts may leave Vite's late
+    // optimizer output behind (O147)
+    const folder = getRegisteredRunFolders().find((path) => !before.includes(path) && dirname(path) === tmpdir() && basename(path).startsWith('showroom-'));
     expect(folder).toBeDefined();
     // One run's source maps folder, the first run's
     expect((await readdir(folder!)).filter((name) => name.startsWith('maps-'))).toHaveLength(1);
