@@ -2,7 +2,7 @@
 
 ## Next session: start here
 
-- **Stage:** _`P35`_ the `overlay` key and setting implemented 2026-12-13 ([PLAN-P35-overlay-setting.md](./PLAN-P35-overlay-setting.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Stage:** _`P36`_ manually resized showcase frames implemented 2026-12-17 ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)); _`O152`_, _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
 - **Next free:** _`D1127`_, _`S22`_, _`P37`_, _`O153`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ (the `serve` tier's cs listen timeout on this machine, failing on `HEAD` too) waits.
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
