@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OVERLAY_PARAMETER,
+  createFitMessage,
+  createManualHeightMessage,
   createOutsidePointerMessage,
   CONSOLE_FLUSH_MS,
   CONSOLE_LEVELS,
@@ -649,6 +651,8 @@ describe('frame', () => {
       expect(isFrameMessage({ ...resize, boxes: [{ ...box, top: 'x' }] })).toBe(false);
       expect(isFrameMessage({ ...resize, boxes: box })).toBe(false);
       expect(isFrameMessage({ ...resize, open: 'yes' })).toBe(false);
+      expect(isFrameMessage({ ...resize, held: true })).toBe(true);
+      expect(isFrameMessage({ ...resize, held: 1 })).toBe(false);
       const pointer = { source: FRAME_MESSAGE_SOURCE, type: 'pointer', phase: 'down', x: 1, y: 2 };
       expect(isFrameMessage(pointer)).toBe(true);
       expect(isFrameMessage({ ...pointer, phase: 'click' })).toBe(true);
@@ -661,6 +665,13 @@ describe('frame', () => {
         x: -5,
         y: 600,
       });
+    });
+
+    it('Creates the messages fitting a showcase frame to its content and telling it its manual height', () => {
+      expect(createFitMessage()).toEqual({ source: SHOWROOM_MESSAGE_SOURCE, type: 'fit' });
+      expect(createManualHeightMessage(240)).toEqual({ source: SHOWROOM_MESSAGE_SOURCE, type: 'manual-height', height: 240 });
+      // Cleared, the height is left out, not undefined
+      expect(createManualHeightMessage()).toStrictEqual({ source: SHOWROOM_MESSAGE_SOURCE, type: 'manual-height' });
     });
   });
 
@@ -763,13 +774,74 @@ describe('frame', () => {
         frame.setBottom(100.2 + step * 20);
         frame.resize();
       }
-      expect(_heights(frame)).toEqual([111, 131, 151]);
+      // The held height is posted once more, saying it is held (D1126 in PLAN-P36-manual-height.md)
+      expect(_heights(frame)).toEqual([111, 131, 151, 151]);
       // Shrinking is still reported, growth isn't
       frame.setBottom(40);
       frame.resize();
       frame.setBottom(400);
       frame.resize();
-      expect(_heights(frame)).toEqual([111, 131, 151, 50]);
+      expect(_heights(frame)).toEqual([111, 131, 151, 151, 50]);
+    });
+
+    it('Fitted to its content, posts what it measures, and follows growth again until it repeats', () => {
+      // See D1081 (SPEC-S21-manual-height.md): a showcase sized to its viewport grows 3 times again, then holds, as on its first load
+      const frame = _createFrame();
+      _run(frame);
+      const grow = (steps: number, from: number) => {
+        for (let step = 1; step <= steps; step++) {
+          frame.setBottom(from + step * 20);
+          frame.resize();
+        }
+      };
+      grow(MAX_REPEATED_GROWTHS + 2, 100.2);
+      expect(_heights(frame)).toEqual([111, 131, 151, 151]);
+      const fit = () => frame.dispatch('message', { source: frame.parent, data: createFitMessage() });
+      fit();
+      // Measured at the next animation frame, once its iframe's new height is laid out
+      expect(_heights(frame)).toHaveLength(4);
+      frame.nextFrame();
+      expect(_heights(frame)).toEqual([111, 131, 151, 151, 211]);
+      grow(MAX_REPEATED_GROWTHS + 2, 200.2);
+      expect(_heights(frame)).toEqual([111, 131, 151, 151, 211, 231, 251, 251]);
+      // A fit posts even an unchanged height, as the showroom waits for it
+      frame.setBottom(240.2);
+      fit();
+      frame.nextFrame();
+      fit();
+      frame.nextFrame();
+      expect(_heights(frame).slice(8)).toEqual([251, 251]);
+    });
+
+    it('Ignores fitting messages from other windows', () => {
+      const frame = _createFrame();
+      _run(frame);
+      frame.dispatch('message', { source: {}, data: createFitMessage() });
+      frame.nextFrame();
+      expect(_heights(frame)).toEqual([111]);
+    });
+
+    it('Says it is held once it stops reporting growth, until fitted to its content', () => {
+      // See D1126 (PLAN-P36-manual-height.md): the showroom keeps a held showcase frame held through a reload
+      const frame = _createFrame();
+      _run(frame);
+      for (let step = 1; step <= MAX_REPEATED_GROWTHS + 1; step++) {
+        frame.setBottom(100.2 + step * 20);
+        frame.resize();
+      }
+      frame.setBottom(40);
+      frame.resize();
+      frame.dispatch('message', { source: frame.parent, data: createFitMessage() });
+      frame.nextFrame();
+      const held = _messages(frame).flatMap((message) => (message.type === 'resize' ? [[message.height, message.held]] : []));
+      expect(held).toEqual([
+        [111, undefined],
+        [131, undefined],
+        [151, undefined],
+        [151, true],
+        [50, true],
+        [50, undefined],
+      ]);
     });
 
     it('Keeps reporting heights while the theme is toggled again and again', () => {
@@ -942,7 +1014,7 @@ describe('frame', () => {
         frame.mutate();
         frame.nextFrame();
       }
-      expect(_heights(frame)).toEqual([111, 131, 151]);
+      expect(_heights(frame)).toEqual([111, 131, 151, 151]);
     });
 
     it('Leaves out a backdrop filling the viewport inside a fixed layer, never a box filling it alone', () => {
@@ -1038,6 +1110,88 @@ describe('frame', () => {
       frame.nextFrame();
       expect(resizes(frame).at(-1)).toMatchObject({ height: 151, flow: 151 });
       expect(resizes(frame).every(({ flow, height }) => flow! <= height)).toBe(true);
+    });
+
+    describe('A manual height', () => {
+      // The showroom tells a showcase frame opted in its manual height (D1088 in SPEC-S21-manual-height.md), which stands in for its content's
+      // height in the overhang, while its growth rule sees its content alone (D1116 in PLAN-P36-manual-height.md).
+
+      const manual = (frame: _FakeFrame, height?: unknown) => {
+        frame.dispatch('message', { source: frame.parent, data: { ...createManualHeightMessage(), ...(height === undefined ? {} : { height }) } });
+        frame.nextFrame();
+      };
+      const overhangs = (frame: _FakeFrame) => resizes(frame).map(({ height, flow, boxes }) => [height, flow, boxes]);
+
+      it('Stands in for the content: the page as high as both, the overlays reaching out of it reported', () => {
+        const frame = _createFrame({ search: '?overlay=all' });
+        frame.child.style.position = 'relative';
+        _run(frame);
+        manual(frame, 50);
+        manual(frame, 300);
+        frame.addElement({ style: { position: 'absolute' }, bottom: 400, height: 300 });
+        frame.mutate();
+        frame.nextFrame();
+        // Inside a taller manual height, the same overlay reaches out of nothing
+        manual(frame, 500);
+        manual(frame);
+        expect(overhangs(frame)).toEqual([
+          [111, 111, []],
+          [111, 50, []],
+          [300, 300, []],
+          [400, 300, [box]],
+          [500, 500, []],
+          [400, 111, [box]],
+        ]);
+      });
+
+      it('Rounds it up', () => {
+        const frame = _createFrame({ search: '?overlay=all' });
+        _run(frame);
+        manual(frame, 80.4);
+        expect(resizes(frame).at(-1)).toMatchObject({ height: 111, offset: 0, flow: 81 });
+      });
+
+      it('Never stops growth reporting in equal steps, so an overlay below a later manual height still shows', () => {
+        // See D1115 (SPEC-S21-manual-height.md): the arrow keys' 10 px steps would otherwise trip the growth rule
+        const frame = _createFrame({ search: '?overlay=all' });
+        frame.child.style.position = 'relative';
+        _run(frame);
+        for (let step = 1; step <= MAX_REPEATED_GROWTHS + 2; step++) manual(frame, 111 + step * 10);
+        frame.addElement({ style: { position: 'absolute' }, bottom: 400, height: 300 });
+        frame.mutate();
+        frame.nextFrame();
+        manual(frame, 200);
+        expect(overhangs(frame).slice(1)).toEqual([
+          ...Array.from({ length: MAX_REPEATED_GROWTHS + 2 }, (_, index) => [121 + index * 10, 121 + index * 10, []]),
+          [400, 161, [box]],
+          [400, 200, [box]],
+        ]);
+      });
+
+      it('Is cleared by fitting to content', () => {
+        const frame = _createFrame({ search: '?overlay=all' });
+        _run(frame);
+        manual(frame, 300);
+        frame.dispatch('message', { source: frame.parent, data: createFitMessage() });
+        frame.nextFrame();
+        expect(overhangs(frame)).toEqual([
+          [111, 111, []],
+          [300, 300, []],
+          [111, 111, []],
+        ]);
+      });
+
+      it('Is ignored without the overlay key, and when invalid or from another window', () => {
+        const out = _createFrame();
+        _run(out);
+        manual(out, 300);
+        const frame = _createFrame({ search: '?overlay=all' });
+        _run(frame);
+        for (const height of [-1, NaN, Infinity, '300', null]) manual(frame, height);
+        frame.dispatch('message', { source: {}, data: createManualHeightMessage(300) });
+        frame.nextFrame();
+        expect([_heights(out), overhangs(frame)]).toEqual([[111], [[111, 111, []]]]);
+      });
     });
 
     it('Pushes its page down for an overlay above its top, until what caused it closes', () => {

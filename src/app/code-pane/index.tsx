@@ -1,5 +1,6 @@
 /**
- * The code pane: a showcase shown as a block, its header bar (its status marks, its reload button and the code pane's cycling button) and its issue
+ * The code pane: a showcase shown as a block, its header bar (its status marks, its "Fit to content" button while its showcase frame has a manual
+ * height, its reload button and the code pane's cycling button) and its issue
  * list above its showcase views, stacked in their order, beside its code (a tab per file, marked with its issues); the code hidden, beside the views,
  * or in the showcase sidebar, switched by the cycling button; side by side, or stacked when the block is narrow, by a container query alone, around
  * views that are never moved, so a showcase frame never reloads unless its reload button is pressed. A showcase that doesn't build shows "Not built" in place of its showcase frame. Also a linked
@@ -9,6 +10,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import {
+  ArrowAutofitHeight20Regular,
   ArrowClockwise16Regular,
   CheckmarkCircle16Filled,
   ChevronDown16Regular,
@@ -92,6 +94,11 @@ export const CODE_PANE_HIDE_LABEL = 'Hide the code';
  * Accessible name and tooltip of a block's reload button, loading its showcase frame again (D947)
  */
 export const RELOAD_LABEL = 'Reload the showcase';
+
+/**
+ * Accessible name and tooltip of the button fitting a manually sized showcase frame to its content (D1110)
+ */
+export const FIT_TO_CONTENT_LABEL = 'Fit to content';
 
 /**
  * Represents the state of a block's views in the showcase sidebar (a linked showcase shown inline's), its code pane always shown: expanded (the
@@ -654,7 +661,8 @@ export function IssueList({ showcase, id }: { showcase: ShownShowcase; id?: stri
  * Styles of the header bar and the "Not built" placeholder
  */
 const _useBarStyles = makeStyles({
-  // The status marks on its left, then the console's line (D941), the reload button and the cycling button (a block's) at its right end
+  // The status marks on its left, then the console's line (D941), the "Fit to content" button, the reload button and the cycling button (a block's)
+  // at its right end
   bar: {
     display: 'flex',
     alignItems: 'center',
@@ -665,6 +673,8 @@ const _useBarStyles = makeStyles({
     borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`,
   },
   end: { marginLeft: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center' },
+  // FluentUI has no 16 px size of the "Fit to content" button's icon: its 20 px one, drawn at 16 px as the others (D1110)
+  fitIcon: { width: '16px', height: '16px' },
   placeholder: {
     display: 'flex',
     alignItems: 'center',
@@ -695,7 +705,8 @@ export interface HeaderBarProps {
    */
   line?: ReactNode;
   /**
-   * What sits at its right end (a block's reload button and cycling button, and in the showcase sidebar its close button), if anything
+   * What sits at its right end (a block's "Fit to content" button, reload button and cycling button, and in the showcase sidebar its close button),
+   * if anything
    */
   end?: ReactNode;
   /**
@@ -891,19 +902,34 @@ export interface ShowcaseBlockProps {
    * The overhang its showcase frame starts with, for a showcase opted into overlays over the page (the tests' server-side rendering sets it)
    */
   initialOverhang?: ShownOverhang;
+  /**
+   * The manual height its showcase frame starts with, in pixels (the tests' server-side rendering sets it, as no drag happens there); auto-sized by
+   * default
+   */
+  initialManualHeight?: number;
 }
 
 /**
- * Renders a showcase shown as a block: its header bar with its status marks, the reload button (where its showcase frame is loaded, with trust) and
- * the cycling button, and its issue list; its views, stacked in their order (`markdown` and `source` with their issue lines marked, `demo` with the
- * console panel over it unless a `console` view shows it, `console` with the showcase frame running hidden at its top when there is no `demo` view;
+ * Renders a showcase shown as a block: its header bar with its status marks, the "Fit to content" button (while its showcase frame has a manual
+ * height), the reload button (where its showcase frame is loaded, with trust) and the cycling button, and its issue list; its views, stacked in their
+ * order (`markdown` and `source` with their issue lines marked, `demo` with the console panel over it unless a `console` view shows it, and its
+ * resize grip under it, `console` with the showcase frame running hidden at its top when there is no `demo` view;
  * "Not built" in place of the showcase frame and the console when it doesn't build); its code pane (the tab list and the copy button above the
  * selected tab's code, its issue lines marked); in the sidebar state, the views alone, and the showcase sidebar with its tabs, from the selected one
  * @param props Properties of the component
  * @returns The block
  */
-export function ShowcaseBlock({ showcase, documentation, initialState, initialConsole, initialOverhang, onClose }: ShowcaseBlockProps): ReactNode {
+export function ShowcaseBlock({
+  showcase,
+  documentation,
+  initialState,
+  initialConsole,
+  initialOverhang,
+  initialManualHeight,
+  onClose,
+}: ShowcaseBlockProps): ReactNode {
   const styles = _useStyles();
+  const barStyles = _useBarStyles();
   const idPrefix = useId();
   const sidebar = onClose !== undefined;
   const trusted = useContext(TrustedContext);
@@ -924,13 +950,30 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
   const [lastHeight, setLastHeight] = useState<number>();
   // How many times its reload button was pressed, each loading its showcase frame again (D948)
   const [reloads, setReloads] = useState(0);
+  // Its showcase frame's manual height, kept here so a rebuild (a new showcase frame) and the reload button keep it (D1095); the height it had when
+  // it last left auto-sized, to fit it to its content from (D1089); and how many times it was fitted to its content, from which height (D1118)
+  const [manualHeight, setManualHeight] = useState(initialManualHeight);
+  const [autoHeight, setAutoHeight] = useState<number>();
+  const [fits, setFits] = useState(0);
+  const [fitHeight, setFitHeight] = useState<number>();
+  const onManualHeight = (height: number | undefined, from: number) => {
+    if (manualHeight === undefined && height !== undefined) setAutoHeight(from);
+    if (height === undefined) setAutoHeight(undefined);
+    setManualHeight(height);
+  };
+  const fitToContent = () => {
+    setFitHeight(autoHeight ?? lastHeight);
+    setManualHeight(undefined);
+    setAutoHeight(undefined);
+    setFits((count) => count + 1);
+  };
   // Raised while its showcase frame's overlays are out over the page: at first, as its showcase frame starts out (the tests' rendering)
   const [level, setLevel] = useState(() =>
     initialOverhang &&
     showcase.overlay !== undefined &&
     showcase.views.includes('demo') &&
     !fill &&
-    getOverhangStyle(initialOverhang, SHOWCASE_BLOCK_FRAME_MIN_HEIGHT)
+    getOverhangStyle(initialOverhang, SHOWCASE_BLOCK_FRAME_MIN_HEIGHT, initialManualHeight)?.reaches
       ? 1
       : 0,
   );
@@ -959,6 +1002,8 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
         initialOverhang={initialOverhang}
         onOverhang={setLevel}
         reload={reloads}
+        // A demo view's alone, with a resize grip while its views show (D1109, D1122)
+        {...(hidden ? {} : { manualHeight, fitHeight, fit: fits, onFit: fitToContent, ...(fill ? {} : { onManualHeight }) })}
       />
     );
   // The runtime status mark opens and closes the console panel over the demo view (D946), or shows the console view's first issue line
@@ -978,7 +1023,7 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
       case 'markdown':
         return <MarkdownView markdown={showcase.markdown} markers={getMarkdownMarkers(showcase)} />;
       case 'demo':
-        return loaded ? frame(false) : <_NotBuilt height={getPlaceholderHeight('demo', lastHeight)} />;
+        return loaded ? frame(false) : <_NotBuilt height={getPlaceholderHeight('demo', manualHeight ?? lastHeight)} />;
       case 'console':
         return isBuiltShowcase(showcase) ? (
           <>
@@ -1020,7 +1065,18 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
       onClick={() => setState('hidden')}
     />
   );
-  // First at the right end, where a showcase frame is loaded, with trust (D947)
+  // First at the right end while its showcase frame has a manual height and its views show (D1110)
+  const fitButton = manualHeight !== undefined && !fill && (
+    <Button
+      appearance="subtle"
+      size="small"
+      icon={<ArrowAutofitHeight20Regular className={barStyles.fitIcon} />}
+      aria-label={FIT_TO_CONTENT_LABEL}
+      title={FIT_TO_CONTENT_LABEL}
+      onClick={fitToContent}
+    />
+  );
+  // Next at the right end (first without a manual height), where a showcase frame is loaded, with trust (D947)
   const reload = trusted && canReloadShowcase(showcase) && (
     <Button
       appearance="subtle"
@@ -1063,8 +1119,9 @@ export function ShowcaseBlock({ showcase, documentation, initialState, initialCo
             line={!showcase.views.includes('console') && <ConsoleHeaderLine state={shared[0]} dispatch={shared[1]} />}
             trusted={trusted}
             end={
-              (reload || cycling || hide || close) && (
+              (fitButton || reload || cycling || hide || close) && (
                 <>
+                  {fitButton}
                   {reload}
                   {cycling}
                   {hide}

@@ -4,6 +4,15 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Added
+
+- **Resizing a showcase frame by hand**: a showcase frame in a `demo` view has a resize grip under it, dragged (with a mouse, a pen or a finger) or moved with the arrow keys to give it a manual height, which it keeps, its content scrolling, until resized again or fitted to its content; with the `overlay` key, its overlays are drawn over the page from its manual height (see README.md › Resizing a showcase frame).
+- **Fitting a showcase frame to its content**: a double-click on the resize grip, Enter on it, or the header bar's "Fit to content" button (shown while the showcase frame has a manual height) measures it afresh and follows its content's height again, also for a showcase frame whose growth stopped being followed.
+
+### Fixed
+
+- **The reload button no longer grows a showcase sized to its viewport**: a showcase frame whose growth stopped being followed (e.g. a `100vh` page) grew a few steps more on every reload; it now keeps its height until fitted to its content.
+
 ## 0.1.0-beta.1 (2026-12-16)
 
 ### Breaking changes

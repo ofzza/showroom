@@ -1,6 +1,6 @@
 # _`P36`_ Manually resized showcase frames
 
-approved 2026-12-17 (option chosen: "Approve and commit (Recommended)"), after its zero-context review, with _`S21`_ re-approved for _`R81`_
+implemented 2026-12-17; re-approved 2026-12-17 for _`D1126`_ (option chosen: "Re-approve and commit (Recommended)"); approved 2026-12-17 (option chosen: "Approve and commit (Recommended)"), after its zero-context review, with _`S21`_ re-approved for _`R81`_
 
 Implements _`S21`_ (SPEC-S21-manual-height.md): _`D1077`_–_`D1084`_, _`D1086`_–_`D1102`_, a showcase frame shown in a `demo` view resized by hand with a resize grip of the showroom's own, kept at its manual height until resized again or fitted to its content, with its overlays over the page shown from its manual height, and the Glossary's "Resize grip" and "Manual height". One segment.
 
@@ -36,10 +36,14 @@ From the zero-context review of 2026-12-17 (`./.workflow/.temp/review-p36/REVIEW
 - _`D1124`_ (`live`; refines _`D1112`_; review R1 #14, agent #14, #16): **More tests**: the frame script: three equal manual-height steps never stopping growth, an overlay below a later manual height still reported; `fit` clearing `manual`; `getKeyedHeight()`'s directions and Home's floor; `getFrameHeight()`'s cases (no report yet, a manual height, an overhang reaching out, nothing reaching out); `getOverhangStyle()` not raising for content past the manual height alone; `ShowcaseFrame` with such a manual height rendering no `data-overhang`; the grip's `aria-controls` and `aria-valuemax`; no grip in the collapsed showcase sidebar.
 - _`D1125`_ (`live`; refines _`D1114`_; review agent #14): **More documentation**: `README.md`'s lines on the header bar's buttons (the header bar holding them, the reload button no longer first at its right end, the code pane's button right of it, the views' heights) and `src/app/code-pane/`'s header comment, `HeaderBarProps.end`'s JSDoc and `_useBarStyles`' comment, naming the "Fit to content" button.
 
+### From the browser check
+
+- _`D1126`_ (`live`; refines _`D948`_ (PLAN-P29-reload.md), _`D1093`_ (SPEC-S21-manual-height.md); the user's browser check of 2026-12-17: each press of the reload button grew a viewport-sized (`100vh`) showcase 3 more times, 198 → 246 → 294 px, as a reload keeps the iframe's height and the new page's frame script starts its growth rule afresh; option chosen: "Showroom keeps a ceiling (Recommended)"; rejected: posting the new page a `hold` message on `ready` (its first report, at start, comes before it, so each reload still grows once), reloading from `DEFAULT_FRAME_HEIGHT` (replaces _`D948`_: every reload would make the page jump): **A reload keeps a stopped growth stopped**: the frame script adds `held: true` to its `resize` reports once its growth rule stopped (`isFrameMessage()` validates it). `ShowcaseFrame` remembers whether its showcase frame is held (its last report said so, or a ceiling applies); reloading a held one keeps its height as a ceiling: every report of the reloaded page is capped at it, its `flow` too, and the ceiling follows a lower report, as the frame script's held height does (`applyHeightCeiling()`, a pure helper in `src/app/showcases/`). Fitting to content clears it, and so does a new URL (a rebuild in `serve`, whose changed page is followed as today). Tests: the frame script's `held`, its validation, and `applyHeightCeiling()`; the reload itself is checked by the user in a browser, on `p36-check`.
+
 ### Review notes
 
 - Agent #8 (the frame script's variable names) and #15 (the frame tests' message helper) needed no change: skipped.
 
 ## Open points
 
-None.
+- [ ] _`O152`_ (from _`P36`_'s implementation, 2026-12-17): the `serve` tier fails on this machine, before _`P36`_ too (on `HEAD`, `bfb7a62`): "Ships cs showcases with their recordings, built with the .NET SDK" stops at its 30 s listen timeout (`_LISTEN_TIMEOUT`, `src/cli/serve/index.serve.test.ts`), the cold `dotnet build` of `showcase-cs` taking longer, and "Keeps its cache folder…" then finds the aborted server's run folder still registered. It passed for _`P35`_ on 2026-12-12. Not part of _`P36`_.

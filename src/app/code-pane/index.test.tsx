@@ -13,6 +13,7 @@ import {
   CLOSE_LABEL,
   CODE_PANE_BUTTON_LABELS,
   CODE_PANE_HIDE_LABEL,
+  FIT_TO_CONTENT_LABEL,
   INITIAL_CODE_PANE_STATE,
   SIDEBAR_VIEWS_BUTTON_LABELS,
   NOT_BUILT_TEXT,
@@ -553,7 +554,7 @@ describe('app/code-pane', () => {
       expect(canReloadShowcase({ ..._SHOWCASE, views: [_SOURCE] })).toBe(false);
     });
 
-    it('Shows it first at the right end, an icon with its label as its tooltip and accessible name', () => {
+    it('Shows it first at the right end without a manual height, an icon with its label as its tooltip and accessible name', () => {
       expect(RELOAD_LABEL).toBe('Reload the showcase');
       for (const state of ['hidden', 'half'] as const) {
         const html = render(_SHOWCASE, { state });
@@ -583,6 +584,96 @@ describe('app/code-pane', () => {
       expect(render({ ..._SHOWCASE, url: undefined })).not.toContain(reload);
       // Without trust, even a showcase that has its URL
       expect(render(_SHOWCASE, { trusted: false })).not.toContain(reload);
+    });
+  });
+
+  describe('Manual height', () => {
+    // A showcase frame's manual height (S21 and P36 in .workflow/), given as the block's starting one (`initialManualHeight`, as no drag happens in
+    // the server-side rendering): the "Fit to content" button in the header bar, the resize grip in the demo view, and the "Not built" placeholder.
+    // The drag, the keys, fitting to content and the double-click are checked by the user in a browser.
+
+    /**
+     * Renders a block with a manual height, or none
+     * @param showcase The showcase
+     * @param options The manual height, the code pane's state, true for the showcase sidebar, and false without trust
+     * @returns The rendered HTML
+     */
+    const render = (
+      showcase: ShownShowcase,
+      { manual, state, sidebar = false, trusted = true }: { manual?: number; state?: CodePaneState; sidebar?: boolean; trusted?: boolean } = {},
+    ) =>
+      renderToString(
+        <SSRProvider>
+          <FluentProvider theme={webLightTheme}>
+            <TrustedContext.Provider value={trusted}>
+              <ShowcaseBlock
+                showcase={showcase}
+                documentation={[]}
+                initialState={state}
+                initialManualHeight={manual}
+                onClose={sidebar ? () => {} : undefined}
+              />
+            </TrustedContext.Provider>
+          </FluentProvider>
+        </SSRProvider>,
+      ).replaceAll('<!-- -->', '');
+    const fit = `aria-label="${FIT_TO_CONTENT_LABEL}"`;
+    const grip = 'role="separator"';
+
+    it('Shows the "Fit to content" button first at the right end, left of the reload button, only with a manual height', () => {
+      expect(FIT_TO_CONTENT_LABEL).toBe('Fit to content');
+      for (const state of ['hidden', 'half'] as const) {
+        const html = render(_SHOWCASE, { manual: 240, state });
+        const button = html.indexOf(fit);
+        expect(button).toBeGreaterThan(html.indexOf('data-status-mark'));
+        expect(button).toBeLessThan(html.indexOf(`aria-label="${RELOAD_LABEL}"`));
+        expect(html).toMatch(new RegExp(`<button [^>]*(${fit}[^>]*title="${FIT_TO_CONTENT_LABEL}"|title="${FIT_TO_CONTENT_LABEL}"[^>]*${fit})`));
+      }
+      expect(render(_SHOWCASE)).not.toContain(fit);
+      expect(render({ ..._SHOWCASE, display: 'inline' }, { manual: 240, sidebar: true })).toContain(fit);
+    });
+
+    it('Gives the showcase frame its manual height, its resize grip last in the demo view', () => {
+      const html = render(_SHOWCASE, { manual: 240 });
+      expect(html).toMatch(/<iframe [^>]*style="height:240px/);
+      expect(html).toContain('aria-valuetext="240 px, manual"');
+      expect(html.indexOf(grip)).toBeGreaterThan(html.indexOf('<iframe'));
+      // Whatever the views' order, it stays in the demo view, after the console panel's box
+      for (const views of [
+        ['demo', 'console'],
+        ['console', 'demo'],
+      ] as ShowcaseView[][]) {
+        const ordered = render({ ..._SHOWCASE, views }, { manual: 240 });
+        const demo = ordered.indexOf('data-showcase-view="demo"');
+        const console = ordered.indexOf('data-showcase-view="console"');
+        const at = ordered.indexOf(grip);
+        expect(at).toBeGreaterThan(ordered.indexOf('<iframe'));
+        expect(demo < console ? at > demo && at < console : at > demo).toBe(true);
+      }
+      // Auto-sized, the grip still shows
+      expect(render(_SHOWCASE)).toContain(grip);
+    });
+
+    it('Shows no resize grip for a showcase frame running hidden, a recorded showcase, an unbuilt one, or without trust', () => {
+      const recording = { lines: [], dropped: 0, exitCode: 0 };
+      expect(render({ ..._SHOWCASE, views: [_SOURCE, 'console'] }, { manual: 240 })).not.toContain(grip);
+      expect(render({ ..._SHOWCASE, views: [_SOURCE, 'console'], url: undefined, checks: ['runtime'], recording })).not.toContain(grip);
+      // Without trust, the shown host information gives no URL, so no showcase frame loads
+      expect(render({ ..._SHOWCASE, url: undefined, buildMark: false }, { trusted: false })).not.toContain(grip);
+      // An unbuilt one's placeholder takes the manual height (D1111)
+      const unbuilt = render({ ..._SHOWCASE, url: undefined }, { manual: 240 });
+      expect(unbuilt).not.toContain(grip);
+      expect(unbuilt).toContain(`style="height:240px" data-not-built="">${NOT_BUILT_TEXT}<`);
+    });
+
+    it('Shows neither the resize grip nor the "Fit to content" button in the showcase sidebar while its views are collapsed', () => {
+      // See D1122 (PLAN-P36-manual-height.md): not even inert, as the views run hidden then
+      const inline = { ..._SHOWCASE, display: 'inline' } as const;
+      expect(render(inline, { manual: 240, sidebar: true, state: 'half' })).toContain(grip);
+      const collapsed = render(inline, { manual: 240, sidebar: true, state: 'sidebar' });
+      expect(collapsed).toContain('<iframe');
+      expect(collapsed).not.toContain(grip);
+      expect(collapsed).not.toContain(fit);
     });
   });
 

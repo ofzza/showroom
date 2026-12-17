@@ -269,7 +269,7 @@ describe('app/console', () => {
     it('Renders over a showcase frame only while open, its box then as high as the console panel needs', () => {
       const showcase: LoadedShowcase = { ..._SHOWCASE, display: 'inline' };
       const empty = _render(<ShowcaseFrame showcase={showcase} />);
-      expect(empty).toMatch(/<div class="[^"]*"><iframe [^>]*><\/iframe><\/div><\/div>$/);
+      expect(empty).toMatch(/<div [^>]*><iframe [^>]*><\/iframe><\/div><\/div>$/);
       const logged = _render(<ShowcaseFrame showcase={showcase} initialConsole={_apply([_lines(['a'])])} />);
       expect(logged).toBe(empty);
       const open = _render(<ShowcaseFrame showcase={showcase} initialConsole={_apply([_lines(['a']), { type: 'open' }])} />);

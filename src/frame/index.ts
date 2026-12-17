@@ -1,6 +1,7 @@
 /**
  * The frame script: the small, framework-free script `showroom` adds to every showcase frame page, and its `postMessage` contract with the showroom.
- * The showcase frame says when it starts, reports its content's height and what it writes to the console, and the showroom tells it the theme.
+ * The showcase frame says when it starts, reports its content's height and what it writes to the console, and the showroom tells it the theme, fits
+ * it to its content, and tells it its manual height.
  * Browser code, Node-free, imported by the showroom (the message types and constants) and by `src/showcases/` (the script, inlined into each page).
  * Internal, never re-exported.
  */
@@ -142,14 +143,15 @@ export interface FrameOverhang {
 
 /**
  * Represents a message a showcase frame posts to the showroom: `start` as the frame script starts, before any of the page's own scripts; `ready` once
- * loaded; `resize` whenever its content's height changes (or, opted into overlays over the page, its overhang); `pointer`, a real press inside it;
+ * loaded; `resize` whenever its content's height changes (or, opted into overlays over the page, its overhang), with `held` once it stopped reporting
+ * growth (D1126); `pointer`, a real press inside it;
  * and `console`, a batch of the lines it wrote to its console, with the number of lines left out before them, and how many of those were warnings
  * and errors
  */
 export type FrameMessage =
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'start' }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'ready' }
-  | ({ source: typeof FRAME_MESSAGE_SOURCE; type: 'resize'; height: number } & Partial<FrameOverhang>)
+  | ({ source: typeof FRAME_MESSAGE_SOURCE; type: 'resize'; height: number; held?: boolean } & Partial<FrameOverhang>)
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'pointer'; phase: PressPhase; x: number; y: number }
   | {
       source: typeof FRAME_MESSAGE_SOURCE;
@@ -167,12 +169,16 @@ export type FrameMessage =
     };
 
 /**
- * Represents a message the showroom posts to a showcase frame: the current theme, or a press outside it (`outside-pointer`, at a point in its own
- * coordinates, possibly outside its viewport), for a showcase frame opted into overlays over the page
+ * Represents a message the showroom posts to a showcase frame: the current theme; a press outside it (`outside-pointer`, at a point in its own
+ * coordinates, possibly outside its viewport), for a showcase frame opted into overlays over the page; `fit`, to measure again and report what it
+ * measures, its growth rule started afresh (fitting it to its content, D1106); or its manual height (`manual-height`, left out to clear it), which a
+ * showcase frame opted into overlays over the page uses in place of its content's height (D1088)
  */
 export type ShowroomMessage =
   | { source: typeof SHOWROOM_MESSAGE_SOURCE; type: 'theme'; theme: FrameTheme }
-  | { source: typeof SHOWROOM_MESSAGE_SOURCE; type: 'outside-pointer'; phase: PressPhase; x: number; y: number };
+  | { source: typeof SHOWROOM_MESSAGE_SOURCE; type: 'outside-pointer'; phase: PressPhase; x: number; y: number }
+  | { source: typeof SHOWROOM_MESSAGE_SOURCE; type: 'fit' }
+  | { source: typeof SHOWROOM_MESSAGE_SOURCE; type: 'manual-height'; height?: number };
 
 /**
  * Checks if a value is a well-formed console line
@@ -238,7 +244,8 @@ export function isFrameMessage(data: unknown): data is FrameMessage {
         (message.offset === undefined || (_isFinite(message.offset) && message.offset >= 0)) &&
         (message.flow === undefined || (_isFinite(message.flow) && message.flow >= 0)) &&
         (message.boxes === undefined || (Array.isArray(message.boxes) && message.boxes.every(_isOverhangBox))) &&
-        (message.open === undefined || typeof message.open === 'boolean')
+        (message.open === undefined || typeof message.open === 'boolean') &&
+        (message.held === undefined || typeof message.held === 'boolean')
       );
     case 'pointer':
       return (message.phase === 'down' || message.phase === 'click') && _isFinite(message.x) && _isFinite(message.y);
@@ -273,6 +280,23 @@ export function createThemeMessage(theme: FrameTheme): ShowroomMessage {
  */
 export function createOutsidePointerMessage(phase: PressPhase, x: number, y: number): ShowroomMessage {
   return { source: SHOWROOM_MESSAGE_SOURCE, type: 'outside-pointer', phase, x, y };
+}
+
+/**
+ * Creates the message fitting a showcase frame to its content: it measures again, reports what it measures, and starts its growth rule afresh
+ * @returns The message
+ */
+export function createFitMessage(): ShowroomMessage {
+  return { source: SHOWROOM_MESSAGE_SOURCE, type: 'fit' };
+}
+
+/**
+ * Creates the message telling a showcase frame its manual height, or that it has none
+ * @param height The manual height, in pixels; left out to clear it
+ * @returns The message
+ */
+export function createManualHeightMessage(height?: number): ShowroomMessage {
+  return height === undefined ? { source: SHOWROOM_MESSAGE_SOURCE, type: 'manual-height' } : { source: SHOWROOM_MESSAGE_SOURCE, type: 'manual-height', height };
 }
 
 /**
@@ -360,9 +384,10 @@ export const FRAME_SCRIPT_CONSTANTS: FrameScriptConstants = {
  * every CONSOLE_FLUSH_MS, and at once on `pagehide`. Values are formatted readably: strings as they are, an `Error` as its stack, objects and arrays
  * as indented JSON (`[Circular]` for cycles, `BigInt`s, `Map`s, `Set`s, DOM nodes and functions described), and anything else by `String()`. Once
  * the document is loaded, it posts `ready`, and `resize` whenever its content's height changes, absolutely positioned content (overlays) included,
- * re-measured at most once per animation frame; growth by the same amount again and again stops being reported. Opted into overlays over the page
+ * re-measured at most once per animation frame; growth by the same amount again and again stops being reported, until the showroom fits the
+ * showcase frame to its content (`fit`: measured again, reported whatever it measures, the growth rule started afresh). Opted into overlays over the page
  * (the URL's `overlay`, the setting in force), it also reports its overhang and the open top-layer elements, measuring an element that only places
- * overlays through what it holds (see OVERLAY_PARAMETER). It is inlined into each showcase
+ * overlays through what it holds (see OVERLAY_PARAMETER), and its manual height (`manual-height`) stands in for its content's height. It is inlined into each showcase
  * frame page as its source text, so it references no outer names: everything it uses comes from `window`, and its constants from its argument.
  * @param constants The frame script's constants
  */
@@ -525,6 +550,22 @@ export function frameScript(constants: FrameScriptConstants): void {
     if (data.type === 'theme') applyTheme(data.theme);
     else if (data.type === 'outside-pointer' && (data.phase === 'down' || data.phase === 'click')) {
       if (typeof data.x === 'number' && Number.isFinite(data.x) && typeof data.y === 'number' && Number.isFinite(data.y)) replay(data.phase, data.x, data.y);
+    } else if (data.type === 'fit') {
+      // Fitted to its content: measured again at the next animation frame (its iframe's new height laid out first), and reported whatever it
+      // measures, its growth rule started afresh (D1106, D1117)
+      manual = undefined;
+      growing = true;
+      growths = 0;
+      lastGrowth = 0;
+      last = -1;
+      lastPosted = '';
+      schedule();
+    } else if (data.type === 'manual-height' && overlayOn) {
+      // Opted into overlays over the page only: its manual height stands in for its content's height (D1088); without the key, it scrolls
+      if (data.height === undefined) manual = undefined;
+      else if (typeof data.height === 'number' && Number.isFinite(data.height) && data.height >= 0) manual = data.height;
+      else return;
+      schedule();
     }
   });
 
@@ -786,7 +827,9 @@ export function frameScript(constants: FrameScriptConstants): void {
   // bottom of the lowest overlay: an absolutely positioned element (a dropdown, a portal's content) that shows and isn't clipped. A fixed element's
   // own box is never measured: it is placed against the viewport, so it never needs more room; nor is a box filling the viewport inside a fixed
   // layer (a backdrop). Opted into overlays over the page, it also pushes the page down for overlays reaching above its top, and reports the
-  // overhang: the content's bottom, and the boxes of the overlays reaching out of it. A `resize` is posted whenever what it reports changes
+  // overhang: the content's bottom, and the boxes of the overlays reaching out of it; given a manual height, that height stands in for the content's,
+  // which the growth rule never sees (D1116). A `resize` is posted whenever what it reports changes
+  let manual: number | undefined;
   let last = -1;
   let lastGrowth = 0;
   let growths = 0;
@@ -878,27 +921,32 @@ export function frameScript(constants: FrameScriptConstants): void {
       inside = [...found.map(({ element }) => element), ...layered.filter(({ through }) => !through).map(({ element }) => element)];
     }
     styles = new Map();
-    const content = Math.max(0, Math.ceil(flow + scroll));
-    const height = Math.max(content, ...found.map(({ rect }) => Math.ceil(rect.bottom + scroll)), ...layered.map(({ room }) => room));
+    const real = Math.max(0, Math.ceil(flow + scroll));
+    const measured = Math.max(real, ...found.map(({ rect }) => Math.ceil(rect.bottom + scroll)), ...layered.map(({ room }) => room));
     // Growing by the same amount again and again means the content follows the iframe's own height: stop reporting growth then, holding the height
-    if (height !== last) {
-      if (last >= 0 && height > last) {
-        const growth = height - last;
+    if (measured !== last) {
+      if (last >= 0 && measured > last) {
+        const growth = measured - last;
         growths = growth === lastGrowth ? growths + 1 : 1;
         lastGrowth = growth;
         if (growths >= constants.maxRepeatedGrowths) growing = false;
-        if (growing) last = height;
+        if (growing) last = measured;
       } else {
         growths = 0;
         lastGrowth = 0;
-        last = height;
+        last = measured;
       }
     }
-    const report: Record<string, unknown> = { type: 'resize', height: last };
+    // A manual height (opted in only) stands in for the content's height: the page as high as both, what is past it clipped by the showroom
+    const content = manual === undefined ? real : offset + Math.ceil(manual);
+    const height = manual === undefined ? last : Math.max(last, content);
+    const report: Record<string, unknown> = { type: 'resize', height };
+    // Held once it stopped reporting growth, so a reload keeps it held (D1126)
+    if (!growing) report.held = true;
     if (overlayOn) {
       const reach = (rect: Box) => rect.top + scroll < offset || Math.ceil(rect.bottom + scroll) > content;
       report.offset = offset;
-      report.flow = Math.min(content, last);
+      report.flow = Math.min(content, height);
       report.boxes = [...found, ...layered.filter(({ through }) => !through)]
         .filter(({ rect }) => reach(rect))
         .map(({ rect }) => ({

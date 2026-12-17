@@ -3,8 +3,8 @@
 ## Next session: start here
 
 - **Stage:** _`P35`_ the `overlay` key and setting implemented 2026-12-13 ([PLAN-P35-overlay-setting.md](./PLAN-P35-overlay-setting.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1126`_, _`S22`_, _`P37`_, _`O152`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
-- **Next:** _`P36`_ drafted ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md), _`D1103`_–_`D1114`_), for _`S21`_ manually resized showcase frames; its zero-context review triaged and applied (_`D1116`_–_`D1125`_), _`S21`_ revised (_`R81`_, _`D1115`_); both approved 2026-12-17. Next: implement _`P36`_.
+- **Next free:** _`D1127`_, _`S22`_, _`P37`_, _`O153`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
+- **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ (the `serve` tier's cs listen timeout on this machine, failing on `HEAD` too) waits.
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -15,6 +15,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/p36-impl-format/` (formatting backups), `p36-check/` (the browser check's host), `ci-p36.log`, `ci-p36-serve.log`, `ci-p36-serve-head.log`, `serve-dogfood-p36.log`, `serve-p36-check.log`; ask before deleting them.
 - `./.workflow/.temp/p36-draft/` (formatting backups) and `review-p36/` (_`P36`_'s review record and snapshots); ask before deleting them.
 - `./.workflow/.temp/s21-draft/` (backups), `questions-s21/`, `review-s21/` (_`S21`_'s review record and snapshots), `ci-s21.log`; ask before deleting them.
 
@@ -86,7 +87,8 @@
 ## Running
 
 - `showroom serve --trust` of `./.workflow/.temp/select-picker/host/` (port 5181): stopped 2026-11-29 at the user's request.
-- `showroom serve --trust` of this repository (http://localhost:5173/, `serve-dogfood-beta1.log`), restarted 2026-12-16 on the `0.1.0-beta.1` build (PIDs 669105 and 495843 stopped).
+- `showroom serve --trust` of this repository (http://localhost:5173/, `serve-dogfood-p36.log`), restarted 2026-12-17 on _`P36`_'s build with _`D1126`_ (node PID 2311539; the `0.1.0-beta.1` one was found gone).
+- `showroom serve --trust` of `./.workflow/.temp/p36-check/` (http://localhost:5174/, `serve-p36-check.log`, node PID 2311548), for _`P36`_'s browser check.
 - _`P30`_'s `showroom serve` (port 5176, task `bx2pjioy4`) found gone on 2026-11-29.
 - `showroom serve` of `p27-check/host` (http://localhost:5175/, PID 976814, `serve-p27-check.log`), started 2026-11-25 14:23 at the user's request, kept running across tasks until the user agrees to shut it down. Left running through _`P30`_'s `npm run ci` at the user's word ("Run CI, leave it running"), its `dist/` replaced under it. Found ended by 2026-11-28: the copy button one (PID 205723, port 5173), _`P29`_'s (PID 1794602, port 5177) and this repository's (PID 976812, port 5176).
 
@@ -606,3 +608,6 @@
 - 2026-12-17: Stop and report: _`P36`_'s reviewer R2 ran one forbidden shell command (`echo not allowed`, printing only; read-only brief), and stopped with a partial review. Stray-write check clean. The user resumed (option chosen: "Resume; R2 again as Explore (Recommended)"); then, told that `Explore` reviewers lack Grep and Glob too, chose "I finish it myself" for R2's unfinished part.
 - 2026-12-17: _`P36`_'s zero-context review run (R1 complete; R2 partial, its rest by the agent); stray-write checks clean. Triage: "Keep manual out of it (Recommended)" (_`D1115`_, _`S21`_ revised, _`R81`_), "A: force layout first (Recommended)", fixes "Apply all (Recommended)", skips "Skip both (Recommended)"; applied as _`D1116`_–_`D1125`_.
 - 2026-12-17: _`P36`_ approved and _`S21`_ re-approved for _`R81`_ (option chosen: "Approve and commit (Recommended)").
+- 2026-12-17: _`P36`_ implemented (frame script `fit` and `manual-height`, `src/app/showcases/resize/`, `ShowcaseFrame` and `ShowcaseBlock`, the "Fit to content" button, tests and documentation); waiting on its checkpoint.
+- 2026-12-17: _`P36`_'s browser check: the user found a showcase sized to its viewport growing on every reload (the page-vs-sidebar difference was the scratch host's margins, fixed there); _`D1126`_ added (option chosen: "Showroom keeps a ceiling (Recommended)"), _`P36`_ revised, pending re-approval; the `serve` tier's two failures, on `HEAD` too, recorded as _`O152`_.
+- 2026-12-17: _`P36`_ implemented, and re-approved for _`D1126`_ (browser re-check: "All works"; option chosen: "Re-approve and commit (Recommended)").

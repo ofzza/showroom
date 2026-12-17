@@ -1,12 +1,22 @@
 /**
  * Showcases in the showroom: the remark plugin placing a showcase block (its header bar, its showcase views and its code pane) in place of its entry
- * point, and a shown virtual file in place of its fence; the showcase frame's iframe, sized by the showcase frame's `resize` messages and told the
- * theme, with its console panel over it, or running hidden for a `console` view; and the `markdown` and `source` views
+ * point, and a shown virtual file in place of its fence; the showcase frame's iframe, sized by the showcase frame's `resize` messages, or by its
+ * manual height from its resize grip, and told the theme, with its console panel over it, or running hidden for a `console` view; and the
+ * `markdown` and `source` views
  */
 
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode } from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
-import { createOutsidePointerMessage, createThemeMessage, getThemedFrameUrl, isFrameMessage, type OverhangBox, type PressPhase } from '../../frame/index.js';
+import {
+  createFitMessage,
+  createManualHeightMessage,
+  createOutsidePointerMessage,
+  createThemeMessage,
+  getThemedFrameUrl,
+  isFrameMessage,
+  type OverhangBox,
+  type PressPhase,
+} from '../../frame/index.js';
 import { HighlightedCode, SegmentedCode, type CodeSegment, type LineMarkers } from '../code/index.js';
 import { getFetchedTabUrl, ShownTabView, useLinkedFileContent } from '../showcase-sidebar/index.js';
 import { ConsolePanel, getConsoleMinHeight, useConsole, type ConsoleAction, type ConsoleState } from '../console/index.js';
@@ -15,6 +25,7 @@ import { getLanguage } from '../../linked-files/index.js';
 import { isSourceView } from '../../markdown/index.js';
 import type { LoadedShowcase, ShownShowcase, ShownTab, ShownVirtualFile } from '../host/index.js';
 import { ThemeContext } from '../theme/index.js';
+import { getResizeGripLabel, ResizeGrip } from './resize/index.js';
 
 // #region Placement
 
@@ -195,17 +206,48 @@ export function getOverhangClipPath(top: number, bottom: number, boxes: readonly
 }
 
 /**
+ * Represents how a showcase frame's iframe lets its overlays out over the page (getOverhangStyle())
+ */
+export interface OverhangStyle {
+  /**
+   * The iframe's height, in pixels: its whole page's
+   */
+  height: number;
+  /**
+   * The iframe's top margin, in pixels: minus its push
+   */
+  marginTop: number;
+  /**
+   * The iframe's bottom margin, in pixels: minus what is below its content
+   */
+  marginBottom: number;
+  /**
+   * The iframe's clip (getOverhangClipPath())
+   */
+  clipPath: string;
+  /**
+   * The height it takes on the page, in pixels
+   */
+  content: number;
+  /**
+   * True if anything reaches out of its content (a push, or an overlay's box), so its box and its block are raised; false when only its page is
+   * taller than its content (its manual height), clipped without raising anything (D1119)
+   */
+  reaches: boolean;
+}
+
+/**
  * Gets how a showcase frame's iframe lets its overlays out over the page: as high as its whole page, pulled up by its push and back by what reaches
  * below its content, so it takes its content's height on the page, and clipped to its content and its overlays
  * @param overhang The showcase frame's overhang
  * @param minHeight Minimum height of its content, in pixels (a block's `demo` view's)
- * @returns The iframe's height, margins and clip, and the height it takes on the page; or undefined when no overlay reaches out
+ * @param manualHeight Its manual height, in pixels, standing in for its content's height (the reported `flow` replaced by its push plus it, D1108)
+ * @returns The iframe's height, margins and clip, the height it takes on the page, and whether anything reaches out; or undefined when its page is
+ * no taller than its content
  */
-export function getOverhangStyle(
-  overhang: ShownOverhang,
-  minHeight = 0,
-): { height: number; marginTop: number; marginBottom: number; clipPath: string; content: number } | undefined {
-  const content = Math.max(overhang.flow - overhang.offset, minHeight);
+export function getOverhangStyle(overhang: ShownOverhang, minHeight = 0, manualHeight?: number): OverhangStyle | undefined {
+  const flow = manualHeight === undefined ? overhang.flow : overhang.offset + manualHeight;
+  const content = Math.max(flow - overhang.offset, minHeight);
   const bottom = overhang.offset + content;
   const height = Math.max(overhang.height, bottom);
   if (overhang.offset <= 0 && height <= bottom) return undefined;
@@ -215,6 +257,7 @@ export function getOverhangStyle(
     marginBottom: -(height - bottom),
     clipPath: getOverhangClipPath(overhang.offset, bottom, overhang.boxes),
     content,
+    reaches: overhang.offset > 0 || overhang.boxes.length > 0,
   };
 }
 
@@ -358,6 +401,29 @@ function _subscribe(listener: () => void): () => void {
 export const DEFAULT_FRAME_HEIGHT = 150;
 
 /**
+ * Gets the height of a showcase frame's iframe: its whole page's while its page is taller than its content (overlays out, or content past its
+ * manual height, opted into overlays over the page), else its manual height, else the height it last reported, else DEFAULT_FRAME_HEIGHT (D1123)
+ * @param frame What decides it: the overhang's style (getOverhangStyle(), with the manual height), the manual height, and the reported height
+ * @returns The height, in pixels
+ */
+export function getFrameHeight({ out, manualHeight, height }: { out?: Pick<OverhangStyle, 'height'>; manualHeight?: number; height?: number }): number {
+  return out?.height ?? manualHeight ?? height ?? DEFAULT_FRAME_HEIGHT;
+}
+
+/**
+ * Caps a showcase frame's report at its ceiling, the height it was held at before a reload (D1126): its height, and its overhang's `flow`, never
+ * above it, the ceiling following a lower report, as the frame script's held height does
+ * @param report The reported height, and its `flow` where opted into overlays over the page
+ * @param ceiling The ceiling, in pixels; none when left out
+ * @returns The capped height and `flow`, and the ceiling from then on
+ */
+export function applyHeightCeiling<TReport extends { height: number; flow?: number }>(report: TReport, ceiling?: number): TReport & { ceiling?: number } {
+  if (ceiling === undefined) return { ...report };
+  const height = Math.min(report.height, ceiling);
+  return { ...report, height, ...(report.flow === undefined ? {} : { flow: Math.min(report.flow, height) }), ceiling: height };
+}
+
+/**
  * Styles of a showcase frame: its box, holding the iframe and the console panel over it, and the iframe
  */
 const _useStyles = makeStyles({
@@ -379,6 +445,8 @@ const _useStyles = makeStyles({
   // Running hidden (a console view's): laid out at its real width and height, invisible, in a box with no height that clips it (D570)
   hiddenBox: { height: '0', overflow: 'hidden' },
   hiddenFrame: { opacity: 0, pointerEvents: 'none' },
+  // While its resize grip is dragged, so a drag over it never loses the pointer (D1094)
+  dragged: { pointerEvents: 'none' },
 });
 
 /**
@@ -446,6 +514,28 @@ export interface ShowcaseFrameProps {
    * default
    */
   reload?: number;
+  /**
+   * Its manual height, in pixels, kept by its block (S21 in .workflow/); auto-sized when left out
+   */
+  manualHeight?: number;
+  /**
+   * The height its iframe is set back to when it is fitted to its content (D1089): its last auto-sized height
+   */
+  fitHeight?: number;
+  /**
+   * How many times it has been fitted to its content: each increase sets its iframe back to `fitHeight` and has the frame script measure again,
+   * its growth rule started afresh (D1117); 0 by default
+   */
+  fit?: number;
+  /**
+   * Called with each height its resize grip gives (undefined when Escape ends a drag back to auto-sized), and its iframe's height at that moment;
+   * given, it has a resize grip under its box (D1109)
+   */
+  onManualHeight?: (height: number | undefined, from: number) => void;
+  /**
+   * Called when its resize grip asks to fit it to its content (a double-click, Enter)
+   */
+  onFit?: () => void;
 }
 
 /**
@@ -457,7 +547,10 @@ export interface ShowcaseFrameProps {
  * overlays over the page (the showcase's `overlay`, shown), its URL says so, with the setting in force, and its overlays reaching out of its
  * content are drawn over the page around it (its iframe as high as its whole page, pulled back by negative margins, clipped to its content and its
  * overlays, its box raised), and presses outside it are relayed to it. Asked to reload (`reload` increased), it loads its URL again, in the theme of the moment, the same iframe
- * keeping its height until the showcase frame reports its new one (D948).
+ * keeping its height until the showcase frame reports its new one (D948). Given `onManualHeight`, a resize grip under its box gives it a manual
+ * height, which it keeps whatever it reports (its content scrolling; opted into overlays over the page, told to the frame script and standing in
+ * for its content's height, what is past it clipped); fitted to its content (`fit` increased), it is set back to `fitHeight` and the frame script
+ * measures again.
  * @param props Properties of the component
  * @returns The showcase frame
  */
@@ -474,8 +567,14 @@ export function ShowcaseFrame({
   initialOverhang,
   onOverhang,
   reload = 0,
+  manualHeight,
+  fitHeight,
+  fit = 0,
+  onManualHeight,
+  onFit,
 }: ShowcaseFrameProps): ReactNode {
   const styles = _useStyles();
+  const boxId = useId();
   const theme = useContext(ThemeContext);
   const frame = useRef<HTMLIFrameElement>(null);
   // A hidden showcase frame is never opted in (D912): nothing shows it
@@ -490,13 +589,36 @@ export function ShowcaseFrame({
   // Asked to reload with its URL unchanged (the theme too), React sets nothing, so the same URL is set again by hand, as setting `src` navigates
   // even to the same URL; a changed one React sets itself, so it loads once (D948)
   const committed = useRef(loaded);
+  // Held (its growth stopped), it stays held through a reload: its height a ceiling for the reloaded page's reports, until it is fitted to its
+  // content or gets a new URL (D1126)
+  const held = useRef(false);
+  const ceiling = useRef<number | undefined>(undefined);
+  const latestHeight = useRef<number | undefined>(undefined);
   useEffect(() => {
     const previous = committed.current;
     committed.current = loaded;
+    if (loaded.url !== previous.url) {
+      held.current = false;
+      ceiling.current = undefined;
+    } else if (loaded.reload !== previous.reload && held.current) {
+      ceiling.current = latestHeight.current;
+    }
     if (loaded.reload !== previous.reload && loaded.src === previous.src && frame.current) frame.current.src = loaded.src;
   }, [loaded]);
   const [height, setHeight] = useState<number>();
+  useEffect(() => {
+    latestHeight.current = height;
+  }, [height]);
   const [reported, setReported] = useState<ShownOverhang | undefined>(initialOverhang);
+  const [dragging, setDragging] = useState(false);
+  // Fitted to its content: back to the height to fit from, its overhang forgotten until the frame script reports again (D1117); a fit at mount (a
+  // remount after a "Not built" placeholder) is none
+  const [fitted, setFitted] = useState(fit);
+  if (fitted !== fit) {
+    setFitted(fit);
+    setHeight(fitHeight);
+    setReported(undefined);
+  }
   const own = useConsole(initialConsole);
   const [consoleState, dispatchConsole] = console ?? own;
   const latestOnResize = useRef(onResize);
@@ -511,6 +633,30 @@ export function ShowcaseFrame({
     latestTheme.current = theme;
     sendTheme();
   }, [theme, sendTheme]);
+
+  // Tell a showcase frame opted into overlays over the page its manual height on every change, and whenever it is ready (D1108)
+  const latestManual = useRef({ overlays, manualHeight });
+  const sendManual = useCallback(() => {
+    const { overlays: opted, manualHeight: manual } = latestManual.current;
+    if (opted) frame.current?.contentWindow?.postMessage(createManualHeightMessage(manual), '*');
+  }, []);
+  useEffect(() => {
+    latestManual.current = { overlays, manualHeight };
+    sendManual();
+  }, [overlays, manualHeight, sendManual]);
+
+  // Fitted to its content: once its iframe is back to the height to fit from, laid out (reading its height forces it), the frame script is told to
+  // measure again
+  const postedFit = useRef(fit);
+  useEffect(() => {
+    if (postedFit.current === fitted || !frame.current) return;
+    postedFit.current = fitted;
+    held.current = false;
+    ceiling.current = undefined;
+    void frame.current.offsetHeight;
+    if (overlays) frame.current.contentWindow?.postMessage(createManualHeightMessage(), '*');
+    frame.current.contentWindow?.postMessage(createFitMessage(), '*');
+  }, [fitted, overlays]);
 
   // Listen to the showcase frame's own messages only
   useEffect(() => {
@@ -530,8 +676,13 @@ export function ShowcaseFrame({
       } else if (message.type === 'ready') {
         dispatchConsole({ type: 'ready' });
         sendTheme();
+        sendManual();
       } else if (message.type === 'resize') {
-        const { height: reportedHeight, offset, flow, boxes, open } = message;
+        const capped = applyHeightCeiling({ height: message.height, flow: message.flow }, ceiling.current);
+        held.current = message.held === true || capped.ceiling !== undefined;
+        ceiling.current = capped.ceiling;
+        const { height: reportedHeight, flow } = capped;
+        const { offset, boxes, open } = message;
         setHeight(reportedHeight);
         const next = offset !== undefined && flow !== undefined ? { height: reportedHeight, offset, flow, boxes: boxes ?? [], open: open ?? false } : undefined;
         setReported(next);
@@ -540,13 +691,14 @@ export function ShowcaseFrame({
     };
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
-  }, [sendTheme, dispatchConsole]);
+  }, [sendTheme, sendManual, dispatchConsole]);
 
-  // Overlays out over the page, while shown; the block raised one level higher for the one whose overlay opened last
-  const out = overlays && shown && reported ? getOverhangStyle(reported, minHeight) : undefined;
+  // Overlays out over the page, while shown, from the manual height where it has one; the block raised one level higher for the one whose overlay
+  // opened last, and not at all when only its content past its manual height is clipped (D1119)
+  const out = overlays && shown && reported ? getOverhangStyle(reported, minHeight, manualHeight) : undefined;
   const relayed = overlays && shown;
   const open = relayed && (reported?.open ?? false);
-  const raised = out !== undefined;
+  const raised = out?.reaches ?? false;
   const [key] = useState<object>(() => ({}));
   useEffect(() => {
     if (!frame.current) return;
@@ -558,7 +710,7 @@ export function ShowcaseFrame({
     () => _registry.top,
     () => undefined,
   );
-  const level = out ? (top === key ? 2 : 1) : 0;
+  const level = raised ? (top === key ? 2 : 1) : 0;
   const latestOnOverhang = useRef(onOverhang);
   useEffect(() => {
     latestOnOverhang.current = onOverhang;
@@ -566,16 +718,17 @@ export function ShowcaseFrame({
   useEffect(() => latestOnOverhang.current?.(level), [level]);
 
   const consoleMinHeight = consolePanel && !hidden ? getConsoleMinHeight(consoleState) : 0;
+  const frameHeight = getFrameHeight({ out, manualHeight, height });
   const iframe = (
     <iframe
       ref={frame}
-      className={mergeClasses(styles.frame, hidden && styles.hiddenFrame)}
+      className={mergeClasses(styles.frame, hidden && styles.hiddenFrame, dragging && styles.dragged)}
       src={src}
       title={getShowcaseFrameTitle(showcase)}
       // A hidden showcase frame is loaded at once, as nothing scrolls it into view
       loading={hidden ? undefined : 'lazy'}
       style={{
-        height: `${out?.height ?? height ?? DEFAULT_FRAME_HEIGHT}px`,
+        height: `${frameHeight}px`,
         ...(minHeight === undefined ? {} : { minHeight: `${minHeight}px` }),
         ...(out ? { marginTop: `${out.marginTop}px`, marginBottom: `${out.marginBottom}px`, clipPath: out.clipPath } : {}),
         colorScheme: theme,
@@ -585,15 +738,36 @@ export function ShowcaseFrame({
     />
   );
   if (hidden) return <div className={styles.hiddenBox}>{iframe}</div>;
-  return (
+  const box = (
     <div
-      className={mergeClasses(styles.box, block && styles.boxBlock, out && styles.boxOut)}
+      id={boxId}
+      className={mergeClasses(styles.box, block && styles.boxBlock, raised && styles.boxOut)}
       style={{ ...(consoleMinHeight ? { minHeight: `${consoleMinHeight}px` } : {}), ...(level ? { zIndex: level } : {}) }}
-      data-overhang={out ? level : undefined}
+      data-overhang={raised ? level : undefined}
     >
       {iframe}
       {consolePanel && <ConsolePanel state={consoleState} dispatch={dispatchConsole} />}
     </div>
+  );
+  if (!onManualHeight) return box;
+  // Shown on the page, the height it takes there: its content's (its manual height, or what it reports)
+  const shownHeight = out?.content ?? Math.max(frameHeight, minHeight ?? 0);
+  const content = reported ? reported.height - reported.offset : (height ?? shownHeight);
+  return (
+    <>
+      {box}
+      <ResizeGrip
+        height={shownHeight}
+        floor={Math.max(minHeight ?? 0, consoleMinHeight)}
+        max={Math.max(shownHeight, content)}
+        manual={manualHeight !== undefined}
+        label={getResizeGripLabel(getShowcaseFrameTitle(showcase))}
+        controls={boxId}
+        onChange={(next) => onManualHeight(next, shownHeight)}
+        onFit={() => onFit?.()}
+        onDragging={setDragging}
+      />
+    </>
   );
 }
 

@@ -102,6 +102,7 @@ src/
     issues/             The issues bar, showing serve's current issues
     console/            The console panel: its state, from the frame script's messages, the overlay over a showcase frame, and the console view
     showcases/          Placing showcase blocks and shown virtual files in rendered Markdown, their iframes (shown, or hidden), and the markdown and source views
+      resize/           The resize grip under a showcase frame in a demo view: dragging, keys, its ARIA values
     pages/              The home, documentation and not-found pages
     layout/             The header and the navigation (inline, or an overlay on narrow viewports), centered at a maximum width
 build/mermaid/          The shared Mermaid bundle's build: Mermaid bundled by Vite into dist/mermaid/, for showcase frames that draw diagrams (never compiled into dist/ itself)

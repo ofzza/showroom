@@ -14,6 +14,8 @@ import {
   DEFAULT_FRAME_HEIGHT,
   OVERHANG_CLIP_WIDTH,
   ShowcaseFrame,
+  applyHeightCeiling,
+  getFrameHeight,
   getOverhangClipPath,
   getOverhangStyle,
   getRelayTargets,
@@ -60,7 +62,7 @@ function _showcases(content: string): ShownShowcase[] {
  * @param theme Name of the theme
  * @param virtualFiles Shown virtual files; none by default
  * @returns The rendered HTML, without the empty comments React puts between adjacent text nodes, and with every showcase frame (its box, with its
- * iframe and nothing logged) replaced by `[<n>]`, `<n>` being its showcase's position
+ * iframe and nothing logged, and its resize grip) replaced by `[<n>]`, `<n>` being its showcase's position
  */
 function _render(content: string, showcases = _showcases(content), theme: ThemeName = 'light', virtualFiles: ShownVirtualFile[] = []): string {
   const file: DocumentationFile = { path: _PATH, kind: 'other', extension: '.md', content };
@@ -74,7 +76,10 @@ function _render(content: string, showcases = _showcases(content), theme: ThemeN
     </SSRProvider>,
   )
     .replaceAll('<!-- -->', '')
-    .replace(/<div class="[^"]*"><iframe [^>]*src="showcases\/docs\/guide\.md\/(\d+)\/index\.html[^>]*><\/iframe><\/div>/g, '[$1]');
+    .replace(
+      /<div [^>]*><iframe [^>]*src="showcases\/docs\/guide\.md\/(\d+)\/index\.html[^>]*><\/iframe><\/div>(?:<div [^>]*data-resize-grip=""[^>]*><span[^>]*><\/span><\/div>)?/g,
+      '[$1]',
+    );
 }
 
 describe('app/showcases', () => {
@@ -268,6 +273,77 @@ describe('app/showcases', () => {
       expect(render('dark', 3)).toContain('src="showcases/docs/my%20notes.md/2/index.html?hash=0123abcd&amp;theme=dark"');
     });
 
+    it('Takes its manual height, else what it reported, else the default, unless its page is taller than its content', () => {
+      expect(getFrameHeight({})).toBe(DEFAULT_FRAME_HEIGHT);
+      expect(getFrameHeight({ height: 111 })).toBe(111);
+      expect(getFrameHeight({ manualHeight: 240, height: 111 })).toBe(240);
+      expect(getFrameHeight({ out: { height: 400 }, manualHeight: 240, height: 111 })).toBe(400);
+    });
+
+    it('Caps the reports of a reloaded held showcase frame at its ceiling, which follows a lower one', () => {
+      // See D1126 (PLAN-P36-manual-height.md): a viewport-sized showcase would otherwise grow 3 more times on every reload
+      expect(applyHeightCeiling({ height: 214 })).toEqual({ height: 214 });
+      expect(applyHeightCeiling({ height: 214 }, 198)).toEqual({ height: 198, ceiling: 198 });
+      expect(applyHeightCeiling({ height: 120, flow: 120 }, 198)).toEqual({ height: 120, flow: 120, ceiling: 120 });
+      expect(applyHeightCeiling({ height: 400, flow: 300 }, 198)).toEqual({ height: 198, flow: 198, ceiling: 198 });
+    });
+
+    describe('Its resize grip', () => {
+      // A showcase frame given `onManualHeight` renders its resize grip right after its box (S21 and P36 in .workflow/); the drag, the double-click,
+      // Escape and the keys are checked by the user in a browser.
+
+      /**
+       * Renders a showcase frame with a manual height, or none
+       * @param props The showcase frame's properties
+       * @returns The rendered HTML
+       */
+      const renderSized = (props: { manualHeight?: number; hidden?: boolean; grip?: boolean; minHeight?: number }) =>
+        renderToString(
+          <SSRProvider>
+            <FluentProvider theme={webLightTheme}>
+              <ThemeContext.Provider value="light">
+                <ShowcaseFrame
+                  showcase={showcase}
+                  block
+                  manualHeight={props.manualHeight}
+                  hidden={props.hidden}
+                  minHeight={props.minHeight}
+                  {...(props.grip === false ? {} : { onManualHeight: () => undefined })}
+                />
+              </ThemeContext.Provider>
+            </FluentProvider>
+          </SSRProvider>,
+        );
+
+      it('Renders its resize grip after its box, naming the box and its showcase frame', () => {
+        const html = renderSized({ manualHeight: 240, minHeight: 32 });
+        expect(html).toContain('height:240px');
+        expect(html).toMatch(/<\/iframe><\/div><div [^>]*role="separator"/);
+        const id = /<div id="([^"]+)"[^>]*><iframe/.exec(html)?.[1];
+        expect(id).toBeDefined();
+        expect(html).toContain(`aria-controls="${id}"`);
+        expect(html).toContain('aria-orientation="horizontal"');
+        expect(html).toContain('tabindex="0"');
+        expect(html).toContain('aria-valuenow="240"');
+        expect(html).toContain('aria-valuemin="32"');
+        expect(html).toContain('aria-valuetext="240 px, manual"');
+        expect(html).toContain('aria-label="Resize Showcase 2 of docs/my notes.md"');
+      });
+
+      it('Fits its content until it has a manual height, from the default height', () => {
+        const html = renderSized({});
+        expect(html).toContain(`height:${DEFAULT_FRAME_HEIGHT}px`);
+        expect(html).toContain(`aria-valuetext="${DEFAULT_FRAME_HEIGHT} px, fits content"`);
+      });
+
+      it('Has none when hidden, or not given onManualHeight', () => {
+        expect(renderSized({ hidden: true })).not.toContain('role="separator"');
+        expect(renderSized({ grip: false, manualHeight: 240 })).not.toContain('role="separator"');
+        // Its manual height still applies without its grip
+        expect(renderSized({ grip: false, manualHeight: 240 })).toContain('height:240px');
+      });
+    });
+
     it('Titles a showcase frame by its position and documentation file', () => {
       expect(getShowcaseFrameTitle({ ...showcase, id: 'README.md#12', documentation: 'README.md' })).toBe('Showcase 12 of README.md');
     });
@@ -308,7 +384,14 @@ describe('app/showcases', () => {
       });
 
       it('Pulls the iframe back by what reaches below and above its content, or leaves it when nothing does', () => {
-        expect(getOverhangStyle(below)).toEqual({ height: 400, marginTop: -0, marginBottom: -289, clipPath: getOverhangClipPath(0, 111, [box]), content: 111 });
+        expect(getOverhangStyle(below)).toEqual({
+          height: 400,
+          marginTop: -0,
+          marginBottom: -289,
+          clipPath: getOverhangClipPath(0, 111, [box]),
+          content: 111,
+          reaches: true,
+        });
         const above = { left: 0, top: 0, right: 200, bottom: 100 };
         expect(getOverhangStyle({ height: 211, offset: 100, flow: 211, boxes: [above], open: true })).toMatchObject({
           height: 211,
@@ -324,6 +407,25 @@ describe('app/showcases', () => {
         });
         expect(getOverhangStyle({ height: 111, offset: 0, flow: 111, boxes: [], open: true })).toBeUndefined();
         expect(getOverhangStyle({ height: 30, offset: 0, flow: 20, boxes: [], open: true }, 32)).toBeUndefined();
+      });
+
+      it('Takes a manual height for its content, raising nothing for content past it alone', () => {
+        // See D1108 and D1119 (PLAN-P36-manual-height.md): the reported flow is replaced at once, and a page only taller than its manual height is
+        // clipped, its box and block never raised
+        const tall: ShownOverhang = { height: 400, offset: 0, flow: 400, boxes: [], open: false };
+        expect(getOverhangStyle(tall, 32, 150)).toEqual({
+          height: 400,
+          marginTop: -0,
+          marginBottom: -250,
+          clipPath: getOverhangClipPath(0, 150, []),
+          content: 150,
+          reaches: false,
+        });
+        expect(getOverhangStyle(below, 32, 300)).toMatchObject({ height: 400, marginBottom: -100, content: 300, reaches: true });
+        expect(getOverhangStyle({ ...below, offset: 20, flow: 131 }, 32, 50)).toMatchObject({ marginTop: -20, content: 50, reaches: true });
+        // The floor still applies, and a manual height as tall as the page leaves nothing to pull back
+        expect(getOverhangStyle(tall, 32, 10)).toMatchObject({ content: 32 });
+        expect(getOverhangStyle(tall, 32, 400)).toBeUndefined();
       });
 
       it('Renders an opted-in showcase frame with its overlays out, its box raised', () => {
@@ -352,6 +454,34 @@ describe('app/showcases', () => {
           expect(html).not.toContain('data-overhang');
           expect(html).not.toContain('z-index');
         }
+      });
+
+      it('Clips content past its manual height without raising its box, and raises it for overlays reaching out of it', () => {
+        const render = (initialOverhang: ShownOverhang) =>
+          renderToString(
+            <SSRProvider>
+              <FluentProvider theme={webLightTheme}>
+                <ThemeContext.Provider value="light">
+                  <ShowcaseFrame
+                    showcase={{ ...showcase, overlay: 'auto' }}
+                    initialOverhang={initialOverhang}
+                    manualHeight={150}
+                    onManualHeight={() => undefined}
+                  />
+                </ThemeContext.Provider>
+              </FluentProvider>
+            </SSRProvider>,
+          );
+        const clipped = render({ height: 400, offset: 0, flow: 400, boxes: [], open: false });
+        expect(clipped).toContain('height:400px');
+        expect(clipped).toContain('margin-bottom:-250px');
+        expect(clipped).toContain('clip-path:path(');
+        expect(clipped).not.toContain('data-overhang');
+        expect(clipped).not.toContain('z-index');
+        // Its resize grip starts from the height it takes on the page, never its iframe's
+        expect(clipped).toContain('aria-valuenow="150"');
+        expect(clipped).toContain('aria-valuemax="400"');
+        expect(render(below)).toContain('data-overhang="1"');
       });
 
       it('Relays presses to the opted-in showcase frames with an overlay open, other than the one pressed in', () => {
