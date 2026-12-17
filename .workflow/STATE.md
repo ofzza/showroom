@@ -3,7 +3,8 @@
 ## Next session: start here
 
 - **Stage:** _`P35`_ the `overlay` key and setting implemented 2026-12-13 ([PLAN-P35-overlay-setting.md](./PLAN-P35-overlay-setting.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1077`_, _`S21`_, _`P36`_, _`O152`_, _`L25`_, _`R79`_, _`H1`_, _`K34`_
+- **Next free:** _`D1103`_, _`S22`_, _`P36`_, _`O152`_, _`L26`_, _`R81`_, _`H1`_, _`K34`_
+- **Next:** draft _`P36`_, the plan for _`S21`_ manually resized showcase frames ([SPEC-S21-manual-height.md](./SPEC-S21-manual-height.md)), approved 2026-12-17.
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -13,6 +14,8 @@
 - See _`S6`_'s open points _`O16`_–_`O19`_. Open pitfalls are in `./.workflow/SPEC-pitfalls.md`.
 
 ## Waiting on me
+
+- `./.workflow/.temp/s21-draft/` (backups), `questions-s21/`, `review-s21/` (_`S21`_'s review record and snapshots), `ci-s21.log`; ask before deleting them.
 
 - `./.workflow/.temp/p35-impl-format/` (the `AGENTS.md` formatting backups), `ci-p35-unit.log`, `ci-p35.log`; ask before deleting them.
 - `./.workflow/.temp/p35-draft/` (formatting backups), `review-p35/` (the review's record and snapshots) and `questions-p35/` (its questions); ask before deleting them.
@@ -594,3 +597,6 @@
 - 2026-12-16: publishing `0.1.0-beta.1` (`/ig-repo publish`, PUBLISH.md's order; the user pushed `develop` and asked to merge into `master`, publish from `master`, bring `develop` up to date and push everything) stopped on a local e2e failure: the C# extension's language server (from Windows) had restored the .NET fixtures, its third time; option chosen: "Stop the publish".
 - 2026-12-16: fast path: `build()`'s e2e test on `showcase-cs` compares the host's listings before and after the build, not a fixed list, so an IDE's restore can't fail it (the 2026-12-12 recommendation to leave it was wrong); the `AGENTS.md` gotcha updated; option chosen: "Before/after listing (Recommended)".
 - 2026-12-16: `0.1.0-beta.1` released by PUBLISH.md's order (option chosen: "PUBLISH.md's order (Recommended)"; version chosen: "0.1.0-beta.1"): fast path `58769b7`, changelog commit `09bf0ba`, `npm version` commit `11b11ba` tagged `v0.1.0-beta.1`; package contents and the consumer smoke test checked; develop and master pushed (CI and the Showroom workflow green); `npm publish --tag beta` ran prepublishOnly's CI green (option chosen: "Re-run CI first") but stopped at 2FA (EOTP, no terminal for the browser sign-in), so published with `--ignore-scripts --otp`, and `latest` moved to it.
+- 2026-12-17: _`S21`_ drafted, Q1–Q10 settled (every recommendation); its first review agent broke its brief (one read-only shell command, no change), stop reported, resumed by the user ("resume").
+- 2026-12-17: _`S21`_'s zero-context review run (two reviewers, the second limited to Read); triaged: T1 "Overhang from manual height", T2–T4 recommended, 12 fixes applied ("Apply all"); _`S12`_ (_`R79`_) and _`S19`_ (_`R80`_) revised.
+- 2026-12-17: _`S21`_ approved, _`S12`_ (_`R79`_) and _`S19`_ (_`R80`_) re-approved with it (option chosen: "Approve and commit (Recommended)").

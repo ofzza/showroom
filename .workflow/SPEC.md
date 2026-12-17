@@ -195,6 +195,7 @@ A stack adapter for .NET host repositories (e.g. `../dotnetschema`), which _`K3`
 ## _`S12`_ Showcase views
 
 approved 2026-11-15 (option chosen: "Approve and commit (Rec.)"); revised 2026-11-17 (_`R50`_, _`R52`_, SPEC-S12-showcase-views.md), re-approved 2026-11-17 with _`S14`_–_`S16`_ (option chosen: "Approve and commit (Rec.)")
+revised 2026-12-17 (_`R79`_, SPEC-S12-showcase-views.md), re-approved 2026-12-17 with _`S21`_ (option chosen: "Approve and commit (Recommended)")
 
 [See Showcase views](./SPEC-S12-showcase-views.md)
 
@@ -255,6 +256,7 @@ The user, 2026-11-23: "Agreed with your general proposal." (a built-in `stack` t
 
 approved 2026-11-24 (option chosen: "Approve and commit (Rec.)"), after its zero-context review
 revised 2026-12-12 (_`R74`_, _`R75`_, SPEC-S19-overlays.md), re-approved 2026-12-12 (option chosen: "Approve all, commit (Recommended)")
+revised 2026-12-17 (_`R80`_, SPEC-S19-overlays.md), re-approved 2026-12-17 with _`S21`_ (option chosen: "Approve and commit (Recommended)")
 
 [See Overlays over the page](./SPEC-S19-overlays.md)
 
@@ -264,6 +266,12 @@ approved 2026-11-29 (option chosen: "Approve and commit (Rec.)")
 revised 2026-11-30 (_`R73`_, SPEC-S20-source-excerpts.md), re-approved 2026-11-30 (option chosen: "Re-approve, draft P34 (Recommended)")
 
 [See Source excerpts](./SPEC-S20-source-excerpts.md)
+
+## _`S21`_ Manually resized showcase frames
+
+approved 2026-12-17 (option chosen: "Approve and commit (Recommended)"), after its zero-context review
+
+[See Manually resized showcase frames](./SPEC-S21-manual-height.md)
 
 ## Pitfalls
 
@@ -281,3 +289,4 @@ revised 2026-11-30 (_`R73`_, SPEC-S20-source-excerpts.md), re-approved 2026-11-3
 - _`L19`_ (`open`, narrowed by _`D847`_ (PLAN-P21-jsonschema.md): warned of only in a definition's or the root's own keywords, never in an `allOf`/`anyOf`/`oneOf` member; reading them is `tsschema`'s to decide, on its roadmap or issues; from _`D822`_ (SPEC-S17-json-schema.md)) **The JSON Schema showcase adapter shows no properties of a fragment with `properties` but no `type: "object"`**: `tsschema` describes only `type: "object"` with `properties` as a model, and such fragments (common in `allOf` members) as `unknown`; warned of. Deferred until `tsschema` reads them; picked up by a future segment bumping `@ofzza/tsschema`.
 - _`L20`_ (`open`; from _`D903`_ (SPEC-S19-overlays.md)) **An overlay reaching past a showcase frame's left or right edge is still cut off there**: the iframe's width is an input to the showcase's layout, so widening it would reflow the showcase and change its media queries, and overlay libraries re-place their overlays on a resize. Deferred: harder than below and above, which change nothing the showcase lays out. Segment: not yet assigned.
 - _`L21`_ (`open`; from _`D904`_ (SPEC-S19-overlays.md)) **An overlay of a page's last showcase may reach past the page's end**, where the page scrolls further to show it. Deferred by the user: "End of page is a real problem and I want to just not consider it for now. If need be, we can just force a bottom padding at the end of each showroom page." Segment: not yet assigned.
+- _`L25`_ (`open`; from _`D1086`_ (SPEC-S21-manual-height.md)) **The author can't fix a showcase frame's height**: a marker key (e.g. `height=<px>`) giving a showcase frame a height that auto-sizing never changes. Deferred: _`S21`_ gives the reader a resize grip first. Segment: not yet assigned.
