@@ -359,6 +359,10 @@ None (_`D61`_).
 
 - _`P35`_ The `overlay` key and setting (approved 2026-12-12; implemented 2026-12-13): _`S19`_ (SPEC-S19-overlays.md) as revised by _`R74`_, the marker key `overlays` renamed `overlay` and given a value, `showroom.json`'s `overlay` (`auto`, `all` or a selector) deciding what is never an overlay itself, from blox's CDK 22 popover host; one segment. [See The `overlay` key and setting](./PLAN-P35-overlay-setting.md)
 
+## Manually resized showcase frames
+
+- _`P36`_ Manually resized showcase frames (approved 2026-12-17): _`S21`_ (SPEC-S21-manual-height.md), a resize grip under each showcase frame shown in a `demo` view, its manual height kept until resized again or fitted to its content, overlays over the page shown from it; one segment. [See Manually resized showcase frames](./PLAN-P36-manual-height.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.

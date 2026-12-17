@@ -3,8 +3,8 @@
 ## Next session: start here
 
 - **Stage:** _`P35`_ the `overlay` key and setting implemented 2026-12-13 ([PLAN-P35-overlay-setting.md](./PLAN-P35-overlay-setting.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1103`_, _`S22`_, _`P36`_, _`O152`_, _`L26`_, _`R81`_, _`H1`_, _`K34`_
-- **Next:** draft _`P36`_, the plan for _`S21`_ manually resized showcase frames ([SPEC-S21-manual-height.md](./SPEC-S21-manual-height.md)), approved 2026-12-17.
+- **Next free:** _`D1126`_, _`S22`_, _`P37`_, _`O152`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
+- **Next:** _`P36`_ drafted ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md), _`D1103`_–_`D1114`_), for _`S21`_ manually resized showcase frames; its zero-context review triaged and applied (_`D1116`_–_`D1125`_), _`S21`_ revised (_`R81`_, _`D1115`_); both approved 2026-12-17. Next: implement _`P36`_.
 - **Working on:** _`S20`_ revised (_`R73`_, _`D1027`_–_`D1032`_ in [SPEC-S20-source-excerpts.md](./SPEC-S20-source-excerpts.md)): `!` selectors removing lines, applied left to right, and a `source` view dedented as a whole; re-approved 2026-11-30. _`P32.1`_ and _`P32.2`_ are implemented and committed.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -15,6 +15,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/p36-draft/` (formatting backups) and `review-p36/` (_`P36`_'s review record and snapshots); ask before deleting them.
 - `./.workflow/.temp/s21-draft/` (backups), `questions-s21/`, `review-s21/` (_`S21`_'s review record and snapshots), `ci-s21.log`; ask before deleting them.
 
 - `./.workflow/.temp/p35-impl-format/` (the `AGENTS.md` formatting backups), `ci-p35-unit.log`, `ci-p35.log`; ask before deleting them.
@@ -600,3 +601,8 @@
 - 2026-12-17: _`S21`_ drafted, Q1–Q10 settled (every recommendation); its first review agent broke its brief (one read-only shell command, no change), stop reported, resumed by the user ("resume").
 - 2026-12-17: _`S21`_'s zero-context review run (two reviewers, the second limited to Read); triaged: T1 "Overhang from manual height", T2–T4 recommended, 12 fixes applied ("Apply all"); _`S12`_ (_`R79`_) and _`S19`_ (_`R80`_) revised.
 - 2026-12-17: _`S21`_ approved, _`S12`_ (_`R79`_) and _`S19`_ (_`R80`_) re-approved with it (option chosen: "Approve and commit (Recommended)").
+- 2026-12-17: _`P36`_ drafted (_`D1103`_–_`D1114`_).
+- 2026-12-17: _`P36`_'s choices settled: _`D1104`_ "src/app/showcases/resize/ (Recommended)", _`D1106`_ "Next animation frame (Recommended)", _`D1108`_ "At once, flow replaced (Recommended)", _`D1110`_ "ArrowAutofitHeight20 at 16px (Recommended)".
+- 2026-12-17: Stop and report: _`P36`_'s reviewer R2 ran one forbidden shell command (`echo not allowed`, printing only; read-only brief), and stopped with a partial review. Stray-write check clean. The user resumed (option chosen: "Resume; R2 again as Explore (Recommended)"); then, told that `Explore` reviewers lack Grep and Glob too, chose "I finish it myself" for R2's unfinished part.
+- 2026-12-17: _`P36`_'s zero-context review run (R1 complete; R2 partial, its rest by the agent); stray-write checks clean. Triage: "Keep manual out of it (Recommended)" (_`D1115`_, _`S21`_ revised, _`R81`_), "A: force layout first (Recommended)", fixes "Apply all (Recommended)", skips "Skip both (Recommended)"; applied as _`D1116`_–_`D1125`_.
+- 2026-12-17: _`P36`_ approved and _`S21`_ re-approved for _`R81`_ (option chosen: "Approve and commit (Recommended)").
