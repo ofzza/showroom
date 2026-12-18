@@ -3,7 +3,7 @@
 ## Next session: start here
 
 - **Stage:** _`P36`_ manually resized showcase frames implemented 2026-12-17 ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1128`_, _`S22`_, _`P37`_, _`O153`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
+- **Next free:** _`D1129`_, _`S22`_, _`P37`_, _`O153`_, _`L26`_, _`R82`_, _`H1`_, _`K34`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -545,3 +545,4 @@
 - 2026-12-17: _`O152`_'s fix (fast path) approved (option chosen: "Approve and commit"); the `serve` tier's cs test still times out on this machine's load, failing on `HEAD` before it too.
 - 2026-12-17: Housekeeping: `develop` pushed (`3e05a80`); `.workflow/.temp/` cleared but for `o147-spike/` and `select-picker/` (option chosen: "Delete all but those two (Recommended)"); the stale "Working on" line (_`S20`_) dropped.
 - 2026-12-17: Stop and report: the housekeeping deletion removed `p36-check/` and the logs of the two running `serve`s; on the user's go-ahead ("Proceed as suggested"), the `p36-check` serve stopped and the dogfooding serve restarted with a fresh log.
+- 2026-12-18: Fast path: a per-test listen timeout in the `serve` tier's harness, 120 s for the cs test (_`D1128`_, changing _`D1127`_; option chosen: "Per test, cs 120 s (Recommended)"), after the idle machine's rerun passed (the cs test 17.9 s); approved (option chosen: "Approve and commit").

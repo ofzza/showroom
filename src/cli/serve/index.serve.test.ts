@@ -15,9 +15,23 @@ import { getCacheFolder, getRegisteredRunFolders } from '../../processes/index.j
 import { serve } from './index.js';
 
 /**
- * Time to wait for the dev server to listen, in milliseconds
+ * Time to wait for the dev server to listen, in milliseconds, unless a test gives its own (D1128)
  */
 const _LISTEN_TIMEOUT = 30000;
+
+/**
+ * Represents how a test starts serve()
+ */
+interface _StartOptions {
+  /**
+   * True to trust the host repository (the default), false to serve it without trust, or the function deciding it
+   */
+  trust?: CheckOptions['trust'];
+  /**
+   * Time to wait for the dev server to listen, in milliseconds (`_LISTEN_TIMEOUT` by default); keep it below the test's own timeout
+   */
+  listenTimeout?: number;
+}
 
 /**
  * Represents a running serve(), and what it wrote
@@ -55,10 +69,10 @@ describe('cli/serve (serve)', () => {
   /**
    * Serves a copy of a fixture, until stopped (or the test ends)
    * @param name Name of the fixture, or a scratch folder holding a host repository, removed after the test
-   * @param trust True to trust the host repository (the default), false to serve it without trust, or the function deciding it
+   * @param options How to start it: its trust, and how long to wait for it to listen
    * @returns The running serve()
    */
-  async function start(name: string | ScratchFolder, trust: CheckOptions['trust'] = true): Promise<_Served> {
+  async function start(name: string | ScratchFolder, { trust = true, listenTimeout = _LISTEN_TIMEOUT }: _StartOptions = {}): Promise<_Served> {
     const copy = typeof name === 'string' ? await copyFixture(name) : name;
     copies.push(copy);
     const controller = new AbortController();
@@ -82,7 +96,7 @@ describe('cli/serve (serve)', () => {
       listened = await Promise.race([
         url,
         code.then((exit) => Promise.reject(new Error(`serve() exited with ${exit} before listening: ${stderr}`))),
-        new Promise<never>((_, fail) => (timeout = setTimeout(() => fail(new Error('serve() did not listen in time')), _LISTEN_TIMEOUT))),
+        new Promise<never>((_, fail) => (timeout = setTimeout(() => fail(new Error(`serve() did not listen in ${listenTimeout} ms`)), listenTimeout))),
       ]);
     } catch (error) {
       // A serve() that never listened is stopped too, or it would run on into the next tests, its run folder still registered (O152)
@@ -127,7 +141,7 @@ describe('cli/serve (serve)', () => {
     // D721, D740 and D752 (.workflow/SPEC-S14-trust.md): on a canary host repository, whose code records that it ran
     const host = await createCanaryHost();
     let asked = 0;
-    const { url, stderr } = await start(host, async () => (asked++, false));
+    const { url, stderr } = await start(host, { trust: async () => (asked++, false) });
     expect([host.ran('adapter'), host.ran('sass'), host.ran('postcss')]).toEqual([false, false, false]);
     // Asked once, by the first check, for the whole session (D753)
     expect(asked).toBe(1);
@@ -258,7 +272,8 @@ describe('cli/serve (serve)', () => {
 
   it('Ships cs showcases with their recordings, built with the .NET SDK', async () => {
     // PLAN-P20 P20.2: the cs showcase adapter records file-based apps in the host copy, kept for the session
-    const served = await start('showcase-cs');
+    // Its first run builds its 4 showcases cold before serve() listens, about 18 s on an idle machine, past 30 s under heavy load (D1128)
+    const served = await start('showcase-cs', { listenTimeout: 120_000 });
     const source = await fetchHostModule(served.url);
     const host = JSON.parse(/export default ([\s\S]*?);\s*export const issues/.exec(source)![1]) as { showcases: ShownShowcase[] };
     const first = host.showcases.find(({ id }) => id === 'README.md#1')!;
