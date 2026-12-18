@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-beta.2 (2026-12-18)
+
 ### Added
 
 - **Resizing a showcase frame by hand**: a showcase frame in a `demo` view has a resize grip under it, dragged (with a mouse, a pen or a finger) or moved with the arrow keys to give it a manual height, which it keeps, its content scrolling, until resized again or fitted to its content; with the `overlay` key, its overlays are drawn over the page from its manual height (see README.md › Resizing a showcase frame).
