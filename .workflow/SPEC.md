@@ -273,13 +273,19 @@ approved 2026-12-17 (option chosen: "Approve and commit (Recommended)"), after i
 
 [See Manually resized showcase frames](./SPEC-S21-manual-height.md)
 
+## _`S22`_ Build performance
+
+approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23
+
+[See Build performance](./SPEC-S22-build-performance.md)
+
 ## Pitfalls
 
 [See Pitfalls](./SPEC-pitfalls.md)
 
 ## Open points
 
-- None yet.
+- [x] _`O153`_ (resolved by _`D1141`_ (SPEC-S22-build-performance.md)) From the blox performance spikes (2026-12-23, spike #5, showcase builds on worker threads): **the parallelism, the most worker threads a run uses, is configurable** by a command line flag and possibly a `showroom.json` setting (the user: "we should allow the parallization (max number of worker threads) to be configurable by a CLI flag and possibly `showroom.json` argument"), as each worker holds its own memory (about 2.5 GB on blox). For the planning of the performance work.
 
 ## Known open issues
 
