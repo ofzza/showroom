@@ -8,7 +8,15 @@ import type { Plugin } from 'vite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FIXTURES } from '../../../../testing/index.js';
 import { findAngular } from '../compile/index.js';
-import { ANGULAR_PRODUCTION_DEFINES, createDefinesPlugin, createEmittedModulesPlugin, createLinkerPlugin, loadLinker, type AngularLinker } from './index.js';
+import {
+  ANGULAR_PRODUCTION_DEFINES,
+  createDefinesPlugin,
+  createEmittedModulesPlugin,
+  createLinkerPlugin,
+  loadLinker,
+  NOT_EMITTED,
+  type AngularLinker,
+} from './index.js';
 
 /**
  * Calls one of a plugin's hooks, written as a function, on an empty plugin context
@@ -41,8 +49,24 @@ describe('adapters/showcase/angular/plugins', () => {
     });
 
     it('Leaves other modules, and requests with a query, to the other plugins', () => {
-      expect(_call(plugin, 'load', '/host/src/other.ts')).toBeNull();
-      expect(_call(plugin, 'load', '/host/src/plain.ts?raw')).toBeNull();
+      for (const id of ['/host/src/other.js', '/host/src/types.d.ts', '/host/node_modules/lib/index.ts', '/host/src/plain.ts?raw', '\0virtual:x.ts']) {
+        expect(_call(plugin, 'load', id)).toBeNull();
+      }
+    });
+
+    it("Fails a host TypeScript module the compile didn't emit, at that module", () => {
+      // The compile emits only what the showcase reaches; Vite's own transform would compile such a file as plain TypeScript, failing only at run
+      // time (D1170 in .workflow/PLAN-P38-build-performance.md)
+      const context = {
+        error: (error: unknown) => {
+          throw Object.assign(new Error('failed'), { error });
+        },
+      };
+      for (const id of ['/host/src/other.ts', '/host/src/view.component.tsx', '/host/src/module.mts']) {
+        expect(() => (plugin.load as (id: string) => unknown).call(context, id)).toThrow(
+          expect.objectContaining({ error: { message: NOT_EMITTED, id } }) as Error,
+        );
+      }
     });
   });
 

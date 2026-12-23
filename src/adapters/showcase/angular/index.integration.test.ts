@@ -10,6 +10,7 @@ import { readConfiguration } from '../../../configuration/index.js';
 import { buildShowcases, type ShowcaseFrame } from '../../../showcases/index.js';
 import { FIXTURES } from '../../../testing/index.js';
 import { findAngular } from './compile/index.js';
+import { NOT_EMITTED } from './plugins/index.js';
 
 /**
  * Checks a host repository, then builds its showcases
@@ -50,7 +51,8 @@ function _javaScript(frame: ShowcaseFrame): string {
 
 describe('adapters/showcase/angular (integration)', () => {
   // Builds the showcases of the `showcase-angular` fixture (a host component with signal inputs, an output and a root service, in a virtual template
-  // and style; a linked showcase with a host component's real template and style, an NgModule import and a named export; the host's own partially
+  // and style; a linked showcase with a host component's real template and style, an NgModule import, a host NgModule whose directive only its file
+  // imports, and a named export; the host's own partially
   // compiled library by its name; the `zone` option; a solution-style tsconfig under `solution/`; and a host component with a type error no showcase
   // reaches), in each mode; the `showcase-angular-errors` fixture's errors and warning; and the `showcase-angular-20` and `showcase-angular-21`
   // fixtures, installed by the global setup with their own Angular and TypeScript. The fixtures are only read.
@@ -80,8 +82,12 @@ describe('adapters/showcase/angular (integration)', () => {
     }
     for (const text of ['ɵɵngDeclare', 'ngDevMode', 'ngJitMode', '__zone_symbol__']) expect(code, text).not.toContain(text);
 
-    // The linked showcase's real template and style, the library's linked component, and zone.js loaded with `zone`
-    expect(_javaScript(frames.get('README.md#2')!)).toContain('.badge[_ngcontent-%COMP%] { border: 1px solid currentColor; padding: 0 4px; }');
+    // The linked showcase's real template and style, with the directive of a host NgModule compiled (D1170 in .workflow/PLAN-P38-build-performance.md),
+    // the library's linked component, and zone.js loaded with `zone`
+    const linked = _javaScript(frames.get('README.md#2')!);
+    expect(linked).toContain('.badge[_ngcontent-%COMP%] { border: 1px solid currentColor; padding: 0 4px; }');
+    expect(linked).toContain('hostShout');
+    expect(linked).toContain('shouted');
     const library = _javaScript(frames.get('README.md#3')!);
     expect(library).toContain('Hello, ');
     expect(library).not.toContain('ɵɵngDeclare');
@@ -96,6 +102,8 @@ describe('adapters/showcase/angular (integration)', () => {
       'src/badge.component.ts',
       'src/counter.component.ts',
       'src/counter.service.ts',
+      'src/shout.directive.ts',
+      'src/shout.module.ts',
       'src/unreached.component.ts',
       'tsconfig.json',
     ]);
@@ -140,6 +148,9 @@ describe('adapters/showcase/angular (integration)', () => {
       typeError('README.md#6', 56, "TS2339: Property 'nope' does not exist on type 'BrokenComponent'.", 'src/broken.component.html', 2),
       // Without type checking, the bundle's error in a compiled module is at its file, without a line (D460): the showcase's line
       error('README.md#8', 77, expect.stringContaining('"missing" is not exported by "src/parts.ts"'), 'README.md', 77),
+      // A host file only Vite reaches, through a dynamic import with a variable, isn't compiled: it fails the build there, not at run time (D1170 in
+      // .workflow/PLAN-P38-build-performance.md)
+      ['README.md#9', [{ severity: 'error', message: `Showcase README.md#9 (README.md:89): ${NOT_EMITTED}`, path: 'src/lazy/lazy.ts' }]],
     ]);
     expect(warnings).toEqual([
       {

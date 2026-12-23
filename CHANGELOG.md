@@ -12,6 +12,7 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ### Changed
 
+- **Faster `angular` builds**: an `angular` showcase's compile emits only the files the showcase reaches, rather than every file of its tsconfig's program, and a run's compiles parse each file once per compiler options; what a showcase builds to is unchanged. A host TypeScript file that only Vite reaches (e.g. through a dynamic import with a variable), which Angular's compiler never compiles, now fails the showcase's build at that file, rather than failing at run time.
 - **`showroom serve`'s page loads less data**: the module holding the host information is served without an inline source map, which made it about 5 times as large (on a host of 436 showcases, 3.3 MB instead of 18.4 MB).
 
 ## 0.1.0-beta.2 (2026-12-18)

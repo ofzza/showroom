@@ -259,12 +259,12 @@ The `react` showcase adapter (`src/adapters/showcase/react/`):
 
 The `angular` showcase adapter (`src/adapters/showcase/angular/`):
 
-- **Compiles a showcase before Vite runs**, with the host repository's own Angular compiler (`@angular/compiler-cli`'s `NgtscProgram`, loaded with `import()`) and the TypeScript it resolves itself (one instance for both): a program of the nearest tsconfig's files and the entry point, with its `angularCompilerOptions`, served by the `ts` showcase adapter's compiler host (virtual files from memory), with only what emitting in memory needs overridden.
+- **Compiles a showcase before Vite runs**, with the host repository's own Angular compiler (`@angular/compiler-cli`'s `NgtscProgram`, loaded with `import()`) and the TypeScript it resolves itself (one instance for both): a program of the nearest tsconfig's files and the entry point, with its `angularCompilerOptions`, served by the `ts` showcase adapter's compiler host (virtual files from memory), with only what emitting in memory needs overridden. A run's compiles share their parsed source files, keyed by the TypeScript install and the compiler options and released in `close()`, but never pass a previous program on, which would keep every earlier one alive.
 - **Filters its diagnostics** to the files the showcase reaches, with their components' templates and styles:
   - syntax and structural errors, and a default export that isn't a standalone component, fail the showcase before Vite;
   - type errors (and its extended diagnostics' warnings), named after the `type check`, fail it once it bundles, beside its files.
-- **Emits every module of the program in memory**, with its source map, and hands them to `buildTsShowcase()` through plugins of its own:
-  - one loading the emitted modules (excluded from Vite's own TypeScript transform);
+- **Emits the modules the showcase reaches in memory** (each other file of the program emitted as an empty result, through `emitCallback`), with their source maps, and hands them to `buildTsShowcase()` through plugins of its own:
+  - one loading the emitted modules (excluded from Vite's own TypeScript transform), and failing the build at a host TypeScript module it didn't emit (one only Vite reaches, e.g. through a dynamic import with a variable), which Vite's transform would otherwise compile as plain TypeScript;
   - the Angular Linker, completing every partially compiled JavaScript module (Angular's packages, and the host's own built libraries) with the compiler's own Babel;
   - the production mode's defines.
 - **Its mount module**, a generated module as for `react`, imports `zone.js` first with the `zone` option, creates an application, creates the component in the showcase frame root, and attaches its view.

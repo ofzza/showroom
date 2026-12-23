@@ -41,7 +41,9 @@ Steps:
 
 ## _`P38.2`_ The Angular compile's shared work
 
-approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23
+approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23; implemented 2026-12-23 (option chosen: "Approve and commit (Rec.)")
+
+Measured 2026-12-23 on the blox copy (`build --trust`, `./.temp/spike-angular-compile/dist-p38.2.*`): 359 s, a peak RSS of 5.4 GB and a V8 heap peak of 3.33 GB (the spike's v3: 315 s, 5.2 GB, 3.26 GB), its output identical to the baseline's, file by file; another `showroom build` of `../blox` ran alongside it the whole time, so its time is high. On the fixtures, every module emitted before the change is emitted byte for byte the same, with a parsed source file cache shared by all their compiles.
 
 Fulfils _`D1140`_ (SPEC-S22-build-performance.md) for `angular` showcases.
 

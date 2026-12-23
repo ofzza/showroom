@@ -24,8 +24,21 @@ function _getPath(id: string): string {
 }
 
 /**
+ * Matches the path of a TypeScript module the compile would emit (not a declaration file)
+ */
+const _TYPESCRIPT_MODULE = /(?<!\.d)\.[cm]?tsx?$/i;
+
+/**
+ * The message of the error failing a host TypeScript module the compile didn't emit, at that module
+ */
+export const NOT_EMITTED = "Angular's compiler didn't compile this file, as nothing the showcase reaches imports it: import it from a file it reaches";
+
+/**
  * Creates the Vite plugin loading the modules Angular's compiler emitted (see compileAngularShowcase()), by their source's absolute path, as
- * JavaScript with their source maps; it must come before the virtual files' plugin, which would load a virtual entry point's TypeScript
+ * JavaScript with their source maps; it must come before the virtual files' plugin, which would load a virtual entry point's TypeScript. A
+ * TypeScript module outside every `node_modules` folder that the compile didn't emit (it emits only what the showcase reaches) fails the build at
+ * that file, rather than reaching Vite's own transform, which would compile it as plain TypeScript and fail at run time (D1170 in
+ * .workflow/PLAN-P38-build-performance.md)
  * @param emitted The emitted modules, by the absolute path of their source (`/` separators)
  * @returns The Vite plugin
  */
@@ -34,9 +47,12 @@ export function createEmittedModulesPlugin(emitted: ReadonlyMap<string, EmittedM
     name: 'showroom-angular-emitted',
     enforce: 'pre',
     load(id) {
-      if (id.includes('?')) return null;
-      const module = emitted.get(_getPath(id));
-      return module ? { code: module.code, ...(module.map === undefined ? {} : { map: module.map }), moduleType: 'js' } : null;
+      if (id.includes('?') || id.startsWith('\0')) return null;
+      const path = _getPath(id);
+      const module = emitted.get(path);
+      if (module) return { code: module.code, ...(module.map === undefined ? {} : { map: module.map }), moduleType: 'js' };
+      if (_TYPESCRIPT_MODULE.test(path) && !/\/node_modules\//.test(path)) this.error({ message: NOT_EMITTED, id });
+      return null;
     },
   };
 }

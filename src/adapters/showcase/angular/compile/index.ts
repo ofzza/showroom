@@ -16,6 +16,7 @@ import {
   DROPPED_COMPILER_OPTIONS,
   findTypeScript,
   getDocumentationFolder,
+  getSourceFileCacheKey,
   getTypeCheckConfiguration,
   isDependencyFile,
   loadTypeScript,
@@ -24,6 +25,7 @@ import {
   resolvePackage,
   type FoundTypeScript,
   type ShowcaseBuildMessage,
+  type SourceFileCache,
   type TypeScriptModule,
 } from '../../ts/typecheck/index.js';
 
@@ -157,6 +159,10 @@ export interface LoadedAngular {
    * The TypeScript it uses, the same instance it imports itself
    */
   ts: TypeScriptModule;
+  /**
+   * Absolute path of that TypeScript's package folder
+   */
+  typeScriptFolder: string;
 }
 
 /**
@@ -172,7 +178,7 @@ export async function loadAngular(compilerCli: string, typeScript: string): Prom
   const main = exports?.['.'];
   const entry = (typeof main === 'string' ? main : main?.default) ?? './bundles/index.js';
   const ng = (await import(pathToFileURL(join(compilerCli, entry)).href)) as AngularCompilerModule;
-  return { ng, ts };
+  return { ng, ts, typeScriptFolder: typeScript };
 }
 
 // #endregion
@@ -276,6 +282,10 @@ export interface AngularCompileRequest {
    * False to leave out the type errors and warnings (the showcase's `typeCheck` option)
    */
   typeCheck: boolean;
+  /**
+   * The parsed source files shared between the run's Angular compiles, by TypeScript install and compiler options (see getSourceFileCacheKey())
+   */
+  sourceFiles: SourceFileCache;
 }
 
 /**
@@ -296,7 +306,7 @@ export interface AngularCompileResult {
    */
   warnings: ShowcaseBuildMessage[];
   /**
-   * The emitted modules, by the absolute path of their source (`/` separators)
+   * The emitted modules, by the absolute path of their source (`/` separators): only those the showcase reaches
    */
   emitted: Map<string, EmittedModule>;
   /**
@@ -388,14 +398,22 @@ export function checkDefaultExport(ts: TypeScriptModule, program: TypeScript.Pro
 
 /**
  * Compiles an `angular` showcase with the host's Angular compiler, in memory: a program of the nearest tsconfig's files and the entry point (see
- * getAngularConfiguration()), served by the `ts` showcase adapter's compiler host, its own parsed source files only; the diagnostics of the files
- * the showcase reaches (the entry point and, transitively, every file it imports or references, with the template and style files of the
- * components in them), outside `node_modules`, with those bound to no file; the default export check; and, when nothing always fails, every module
- * emitted with its source map
+ * getAngularConfiguration()), served by the `ts` showcase adapter's compiler host, its real files' parsed source files shared with the run's other
+ * compiles with the same TypeScript and compiler options (never a previous program, which would keep every earlier one alive); the diagnostics of
+ * the files the showcase reaches (the entry point and, transitively, every file it imports or references, with the template and style files of the
+ * components in them), outside `node_modules`, with those bound to no file; the default export check; and, when nothing always fails, the modules
+ * the showcase reaches emitted with their source maps (each other file emitted as an empty result)
  * @param request The compile
  * @returns The errors, type errors and warnings, the emitted modules, and the files read
  */
-export async function compileAngularShowcase({ loaded, root, showcase, virtualFiles, typeCheck }: AngularCompileRequest): Promise<AngularCompileResult> {
+export async function compileAngularShowcase({
+  loaded,
+  root,
+  showcase,
+  virtualFiles,
+  typeCheck,
+  sourceFiles,
+}: AngularCompileRequest): Promise<AngularCompileResult> {
   const { ng, ts } = loaded;
   const folder = resolve(root, getDocumentationFolder(showcase.documentation));
   const entry = resolve(root, showcase.entry);
@@ -409,12 +427,15 @@ export async function compileAngularShowcase({ loaded, root, showcase, virtualFi
 
   // The configuration and the compiler host: TypeScript's, serving the virtual files, wrapped by Angular's
   const configuration = getAngularConfiguration(loaded, root, folder, entry);
+  const key = getSourceFileCacheKey(loaded.typeScriptFolder, configuration.options);
+  const shared = sourceFiles.get(key) ?? new Map<string, TypeScript.SourceFile>();
+  sourceFiles.set(key, shared);
   const { host, imports, canonical, getVirtualFile } = createTypeCheckHost(ts, {
     root,
     folder,
     options: configuration.options,
     virtualFiles,
-    sourceFiles: new Map(),
+    sourceFiles: shared,
   });
   configuration.configFiles.forEach(read);
   const outputs = new Map<string, { code?: string; map?: string }>();
@@ -514,9 +535,14 @@ export async function compileAngularShowcase({ loaded, root, showcase, virtualFi
     result.errors.push({ message: NOT_A_STANDALONE_COMPONENT, ...(path ? { path, line } : {}) });
   }
 
-  // The emitted modules, when nothing always fails
+  // The emitted modules, when nothing always fails: only the files the showcase reaches (D1150 in .workflow/PLAN-P38-build-performance.md)
   if (!result.errors.length) {
-    program.emit();
+    program.emit({
+      emitCallback: ({ program: emitting, targetSourceFile, writeFile, cancellationToken, emitOnlyDtsFiles, customTransformers }) =>
+        targetSourceFile && !reached.has(canonical(targetSourceFile.fileName))
+          ? { emitSkipped: false, diagnostics: [], emittedFiles: [] }
+          : emitting.emit(targetSourceFile, writeFile, cancellationToken, emitOnlyDtsFiles, customTransformers),
+    });
     for (const [path, output] of outputs) {
       if (output.code !== undefined) result.emitted.set(path, { code: output.code, ...(output.map === undefined ? {} : { map: output.map }) });
     }

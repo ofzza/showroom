@@ -10,7 +10,7 @@ import type { Showcase, ShowcaseViewName } from '../../../host/index.js';
 import type { ShowcaseAdapter, ShowcaseBuildRequest, ShowcaseBuildResult, ShowcaseHostCheck, ShowcaseValidation } from '../index.js';
 import { getMountModulePath } from '../react/index.js';
 import { buildTsShowcase, SHOWCASE_FRAME_ROOT_ID, toBuildIssues, TYPE_CHECK, validateTsShowcaseOptions, type GeneratedModule } from '../ts/index.js';
-import { getDocumentationFolder, resolvePackage, resolveTypeScript } from '../ts/typecheck/index.js';
+import { getDocumentationFolder, resolvePackage, resolveTypeScript, type SourceFileCache } from '../ts/typecheck/index.js';
 import {
   compileAngularShowcase,
   findAngular,
@@ -191,9 +191,16 @@ export class AngularShowcaseAdapter implements ShowcaseAdapter {
   }
 
   /**
-   * Releases nothing: each showcase's compile has its own parsed source files
+   * Parsed source files shared between this run's Angular compiles, released in close()
    */
-  public close(): void {}
+  private _sourceFiles: SourceFileCache = new Map();
+
+  /**
+   * Releases the parsed source files shared between this run's Angular compiles
+   */
+  public close(): void {
+    this._sourceFiles = new Map();
+  }
 
   /**
    * Builds a showcase's showcase frame, in memory: finds the host's Angular again (failing the showcase when it is gone), compiles the showcase
@@ -219,7 +226,14 @@ export class AngularShowcaseAdapter implements ShowcaseAdapter {
     const loaded = await loadAngular(compilerCli, found.typeScript.folder);
 
     // The compile, before Vite
-    const compiled = await compileAngularShowcase({ loaded, root, showcase, virtualFiles: request.hostVirtualFiles, typeCheck: options.typeCheck });
+    const compiled = await compileAngularShowcase({
+      loaded,
+      root,
+      showcase,
+      virtualFiles: request.hostVirtualFiles,
+      typeCheck: options.typeCheck,
+      sourceFiles: this._sourceFiles,
+    });
     const entry = resolve(root, showcase.entry).split('\\').join('/');
     const reads = new Set([read, ...compiled.reads]);
     if (compiled.errors.length || !compiled.emitted.has(entry)) {

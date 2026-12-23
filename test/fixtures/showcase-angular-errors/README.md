@@ -83,3 +83,15 @@ export default class Unchecked {
   readonly value = missing;
 }
 ```
+
+A host file only a dynamic import with a variable reaches, which Vite follows and Angular's compiler doesn't:
+
+```ts showcase=angular
+import { Component } from '@angular/core';
+
+const name = 'lazy';
+void import(`./src/lazy/${name}.ts`);
+
+@Component({ template: '<p>lazy</p>' })
+export default class Lazy {}
+```

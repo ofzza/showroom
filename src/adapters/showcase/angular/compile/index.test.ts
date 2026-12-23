@@ -26,6 +26,7 @@ import {
   type FoundAngular,
   type LoadedAngular,
 } from './index.js';
+import type { SourceFileCache } from '../../ts/typecheck/index.js';
 
 /**
  * Scans documentation files of a host repository on disk, or given as text, for their showcases and virtual files
@@ -163,6 +164,8 @@ describe('adapters/showcase/angular/compile', () => {
         'src/badge.component.ts',
         'src/counter.component.ts',
         'src/counter.service.ts',
+        'src/shout.directive.ts',
+        'src/shout.module.ts',
         'src/unreached.component.ts',
       ]);
       expect(configuration.diagnostics).toEqual([]);
@@ -257,29 +260,39 @@ describe('adapters/showcase/angular/compile', () => {
      * @param id The showcase's identifier
      * @param documents The documentation files to scan (from disk by default: the fixture's README.md)
      * @param typeCheck False to leave out the type errors and warnings
+     * @param sourceFiles The parsed source files to share, none by default
      * @returns The compile's result
      */
-    async function _compile(fixture: string, id: string, documents: Record<string, string | undefined> = { 'README.md': undefined }, typeCheck = true) {
+    async function _compile(
+      fixture: string,
+      id: string,
+      documents: Record<string, string | undefined> = { 'README.md': undefined },
+      typeCheck = true,
+      sourceFiles: SourceFileCache = new Map(),
+    ) {
       const root = join(FIXTURES, fixture);
       const { showcases, virtualFiles } = _scan(root, documents);
       const showcase = showcases.find((item) => item.id === id);
       if (!showcase) throw new Error(`No showcase ${id}`);
-      return compileAngularShowcase({ loaded, root, showcase, virtualFiles, typeCheck });
+      return compileAngularShowcase({ loaded, root, showcase, virtualFiles, typeCheck, sourceFiles });
     }
 
-    it('Compiles a showcase, emitting every module with its source map, and ignoring errors no showcase reaches', async () => {
-      // src/unreached.component.ts has a type error, but no showcase reaches it (D457)
+    /**
+     * Gets the emitted modules' paths, relative to a fixture's root, sorted
+     * @param fixture Name of the fixture
+     * @param emitted The emitted modules
+     * @returns The paths
+     */
+    const _emittedPaths = (fixture: string, emitted: ReadonlyMap<string, unknown>) =>
+      [...emitted.keys()].map((path) => path.slice(join(FIXTURES, fixture).split('\\').join('/').length + 1)).sort();
+
+    it('Compiles a showcase, emitting only the modules it reaches with their source maps, and ignoring errors no showcase reaches', async () => {
+      // src/unreached.component.ts has a type error, but no showcase reaches it (D457); it is in the program, but not emitted (D1150 in
+      // .workflow/PLAN-P38-build-performance.md), nor are the linked showcase's files
       const result = await _compile('showcase-angular', 'README.md#1');
       expect({ errors: result.errors, typeErrors: result.typeErrors, warnings: result.warnings }).toEqual({ errors: [], typeErrors: [], warnings: [] });
       const root = join(FIXTURES, 'showcase-angular').split('\\').join('/');
-      expect([...result.emitted.keys()].map((path) => path.slice(root.length + 1)).sort()).toEqual([
-        'README.showcase-1.ts',
-        'demos/badge-demo.ts',
-        'src/badge.component.ts',
-        'src/counter.component.ts',
-        'src/counter.service.ts',
-        'src/unreached.component.ts',
-      ]);
+      expect(_emittedPaths('showcase-angular', result.emitted)).toEqual(['README.showcase-1.ts', 'src/counter.component.ts', 'src/counter.service.ts']);
       const entry = result.emitted.get(`${root}/README.showcase-1.ts`)!;
       expect(entry.code).toContain('static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent(');
       expect(entry.code).not.toContain('sourceMappingURL');
@@ -295,9 +308,45 @@ describe('adapters/showcase/angular/compile', () => {
         'src/badge.component.ts',
         'src/counter.component.ts',
         'src/counter.service.ts',
+        'src/shout.directive.ts',
+        'src/shout.module.ts',
         'src/unreached.component.ts',
         'tsconfig.json',
       ]);
+    });
+
+    it("Emits a directive only an NgModule's file imports, which the compiled component imports by its own file", async () => {
+      // Angular's emit imports the directive from its own file, which the showcase reaches through the module's imports (D1170 in
+      // .workflow/PLAN-P38-build-performance.md)
+      const result = await _compile('showcase-angular', 'README.md#2');
+      expect(result.errors).toEqual([]);
+      expect(_emittedPaths('showcase-angular', result.emitted)).toEqual([
+        'demos/badge-demo.ts',
+        'src/badge.component.ts',
+        'src/shout.directive.ts',
+        'src/shout.module.ts',
+      ]);
+      const root = join(FIXTURES, 'showcase-angular').split('\\').join('/');
+      expect(result.emitted.get(`${root}/demos/badge-demo.ts`)!.code).toContain('import * as i1 from "../src/shout.directive";');
+    });
+
+    it('Shares parsed source files between compiles with the same TypeScript and compiler options, emitting the same modules', async () => {
+      // D1151 in .workflow/PLAN-P38-build-performance.md: one parse of each real file per run and options, never a previous program
+      const sourceFiles: SourceFileCache = new Map();
+      const first = await _compile('showcase-angular', 'README.md#1', undefined, true, sourceFiles);
+      expect(sourceFiles.size).toBe(1);
+      const [shared] = [...sourceFiles.values()];
+      const counter = [...shared.entries()].find(([key]) => key.includes('/src/counter.component.ts\0'));
+      expect(counter).toBeDefined();
+      const second = await _compile('showcase-angular', 'README.md#1', undefined, true, sourceFiles);
+      expect(shared.get(counter![0])).toBe(counter![1]);
+      // The same emitted code as a compile parsing everything afresh
+      const fresh = await _compile('showcase-angular', 'README.md#1');
+      for (const result of [first, second]) expect([...result.emitted]).toEqual([...fresh.emitted]);
+      // A tsconfig with other options shares nothing with it
+      await _compile('showcase-angular', 'solution/README.md#1', { 'solution/README.md': undefined }, true, sourceFiles);
+      expect(sourceFiles.size).toBe(2);
+      expect([...sourceFiles.values()][1]).not.toBe(shared);
     });
 
     it("Compiles a linked showcase, the host's partially compiled library, and a showcase under a solution-style tsconfig", async () => {
