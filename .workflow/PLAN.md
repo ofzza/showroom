@@ -363,6 +363,10 @@ None (_`D61`_).
 
 - _`P36`_ Manually resized showcase frames (approved 2026-12-17): _`S21`_ (SPEC-S21-manual-height.md), a resize grip under each showcase frame shown in a `demo` view, its manual height kept until resized again or fitted to its content, overlays over the page shown from it; one segment. [See Manually resized showcase frames](./PLAN-P36-manual-height.md)
 
+## A navigation group's own page
+
+- _`P37`_ A navigation group's own page (approved 2026-12-23): _`S13`_ (SPEC-S13-navigation.md) as revised by _`R82`_, a group's optional `page`, opened by its caption, and a folder's address opening its `README`; one segment. [See A navigation group's own page](./PLAN-P37-group-page.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.
