@@ -35,13 +35,14 @@ describe('cli/build (end to end)', () => {
    * @param root Path of the host repository's root
    * @param trust True to trust the host repository (the default)
    * @param appDir Folder of the showroom; the compiled one by default
+   * @param workers Number of build workers; showroom.json's by default
    * @returns Exit code, and everything written to stdout and stderr
    */
-  async function run(root: string, trust = true, appDir = inject('appDir')): Promise<{ code: number; stdout: string; stderr: string }> {
+  async function run(root: string, trust = true, appDir = inject('appDir'), workers?: number): Promise<{ code: number; stdout: string; stderr: string }> {
     let stdout = '';
     let stderr = '';
     const output = { stdout: (text: string) => void (stdout += text), stderr: (text: string) => void (stderr += text) };
-    const code = await build({ root, output, appDir, mermaidDir: inject('mermaidDir'), trust });
+    const code = await build({ root, output, appDir, mermaidDir: inject('mermaidDir'), trust, workers });
     return { code, stdout, stderr };
   }
 
@@ -261,6 +262,28 @@ describe('cli/build (end to end)', () => {
     expect(bundle).toContain('host-counter');
     expect(bundle).not.toContain('ngDevMode');
     expect(existsSync(join(root, 'showroom', 'showcases', 'solution', 'README.md', '1', 'index.html'))).toBe(true);
+  });
+
+  it('Builds the same showroom with two build workers as with one', { timeout: 180000 }, async () => {
+    /**
+     * Reads every file of a folder, by its path relative to the folder
+     * @param folder The folder
+     * @returns The files' contents, by path, sorted
+     */
+    const readTree = async (folder: string) => {
+      const paths = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
+      const files = await Promise.all(
+        paths.map(async (entry) => [join(entry.parentPath, entry.name).slice(folder.length), await readFile(join(entry.parentPath, entry.name))] as const),
+      );
+      return Object.fromEntries(files.sort(([a], [b]) => (a < b ? -1 : 1)));
+    };
+    const serial = await copy('showcase-angular');
+    const parallel = await copy('showcase-angular');
+    expect(await run(serial, true, inject('appDir'), 1)).toMatchObject({ code: 0, stderr: '' });
+    expect(await run(parallel, true, inject('appDir'), 2)).toMatchObject({ code: 0, stderr: '' });
+    const built = await readTree(join(parallel, 'showroom'));
+    expect(Object.keys(built).length).toBeGreaterThan(10);
+    expect(built).toEqual(await readTree(join(serial, 'showroom')));
   });
 
   it("Builds angular showcases with the host's own Angular, on an installed fixture's copy", async () => {

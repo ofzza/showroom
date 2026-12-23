@@ -19,7 +19,15 @@ import { readConfiguration } from '../../configuration/index.js';
 import { createRunSession, type RunSession } from '../../host-copy/index.js';
 import { registerRunFolder, unregisterRunFolder } from '../../processes/index.js';
 import type { HostInformation } from '../../host/index.js';
-import { buildShowcases, getBuildShowcasesIssues, isShowcaseFrameDiskFile, type BuildShowcasesResult, type ShowcaseFrame } from '../../showcases/index.js';
+import {
+  buildShowcases,
+  getBuildShowcasesIssues,
+  getBuildWorkerModule,
+  isShowcaseFrameDiskFile,
+  type BuildShowcasesOptions,
+  type BuildShowcasesResult,
+  type ShowcaseFrame,
+} from '../../showcases/index.js';
 import { RESOLVED_HOST_MODULE_ID, getAppDir, getShownHostInformation, getTabFileHashes, getViteConfiguration, type ShownBuild } from '../../vite/index.js';
 
 // #region Ignored paths
@@ -588,6 +596,10 @@ export interface ServeOptions {
    * Names of the environment variables passed on to recorded showcases' build steps (see CheckOptions' `passEnv`)
    */
   passEnv?: string[];
+  /**
+   * Number of build workers building the showcases of each run (see CheckOptions' `workers`), overriding `showroom.json`'s `workers`
+   */
+  workers?: number;
 }
 
 /**
@@ -656,27 +668,18 @@ async function _getLoadedModules(root: string): Promise<{ name: string; path: st
  * without a restart
  * @param root Path of the host repository's root
  * @param host Host information of the passed check
- * @param trust True if the host repository is trusted
- * @param session The run session, kept across runs
- * @param mapsFolder Folder of this run's own to keep the showcase frames' source maps in
- * @param outDir Output folder given on the command line, if any
- * @param mermaidDir Folder of the shared Mermaid bundle; the package's if not given
- * @param signal The run's signal (see BuildShowcasesOptions' `signal`)
+ * @param options How to build them (in development mode): the trust, the run session (kept across runs), this run's own folder for the source
+ * maps, the output folder given on the command line, the shared Mermaid bundle's folder, the run's signal, the build workers and their module
  * @returns The outcome of building them; throws if the configuration can't be read, and rejects once the signal is aborted
  */
 async function _buildShowcases(
   root: string,
   host: HostInformation,
-  trust: boolean,
-  session: RunSession,
-  mapsFolder: string,
-  outDir?: string,
-  mermaidDir?: string,
-  signal?: AbortSignal,
+  options: Omit<BuildShowcasesOptions, 'root' | 'host' | 'configuration' | 'mode'>,
 ): Promise<BuildShowcasesResult> {
   const { configuration, errors } = await readConfiguration(root);
   if (!configuration) throw new Error(errors?.join('; ') ?? 'The configuration could not be read');
-  return buildShowcases({ root, host, configuration, mode: 'development', trust, session, outDir, mermaidDir, mapsFolder, signal });
+  return buildShowcases({ root, host, configuration, mode: 'development', ...options });
 }
 
 /**
@@ -698,6 +701,7 @@ export async function serve({
   onListening,
   trust = false,
   passEnv = [],
+  workers,
 }: ServeOptions): Promise<number> {
   // Check the host repository first, deciding trust for the session, then build its showcases
   let asked = typeof trust !== 'function';
@@ -745,7 +749,16 @@ export async function serve({
     signal?.throwIfAborted();
     const mapsFolder = await mkdtemp(join(cacheDir, 'maps-'));
     mapsFolders.add(mapsFolder);
-    return _buildShowcases(root, host, trusted, session, mapsFolder, outDir, mermaidDir, signal);
+    return _buildShowcases(root, host, {
+      trust: trusted,
+      session,
+      mapsFolder,
+      outDir,
+      mermaidDir,
+      signal,
+      workers,
+      workerModule: getBuildWorkerModule(appDir),
+    });
   };
   let built: Awaited<ReturnType<typeof runBuild>>;
   try {

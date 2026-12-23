@@ -31,6 +31,7 @@ describe('configuration', () => {
         showcaseViews: { ts: 'source', mine: ['markdown', 'demo'], html: 'none' },
         navigation: [{ path: '/' }],
         overlay: 'auto',
+        workers: 2,
       };
       expect(validateConfiguration(value)).toEqual({ configuration: value, errors: [] });
     });
@@ -99,6 +100,18 @@ describe('configuration', () => {
         'showroom.json: "showcaseViews" of "ts": "source#setup" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"',
         'showroom.json: "showcaseViews" of "html": "source:lib.ts" names a file or an excerpt, which only a showcase marker\'s "view=" can; use "source"',
       ]);
+    });
+
+    it('Accepts a number of build workers that is a positive integer', () => {
+      for (const workers of [1, 2, 16]) {
+        expect(validateConfiguration({ stack: 'typescript', workers }).errors).toEqual([]);
+      }
+    });
+
+    it('Rejects a number of build workers that is no positive integer', () => {
+      for (const workers of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '2', null, true]) {
+        expect(validateConfiguration({ stack: 'typescript', workers }).errors).toEqual(['showroom.json: "workers" must be a positive integer']);
+      }
     });
 
     it('Accepts an overlay setting: auto, all or a selector', () => {

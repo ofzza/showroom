@@ -63,7 +63,9 @@ Steps:
 
 ## _`P38.3`_ Build workers
 
-approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23
+approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23; implemented 2026-12-23 (option chosen: "Approve and commit (Rec.)")
+
+Measured 2026-12-23 on the blox copy (`build --trust --workers <n>`, `./.temp/spike-angular-compile/p38.3-w*`), nothing else of blox running: 1 build worker 315 s (peak RSS 4.9 GB, V8 heap 3.38 GB), 2 build workers 188 s (4.4 GB; the main thread's heap 2.49 GB), 3 build workers 152 s (5.8 GB; 1.64 GB), each output identical to the baseline's, file by file. Below the spike's v5 (209 s, 6.6 GB with 2), as a build worker releases a group's parsed files (_`D1169`_) and takes groups from a queue (_`D1152`_).
 
 Fulfils _`D1141`_ and _`D1142`_ (SPEC-S22-build-performance.md).
 

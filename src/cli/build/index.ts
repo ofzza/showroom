@@ -12,7 +12,7 @@ import { escapeControlCharacters, formatIssues, resolveOutputFolder, SILENCED_WA
 import type { CliOutput } from '../index.js';
 import { readConfiguration } from '../../configuration/index.js';
 import { createRunSession } from '../../host-copy/index.js';
-import { buildShowcases, getBuildShowcasesIssues } from '../../showcases/index.js';
+import { buildShowcases, getBuildShowcasesIssues, getBuildWorkerModule } from '../../showcases/index.js';
 import {
   getAppDir,
   getShownHostInformation,
@@ -162,6 +162,10 @@ export interface BuildOptions {
    * Names of the environment variables passed on to recorded showcases' build steps (see CheckOptions' `passEnv`)
    */
   passEnv?: string[];
+  /**
+   * Number of build workers building the showcases (see CheckOptions' `workers`), overriding `showroom.json`'s `workers`
+   */
+  workers?: number;
 }
 
 /**
@@ -171,7 +175,7 @@ export interface BuildOptions {
  * @param options Options of the command
  * @returns Exit code: 0 once built, 1 if the check fails, the output folder can't be emptied, a showcase doesn't build, or the build fails
  */
-export async function build({ root, outDir, output, appDir = getAppDir(), mermaidDir, trust = false, passEnv = [] }: BuildOptions): Promise<number> {
+export async function build({ root, outDir, output, appDir = getAppDir(), mermaidDir, trust = false, passEnv = [], workers }: BuildOptions): Promise<number> {
   // Check the host repository first, deciding trust
   const result = await checkHost(root, { outDir, trust }, 'build');
   output.stderr(formatIssues(result.issues));
@@ -206,7 +210,17 @@ export async function build({ root, outDir, output, appDir = getAppDir(), mermai
   const session = createRunSession({ passEnv });
   let showcases: Awaited<ReturnType<typeof buildShowcases>>;
   try {
-    showcases = await buildShowcases({ root, host: result.host, configuration, trust: result.trusted, session, outDir, mermaidDir });
+    showcases = await buildShowcases({
+      root,
+      host: result.host,
+      configuration,
+      trust: result.trusted,
+      session,
+      outDir,
+      mermaidDir,
+      workers,
+      workerModule: getBuildWorkerModule(appDir),
+    });
   } finally {
     await session.dispose();
   }

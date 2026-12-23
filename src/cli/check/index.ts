@@ -108,6 +108,11 @@ export interface CheckOptions {
    * run (`--pass-env`)
    */
   passEnv?: string[];
+  /**
+   * Number of build workers building the showcases (a positive integer, `--workers`), overriding `showroom.json`'s `workers`; only with
+   * `showcases`
+   */
+  workers?: number;
 }
 
 /**
@@ -366,7 +371,11 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
   if (options.showcases) {
     const session = createRunSession({ passEnv: options.passEnv });
     try {
-      issues.push(...getBuildShowcasesIssues(await buildShowcases({ root, host, configuration, trust: trusted, session, outDir: options.outDir })));
+      issues.push(
+        ...getBuildShowcasesIssues(
+          await buildShowcases({ root, host, configuration, trust: trusted, session, outDir: options.outDir, workers: options.workers }),
+        ),
+      );
     } finally {
       await session.dispose();
     }

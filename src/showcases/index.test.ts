@@ -1,11 +1,12 @@
 /**
- * Tests of the showcase builds' pure parts: showcase frame paths and URLs, the frame script's insertion, build result checks, build error positions and
- * the shown issues
+ * Tests of the showcase builds' pure parts: showcase frame paths and URLs, the frame script's insertion, build result checks, build error positions,
+ * the shown issues, and the build workers' groups and module
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MERMAID_ENTRY_FILE as BUILT_MERMAID_ENTRY_FILE } from '../../build/mermaid/index.js';
 import { check } from '../cli/check/index.js';
 import { readConfiguration } from '../configuration/index.js';
@@ -15,8 +16,12 @@ import {
   buildShowcases,
   checkBuildResult,
   checkRecording,
+  ANGULAR_SHOWCASE_WEIGHT,
+  getBuildGroupKey,
+  getBuildGroups,
   getBuildIssue,
   getBuildShowcasesIssues,
+  getBuildWorkerModule,
   getMermaidHash,
   getMermaidImportMap,
   getMermaidUrl,
@@ -541,6 +546,63 @@ describe('showcases', () => {
       expect(getShownIssue(showcase, { severity: 'error', message: 'Broke', path: 'src/a.ts', line: 0 })).toEqual({ ...atEntry, path: 'src/a.ts' });
       expect(getShownIssue(showcase, { severity: 'error', message: 'Broke' })).toEqual(atEntry);
       expect(getShownIssue(showcase, { severity: 'error', message: 'Broke', path: '../outside.js', line: 2 })).toEqual(atEntry);
+    });
+  });
+
+  describe('Build groups', () => {
+    // The build workers' groups (D1152, D1171 in .workflow/PLAN-P38-build-performance.md) on hand-written showcases, with a fake tsconfig finder,
+    // and the build worker module's URL.
+
+    /**
+     * Finds a fake nearest tsconfig: `<folder>/tsconfig.json` for a folder named `own` or below it, otherwise the root's
+     * @param root The root
+     * @param folder The folder
+     * @returns Path of the tsconfig
+     */
+    const find = (root: string, folder: string) =>
+      folder.includes('/own') ? `${folder.slice(0, folder.indexOf('/own') + 4)}/tsconfig.json` : `${root}/tsconfig.json`;
+
+    it('Keys TypeScript showcases by their showcase adapter and nearest tsconfig, the others by their showcase adapter alone', () => {
+      const key = (adapter: string, documentation: string, options?: unknown) => getBuildGroupKey('/host', { adapter, documentation, options }, find);
+      expect(key('ts', 'README.md', { typeCheck: true })).toBe('ts\0/host/tsconfig.json');
+      expect(key('ts', 'own/docs/README.md', { typeCheck: true })).toBe('ts\0/host/own/tsconfig.json');
+      expect(key('react', 'own/README.md', { typeCheck: true })).toBe('react\0/host/own/tsconfig.json');
+      // An angular showcase compiles with its tsconfig, whether it type checks or not
+      expect(key('angular', 'own/README.md', { typeCheck: false })).toBe('angular\0/host/own/tsconfig.json');
+      // Parsing no TypeScript
+      expect(key('ts', 'own/README.md', { typeCheck: false })).toBe('ts');
+      expect(key('html', 'own/README.md')).toBe('html');
+      expect(key('jsonschema', 'README.md')).toBe('jsonschema');
+      expect(key('mine', 'own/README.md', {})).toBe('mine');
+      // No tsconfig found
+      expect(getBuildGroupKey('/host', { adapter: 'ts', documentation: 'README.md', options: {} }, () => undefined)).toBe('ts\0');
+    });
+
+    it('Groups the showcases by key, largest first by weight, an angular showcase counting 3, then by their first showcase', () => {
+      const groups = getBuildGroups([
+        { index: 0, adapter: 'html', key: 'html' },
+        { index: 1, adapter: 'ts', key: 'ts\0a' },
+        { index: 2, adapter: 'angular', key: 'angular\0a' },
+        { index: 3, adapter: 'html', key: 'html' },
+        { index: 4, adapter: 'ts', key: 'ts\0b' },
+        { index: 5, adapter: 'ts', key: 'ts\0a' },
+        { index: 6, adapter: 'jsonschema', key: 'jsonschema' },
+        { index: 7, adapter: 'ts', key: 'ts\0b' },
+      ]);
+      expect(ANGULAR_SHOWCASE_WEIGHT).toBe(3);
+      expect(groups).toEqual([
+        { adapter: 'angular', indices: [2], weight: 3 },
+        { adapter: 'html', indices: [0, 3], weight: 2 },
+        { adapter: 'ts', indices: [1, 5], weight: 2 },
+        { adapter: 'ts', indices: [4, 7], weight: 2 },
+        { adapter: 'jsonschema', indices: [6], weight: 1 },
+      ]);
+      expect(getBuildGroups([])).toEqual([]);
+    });
+
+    it("Finds the build worker module beside this module, or beside a compiled showroom's folder", () => {
+      expect(fileURLToPath(getBuildWorkerModule())).toBe(join(import.meta.dirname, 'worker', 'main.js'));
+      expect(fileURLToPath(getBuildWorkerModule('/compiled/app'))).toBe(join('/compiled', 'showcases', 'worker', 'main.js'));
     });
   });
 });

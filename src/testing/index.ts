@@ -22,7 +22,7 @@ declare module 'vitest' {
    */
   export interface ProvidedContext {
     /**
-     * Absolute path of the compiled showroom's folder (see compileApp()), in the `e2e` project
+     * Absolute path of the compiled showroom's folder (see compileApp()), in the `integration`, `e2e` and `serve` projects
      */
     appDir: string;
     /**

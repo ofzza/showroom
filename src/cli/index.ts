@@ -44,6 +44,10 @@ Options:
                    Passes the environment variable of that name on to recorded
                    showcases' build steps (e.g. a private package feed's
                    credentials), never to their recorded run; repeatable
+  --workers <n>    Builds the showcases in up to n worker threads, each holding
+                   memory of its own, overriding showroom.json's workers (serve,
+                   build, and check with --showcases; default: 1, building them
+                   one after another)
   --help           Shows this help
 `;
 
@@ -136,6 +140,15 @@ export async function main(args: string[], output: CliOutput = _processOutput(),
     output.stderr(`--trust and --no-trust can't be given together\n\n${USAGE}`);
     return 1;
   }
+  const workers = values.workers === undefined ? undefined : _parseWorkers(values.workers);
+  if (workers === null) {
+    output.stderr(`Invalid --workers: ${escapeControlCharacters(JSON.stringify(values.workers), false)}; give a positive integer\n\n${USAGE}`);
+    return 1;
+  }
+  if (workers !== undefined && command === 'check' && !values.showcases) {
+    output.stderr(`--workers only applies to serve, build, and check with --showcases\n\n${USAGE}`);
+    return 1;
+  }
   const passEnv = values['pass-env'] ?? [];
   const invalid = passEnv.find((name) => !isValidEnvironmentName(name));
   if (invalid !== undefined) {
@@ -163,7 +176,7 @@ export async function main(args: string[], output: CliOutput = _processOutput(),
           }
           return /^y(es)?$/i.test(answer.trim());
         };
-  return Promise.race([_run(command, values, root, outDir, output, trust, passEnv), interrupted]);
+  return Promise.race([_run(command, values, root, outDir, output, trust, passEnv, workers), interrupted]);
 }
 
 /**
@@ -175,6 +188,7 @@ export async function main(args: string[], output: CliOutput = _processOutput(),
  * @param output Output streams to write to
  * @param trust Whether the host repository's code may run, or the function deciding it
  * @param passEnv Names of the environment variables passed on to recorded showcases' build steps
+ * @param workers Number of build workers given, if any
  * @returns Exit code
  */
 async function _run(
@@ -185,6 +199,7 @@ async function _run(
   output: CliOutput,
   trust: NonNullable<CheckOptions['trust']>,
   passEnv: string[],
+  workers: number | undefined,
 ): Promise<number> {
   // Serve the showroom; Vite is only loaded here
   if (command === 'serve') {
@@ -194,7 +209,7 @@ async function _run(
       return 1;
     }
     const { serve } = await import('./serve/index.js');
-    return serve({ root, port, outDir, output, trust, passEnv });
+    return serve({ root, port, outDir, output, trust, passEnv, workers });
   }
   if (values.port !== undefined) {
     output.stderr(`--port only applies to serve\n\n${USAGE}`);
@@ -204,11 +219,11 @@ async function _run(
   // Build the showroom; Vite is only loaded here
   if (command === 'build') {
     const { build } = await import('./build/index.js');
-    return build({ root, outDir, output, trust, passEnv });
+    return build({ root, outDir, output, trust, passEnv, workers });
   }
 
   // Run the check
-  const result = await check(root, { outDir, trust, passEnv, ...(values.showcases ? { showcases: true } : {}) });
+  const result = await check(root, { outDir, trust, passEnv, ...(values.showcases ? { showcases: true, workers } : {}) });
   output.stderr(formatIssues(result.issues));
   if (result.host && !values.quiet) output.stdout(`${JSON.stringify(result.host, null, 2)}\n`);
   return result.passed ? 0 : 1;
@@ -222,6 +237,16 @@ async function _run(
 function _parsePort(value: string): number | null {
   const port = Number(value);
   return /^\d+$/.test(value) && port >= 1 && port <= 65535 ? port : null;
+}
+
+/**
+ * Parses the value of `--workers`
+ * @param value Value given
+ * @returns The number of build workers, or null if the value isn't a whole number from 1
+ */
+function _parseWorkers(value: string): number | null {
+  const workers = Number(value);
+  return /^\d+$/.test(value) && Number.isSafeInteger(workers) && workers >= 1 ? workers : null;
 }
 
 /**
@@ -242,6 +267,7 @@ function _parse(args: string[]) {
       trust: { type: 'boolean' },
       'no-trust': { type: 'boolean' },
       'pass-env': { type: 'string', multiple: true },
+      workers: { type: 'string' },
       help: { type: 'boolean' },
     },
   });

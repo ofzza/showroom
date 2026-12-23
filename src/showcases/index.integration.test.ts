@@ -2,10 +2,12 @@
  * Integration tests of the showcase builds: buildShowcases() on fixture host repositories, with real showcase adapters
  */
 
+import { existsSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { threadId } from 'node:worker_threads';
+import { beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import type { ShowcaseRecording } from '../adapters/showcase/index.js';
 import { check } from '../cli/check/index.js';
 import { readConfiguration } from '../configuration/index.js';
@@ -13,14 +15,23 @@ import { getFrameScript } from '../frame/index.js';
 import { createScratchFolder, FIXTURES, SCRATCH_ROOT } from '../testing/index.js';
 import { createRunSession } from '../host-copy/index.js';
 import { getCacheFolder } from '../processes/index.js';
-import { buildShowcases, getShowcaseFrameUrl, isShowcaseFrameDiskFile, type BuildShowcasesOptions, type BuildShowcasesResult } from './index.js';
+import {
+  buildShowcases,
+  getBuildWorkerModule,
+  getLiveBuildWorkerCount,
+  getShowcaseFrameUrl,
+  isShowcaseFrameDiskFile,
+  type BuildShowcasesOptions,
+  type BuildShowcasesResult,
+} from './index.js';
 
 /**
  * Checks a fixture, then builds its showcases
  * @param name Name of the fixture
+ * @param options The run's mode, maps folder and build workers
  * @returns The outcome of buildShowcases()
  */
-async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder'> = {}) {
+async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder' | 'workers' | 'workerModule'> = {}) {
   const root = join(FIXTURES, name);
   const { host } = await check(root, { trust: true });
   const { configuration } = await readConfiguration(root);
@@ -323,6 +334,168 @@ describe('showcases (integration)', () => {
         delete (globalThis as Record<string, unknown>).__showroomGate;
         await scratch.remove();
       }
+    });
+  });
+
+  describe('Build workers', () => {
+    // Builds fixtures with two build workers, running the compiled build worker module from the compiled showroom (`inject('appDir')`, D1168 in
+    // .workflow/PLAN-P38-build-performance.md), against the serial run's outcome; and scratch host repositories whose custom showcase adapters
+    // report the thread they build in, return a result that can't be cloned, fail to close, or hold a build until a file exists (as a build worker
+    // shares no `globalThis` with the test), so an abort lands at a known point.
+
+    const workerModule = () => getBuildWorkerModule(inject('appDir'));
+
+    /**
+     * Gets a run's outcome in a form that compares maps by their order too, file contents given as bytes as plain `Uint8Array`s (a build worker
+     * passes a `Buffer` back as one), and each showcase frame's reads sorted (Vite loads a showcase's modules concurrently, so their order varies
+     * from one build to the next, serial or not)
+     * @param result The outcome of buildShowcases()
+     * @returns The outcome, each map as its entries
+     */
+    const _entries = (result: BuildShowcasesResult) =>
+      Object.fromEntries(
+        Object.entries({
+          ...result,
+          frames: new Map(
+            [...result.frames].map(([id, frame]) => [
+              id,
+              {
+                ...frame,
+                reads: [...frame.reads].sort(),
+                files: frame.files.map((file) => (file.content instanceof Uint8Array ? { ...file, content: Uint8Array.from(file.content) } : file)),
+              },
+            ]),
+          ),
+        }).map(([key, value]) => [key, value instanceof Map ? [...value.entries()] : value]),
+      );
+
+    for (const name of ['showcase-frames', 'showcase-ts', 'showcase-angular']) {
+      it(`Builds the ${name} fixture with two build workers as the serial run does`, { timeout: 180000 }, async () => {
+        const serial = await _build(name);
+        const parallel = await _build(name, { workers: 2, workerModule: workerModule() });
+        expect(_entries(parallel)).toEqual(_entries(serial));
+        expect(getLiveBuildWorkerCount()).toBe(0);
+      });
+    }
+
+    /**
+     * Writes a scratch host repository with custom showcase adapters, and checks it
+     * @param root Its root
+     * @param readme Its README.md
+     * @param adapters The custom showcase adapter modules, by name, each its source
+     * @param files Other files, by path, each its content
+     * @returns What buildShowcases() needs of it
+     */
+    async function _scratchHost(root: string, readme: string, adapters: Record<string, string>, files: Record<string, string>) {
+      await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'workers-host', type: 'module' }));
+      await writeFile(
+        join(root, 'showroom.json'),
+        JSON.stringify({
+          stack: 'typescript',
+          project: { sourceRoot: '.' },
+          customShowcaseAdapters: Object.fromEntries(Object.keys(adapters).map((name) => [name, `./${name}.js`])),
+        }),
+      );
+      await writeFile(join(root, 'README.md'), readme);
+      for (const [name, source] of Object.entries(adapters)) await writeFile(join(root, `${name}.js`), source);
+      for (const [path, content] of Object.entries(files)) await writeFile(join(root, path), content);
+      const { host, issues } = await check(root, { trust: true });
+      const { configuration } = await readConfiguration(root);
+      if (!host || !configuration) throw new Error(`The scratch host doesn't pass the check: ${JSON.stringify(issues)}`);
+      return { root, host, configuration, trust: true, workerModule: workerModule() };
+    }
+
+    it("Builds a custom showcase adapter's showcases in a build worker, passing back what can't be cloned as an invalid result, and reports a close error once", async () => {
+      const scratch = await createScratchFolder('workers-');
+      try {
+        const options = await _scratchHost(
+          scratch.path,
+          "# Workers\n\n[A](a.txt 'showcase=thread')\n\n[Odd](odd.txt 'showcase=thread')\n\n```html showcase\n<p>Page</p>\n```\n",
+          {
+            thread: [
+              "import { threadId } from 'node:worker_threads';",
+              'export default () => ({',
+              '  validate: () => ({ options: {}, errors: [] }),',
+              '  build: async ({ showcase }) => ({',
+              "    page: 'index.html',",
+              '    files: [{ path: "index.html", content: String(threadId) }],',
+              '    reads: [showcase.entry],',
+              "    ...(showcase.entry === 'odd.txt' ? { issues: [{ severity: 'warning', message: 'odd', extra: () => 1 }] } : {}),",
+              '  }),',
+              '  close: () => {',
+              "    if (process.env.SHOWROOM_TEST_FAIL_CLOSE) throw new Error('nope');",
+              '  },',
+              '});',
+            ].join('\n'),
+          },
+          { 'a.txt': 'a', 'odd.txt': 'odd' },
+        );
+        // Only this run's showcase adapters fail to close, not the check's
+        process.env.SHOWROOM_TEST_FAIL_CLOSE = '1';
+        const { frames, errors, issues } = await buildShowcases({ ...options, workers: 2 }).finally(() => delete process.env.SHOWROOM_TEST_FAIL_CLOSE);
+        // Built in a build worker, never on the main thread
+        const page = frames.get('README.md#1')!.files[0].content as string;
+        expect(page.endsWith(`</script>${threadId}`)).toBe(false);
+        expect(page).toMatch(/<\/script>[1-9]\d*$/);
+        expect(frames.has('README.md#3')).toBe(true);
+        expect(errors.get('README.md#2')).toEqual([
+          expect.objectContaining({
+            message: expect.stringMatching(
+              /^Showcase README\.md#2 \(README\.md:\d+\): Showcase adapter "thread" returned an invalid build result: it can't be passed back from its build worker: /,
+            ),
+          }),
+        ]);
+        // Its factory ran on the main thread and in the build worker, and both failed to close
+        expect(issues).toEqual([{ severity: 'error', message: 'Showcase adapter "thread" failed to close: nope' }]);
+        expect(getLiveBuildWorkerCount()).toBe(0);
+      } finally {
+        await scratch.remove();
+      }
+    });
+
+    it('Stops every build worker before its next showcase once aborted, waits for them, and rejects with the reason', async () => {
+      const scratch = await createScratchFolder('workers-aborted-');
+      try {
+        const options = await _scratchHost(
+          scratch.path,
+          "# Held\n\n[A](a.txt 'showcase=held')\n\n[B](b.txt 'showcase=held')\n\n```html showcase\n<p>Page</p>\n```\n",
+          {
+            held: [
+              "import { existsSync } from 'node:fs';",
+              "import { writeFile } from 'node:fs/promises';",
+              "import { join } from 'node:path';",
+              'export default () => ({',
+              '  validate: () => ({ options: {}, errors: [] }),',
+              '  build: async ({ root, showcase }) => {',
+              "    await writeFile(join(root, `started-${showcase.entry}`), '');",
+              "    while (!existsSync(join(root, 'release'))) await new Promise((done) => setTimeout(done, 20));",
+              "    return { page: 'index.html', files: [{ path: 'index.html', content: showcase.entry }], reads: [showcase.entry] };",
+              '  },',
+              '});',
+            ].join('\n'),
+          },
+          { 'a.txt': 'a', 'b.txt': 'b' },
+        );
+        const controller = new AbortController();
+        const building = buildShowcases({ ...options, workers: 2, signal: controller.signal });
+        await vi.waitFor(() => expect(existsSync(join(scratch.path, 'started-a.txt'))).toBe(true), { timeout: 30000 });
+        controller.abort('changed');
+        await writeFile(join(scratch.path, 'release'), '');
+        await expect(building).rejects.toBe('changed');
+        expect(existsSync(join(scratch.path, 'started-b.txt'))).toBe(false);
+        expect(getLiveBuildWorkerCount()).toBe(0);
+      } finally {
+        await scratch.remove();
+      }
+    });
+
+    it('Fails the showcases of a build worker that never starts', async () => {
+      const { errors, frames } = await _build('showcase-frames', { workers: 2, workerModule: new URL('file:///nowhere/main.js') });
+      expect(frames.size).toBe(0);
+      expect(
+        [...errors.values()].flat().every(({ message }) => /failed to build the showcase: (its build worker stopped|no build worker was left)/.test(message)),
+      ).toBe(true);
+      expect(getLiveBuildWorkerCount()).toBe(0);
     });
   });
 

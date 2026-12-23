@@ -54,6 +54,12 @@ export interface Configuration {
    * and holding no text), `all` (none: every box counts) or a CSS selector (the elements it matches)
    */
   overlay?: string;
+  /**
+   * Number of build workers building the showcases (`check --showcases`, `serve` and `build`; `--workers` overrides it): a positive integer, `1` by
+   * default, building every showcase on the main thread, one after another; with more, up to that many worker threads build them, each holding
+   * memory of its own
+   */
+  workers?: number;
 }
 
 /**
@@ -162,6 +168,7 @@ const _KEYS: Record<keyof Configuration, (value: unknown) => boolean> = {
     Object.values(value).every((item) => typeof item === 'string' || _isStringArray(item)),
   navigation: Array.isArray,
   overlay: (value) => typeof value === 'string',
+  workers: _isWorkerCount,
 };
 
 /**
@@ -175,7 +182,17 @@ const _EXPECTED: Record<keyof Configuration, string> = {
   showcaseViews: 'an object mapping showcase adapter names to a view or an array of views',
   navigation: 'an array of navigation items',
   overlay: 'a string: "auto", "all" or a selector',
+  workers: 'a positive integer',
 };
+
+/**
+ * Checks if a value is a number of build workers: a positive integer
+ * @param value Value to check
+ * @returns True if it is one
+ */
+function _isWorkerCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
 
 /**
  * Checks if a value is a plain object (not null, not an array)

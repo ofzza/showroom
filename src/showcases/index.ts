@@ -9,8 +9,17 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import type { ShowcaseAdapter, ShowcaseBuildFile, ShowcaseBuildIssue, ShowcaseConsoleLine, ShowcaseRecording } from '../adapters/showcase/index.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import type {
+  ShowcaseAdapter,
+  ShowcaseBuildFile,
+  ShowcaseBuildIssue,
+  ShowcaseBuildRequest,
+  ShowcaseConsoleLine,
+  ShowcaseRecording,
+} from '../adapters/showcase/index.js';
+import { findTsConfig } from '../adapters/showcase/ts/typecheck/index.js';
 import {
   createShowcaseAdapter,
   getShowcaseAdapterEnvironmentNames,
@@ -26,6 +35,7 @@ import { getFrameScript } from '../frame/index.js';
 import type { HostInformation, Showcase, VirtualFile } from '../host/index.js';
 import { createRunSession, type HostCopy, type RunSession } from '../host-copy/index.js';
 import { getFolder } from '../markdown/index.js';
+import type { BuildWorkerCloseError, BuildWorkerData, BuildWorkerJob, BuildWorkerMessage, BuildWorkerOutcome, BuildWorkerRequest } from './worker/index.js';
 
 // #region Showcase frames
 
@@ -591,6 +601,233 @@ export function getShownIssue(showcase: Pick<Showcase, 'entry'>, issue: Showcase
 
 // #endregion
 
+// #region Build workers
+
+/**
+ * Gets the URL of the build worker module of the compiled `showroom` beside a showroom's folder: `<showroom>/../showcases/worker/main.js`, so a
+ * compiled tree's own (the package's, or the tests' compiled showroom) is used
+ * @param appDir Folder of the compiled showroom (see getAppDir()); this module's own compiled tree's if not given
+ * @returns The module's URL
+ */
+export function getBuildWorkerModule(appDir?: string): URL {
+  return appDir === undefined ? new URL('./worker/main.js', import.meta.url) : new URL('../showcases/worker/main.js', pathToFileURL(join(appDir, '/')));
+}
+
+/**
+ * Weight an `angular` showcase counts for when ordering the groups (its compile beside its bundle); any other showcase counts 1
+ */
+export const ANGULAR_SHOWCASE_WEIGHT = 3;
+
+/**
+ * Showcase adapters whose showcases parse TypeScript with the nearest tsconfig: `angular` always, `ts` and `react` unless `typeCheck` is off
+ */
+const _TYPESCRIPT_ADAPTERS: readonly string[] = ['ts', 'react', 'angular'];
+
+/**
+ * Gets the key of a showcase's build group: the showcases of one showcase adapter with one nearest tsconfig share their parsed source files, so they
+ * are never split across build workers; showcases parsing no TypeScript (`html`, `jsonschema`, `typeCheck` off, custom showcase adapters') make one
+ * group per showcase adapter
+ * @param root Absolute path of the host repository's root
+ * @param showcase The showcase
+ * @param find Finds the nearest tsconfig (see findTsConfig()); the tests replace it
+ * @returns The key
+ */
+export function getBuildGroupKey(
+  root: string,
+  showcase: Pick<Showcase, 'adapter' | 'documentation' | 'options'>,
+  find: (root: string, folder: string) => string | undefined = findTsConfig,
+): string {
+  const { adapter, options } = showcase;
+  const parses = _TYPESCRIPT_ADAPTERS.includes(adapter) && (adapter === 'angular' || (options as { typeCheck?: unknown } | undefined)?.typeCheck !== false);
+  if (!parses) return adapter;
+  return `${adapter}\0${find(root, join(root, ...getFolder(showcase.documentation).split('/').filter(Boolean))) ?? ''}`;
+}
+
+/**
+ * Represents a group of showcases built by one build worker, one after another
+ */
+export interface BuildGroup {
+  /**
+   * Name of the showcase adapter of its showcases
+   */
+  adapter: string;
+  /**
+   * Indices of its showcases in the run, in order
+   */
+  indices: number[];
+  /**
+   * Its weight: its showcases' count, an `angular` showcase counting ANGULAR_SHOWCASE_WEIGHT
+   */
+  weight: number;
+}
+
+/**
+ * Groups showcases by their key, in the order the build workers take the groups: largest first, by weight, then by their first showcase
+ * @param showcases The showcases, each with its index in the run, its showcase adapter's name and its key (see getBuildGroupKey())
+ * @returns The groups
+ */
+export function getBuildGroups(showcases: readonly { index: number; adapter: string; key: string }[]): BuildGroup[] {
+  const groups = new Map<string, BuildGroup>();
+  for (const { index, adapter, key } of showcases) {
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { adapter, indices: [], weight: 0 }));
+    group.indices.push(index);
+    group.weight += adapter === 'angular' ? ANGULAR_SHOWCASE_WEIGHT : 1;
+  }
+  return [...groups.values()].sort((a, b) => b.weight - a.weight || a.indices[0] - b.indices[0]);
+}
+
+/**
+ * Number of build workers alive in this process
+ */
+let _liveBuildWorkers = 0;
+
+/**
+ * Gets the number of build workers alive in this process: started, and not yet exited
+ * @returns The count
+ */
+export function getLiveBuildWorkerCount(): number {
+  return _liveBuildWorkers;
+}
+
+/**
+ * Represents what _runBuildWorkers() needs
+ */
+interface _BuildWorkersOptions {
+  /**
+   * Number of build workers to start, at most
+   */
+  count: number;
+  /**
+   * The groups, in the order they are taken
+   */
+  groups: BuildGroup[];
+  /**
+   * Each showcase's job, by its index in the run
+   */
+  jobs: Map<number, BuildWorkerJob>;
+  /**
+   * The build worker module
+   */
+  module: URL;
+  /**
+   * What every build request of the run shares
+   */
+  data: BuildWorkerData;
+  /**
+   * The run's signal
+   */
+  signal?: AbortSignal;
+  /**
+   * Called with each showcase's outcome, as it comes
+   */
+  deliver: (index: number, outcome: BuildWorkerOutcome) => void;
+}
+
+/**
+ * Builds the groups in build workers: starts up to as many as asked (never more than the groups), each taking the next group once it is done with
+ * one, until none is left or the run is aborted (each then stops before its group's next showcase); then closes each one and terminates it. A build
+ * worker that stops on its own fails the showcases of its group it didn't build; a group no build worker is left to take fails whole.
+ * @param options What to build, and where to
+ * @returns The errors of closing the showcase adapters in the build workers, resolved once every build worker has exited
+ */
+async function _runBuildWorkers({ count, groups, jobs, module, data, signal, deliver }: _BuildWorkersOptions): Promise<BuildWorkerCloseError[]> {
+  const queue = [...groups];
+  const closeErrors: BuildWorkerCloseError[] = [];
+  const workers = new Set<Worker>();
+  const abort = () => {
+    for (const worker of workers) worker.postMessage({ type: 'abort' } satisfies BuildWorkerRequest);
+  };
+  signal?.addEventListener('abort', abort);
+  let lastFailure: string | undefined;
+
+  /**
+   * Runs one build worker until no group is left, the run is aborted, or it stops on its own
+   */
+  const runOne = async (): Promise<void> => {
+    const worker = new Worker(module, { workerData: data });
+    _liveBuildWorkers++;
+    workers.add(worker);
+    // Every message, and the build worker's end, settles the step it waits for
+    let step: { message: (message: BuildWorkerMessage) => void; stop: (reason: string) => void } | undefined;
+    let stopped: string | undefined;
+    const exited = new Promise<void>((done) =>
+      worker.once('exit', (code) => {
+        _liveBuildWorkers--;
+        workers.delete(worker);
+        stopped ??= `it exited with code ${code}`;
+        step?.stop(stopped);
+        done();
+      }),
+    );
+    worker.on('error', (err) => {
+      stopped = err.message;
+      step?.stop(stopped);
+    });
+    worker.on('message', (message: BuildWorkerMessage) => step?.message(message));
+    try {
+      while (queue.length && !signal?.aborted && stopped === undefined) {
+        const group = queue.shift()!;
+        const pending = new Set(group.indices);
+        const done = await new Promise<string | undefined>((resolve) => {
+          step = {
+            message: (message) => {
+              if (message.type === 'outcome') {
+                pending.delete(message.index);
+                const { type: _type, index, ...outcome } = message;
+                deliver(index, outcome as BuildWorkerOutcome);
+              } else if (message.type === 'group-done') {
+                closeErrors.push(...message.closeErrors);
+                resolve(undefined);
+              }
+            },
+            stop: resolve,
+          };
+          if (stopped !== undefined) resolve(stopped);
+          else worker.postMessage({ type: 'group', adapter: group.adapter, jobs: group.indices.map((index) => jobs.get(index)!) } satisfies BuildWorkerRequest);
+        });
+        step = undefined;
+        if (done !== undefined) {
+          lastFailure = done;
+          // The showcases it didn't build fail, unless the run is aborted, which rejects anyway
+          if (!signal?.aborted) for (const index of pending) deliver(index, { error: `its build worker stopped: ${done}` });
+        }
+      }
+      // Close its showcase adapters
+      if (stopped === undefined) {
+        await new Promise<void>((resolve) => {
+          step = {
+            message: (message) => {
+              if (message.type !== 'closed') return;
+              closeErrors.push(...message.closeErrors);
+              resolve();
+            },
+            stop: () => resolve(),
+          };
+          worker.postMessage({ type: 'close' } satisfies BuildWorkerRequest);
+        });
+        step = undefined;
+      }
+    } finally {
+      await worker.terminate();
+      await exited;
+    }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(count, groups.length) }, runOne));
+    // Groups no build worker was left to take fail whole, unless the run is aborted
+    if (!signal?.aborted) {
+      for (const group of queue) for (const index of group.indices) deliver(index, { error: `no build worker was left to build it: ${lastFailure}` });
+    }
+  } finally {
+    signal?.removeEventListener('abort', abort);
+  }
+  return closeErrors;
+}
+
+// #endregion
+
 // #region Build
 
 /**
@@ -640,9 +877,20 @@ export interface BuildShowcasesOptions {
   /**
    * Stops the run once aborted (internal, `serve`'s, never given to a showcase adapter): no further showcase is built, a recorded showcase's program
    * in progress is killed (see RunSession's createShowcaseHostCopy()), the showcase adapters are closed and the scratch folder removed, and it rejects
-   * with the signal's reason; the showcase build in progress runs to its end
+   * with the signal's reason; the showcase build in progress runs to its end (one per build worker)
    */
   signal?: AbortSignal;
+  /**
+   * Number of build workers (a positive integer), overriding the configuration's `workers`; `1` by default: every showcase is built on the main
+   * thread, one after another. With more, the showcases of showcase adapters declaring neither `hostCopy` nor `recorded` are built in up to that many
+   * worker threads, never more than their groups (see getBuildGroupKey()), the others on the main thread meanwhile
+   */
+  workers?: number;
+  /**
+   * URL of the build worker module (internal, for the tests, which run `src/` uncompiled): the compiled one beside this module by default (see
+   * getBuildWorkerModule())
+   */
+  workerModule?: URL;
 }
 
 /**
@@ -708,16 +956,37 @@ function _getModulePath(root: string, path: string): string | undefined {
 }
 
 /**
- * Builds every showcase of a host repository with its showcase adapter, one at a time, each with a scratch folder of its own inside one temporary
- * folder per run (removed afterwards), and adds the frame script to each showcase frame page. Custom showcase adapters are loaded again, so the
- * run gets fresh showcase adapter objects, each closed at its end. When a showcase adapter with showcases to build uses the host copy, the host copy
- * is synced first, before any build. A recording's failure is an error of its `runtime` check. A showcase that doesn't build never stops the others.
- * The files to watch are the custom showcase adapter modules, every showcase's included files (an included virtual file's documentation file), and
- * the files each build read. Without trust, it builds nothing and loads nothing: every showcase has no checks and no issues, and the files to watch
- * are the custom showcase adapter modules and the included files. A built-in showcase adapter's showcase frame that uses the shared Mermaid bundle
- * gets its import map right after the frame script, the bundle's entry point's hash read once per run. Given a folder for them, the showcase frames'
- * source maps are written there as each showcase is built, and only their paths kept. Given a signal, an aborted run stops before the next
- * showcase's build (the one in progress runs to its end), cleans up, and rejects with the signal's reason.
+ * Represents a showcase ready to build: its index in the run, its showcase adapter, and its build request, without the host copy and the
+ * showcase's own folder, which only the main thread gives
+ */
+interface _Job {
+  index: number;
+  showcase: Showcase;
+  adapter: ShowcaseAdapter;
+  request: Omit<ShowcaseBuildRequest, 'hostCopy' | 'showcaseFolder'>;
+}
+
+/**
+ * Represents how a showcase's build came out: a build worker's outcome (its result, the error it threw, or why its result couldn't be passed back),
+ * or why it couldn't be built at all
+ */
+type _Outcome = BuildWorkerOutcome | { failure: string };
+
+/**
+ * Builds every showcase of a host repository with its showcase adapter, each with a scratch folder of its own inside one temporary folder per run
+ * (removed afterwards), and adds the frame script to each showcase frame page. With one build worker (the default), every showcase is built on the
+ * main thread, one at a time; with more, the showcases of showcase adapters declaring neither `hostCopy` nor `recorded` are built in build workers, by
+ * whole groups (see getBuildGroupKey(), getBuildGroups()), the others on the main thread meanwhile, and what follows each build is done on the main
+ * thread, in the showcases' order, so the outcome is the same. Custom showcase adapters are loaded again, so the run gets fresh showcase adapter
+ * objects, each closed at its end (on the main thread, and in each build worker building their showcases). When a showcase adapter with showcases
+ * to build uses the host copy, the host copy is synced first, before any build. A recording's failure is an error of its `runtime` check. A showcase
+ * that doesn't build never stops the others. The files to watch are the custom showcase adapter modules, every showcase's included files (an
+ * included virtual file's documentation file), and the files each build read. Without trust, it builds nothing and loads nothing: every showcase has
+ * no checks and no issues, and the files to watch are the custom showcase adapter modules and the included files. A built-in showcase adapter's
+ * showcase frame that uses the shared Mermaid bundle gets its import map right after the frame script, the bundle's entry point's hash read once per
+ * run. Given a folder for them, the showcase frames' source maps are written there as each showcase is finished, and only their paths kept. Given a
+ * signal, an aborted run stops before the next showcase's build (the ones in progress run to their end), cleans up, and rejects with the signal's
+ * reason.
  * @param options What to build
  * @returns The showcase frames and recordings of the showcases that built, the errors and warnings of each (placed, and as shown), the checks each
  * ran, and the run's own issues; rejects once its signal is aborted
@@ -733,6 +1002,8 @@ export async function buildShowcases({
   mermaidDir = getMermaidDir(),
   mapsFolder,
   signal,
+  workers = configuration.workers ?? 1,
+  workerModule = getBuildWorkerModule(),
 }: BuildShowcasesOptions): Promise<BuildShowcasesResult> {
   signal?.throwIfAborted();
   const issues: CheckIssue[] = [];
@@ -774,6 +1045,9 @@ export async function buildShowcases({
   const owned = session === undefined;
   const runSession = session ?? createRunSession();
   const scratch = await mkdtemp(join(tmpdir(), 'showroom-showcases-'));
+  const project = getShowcaseProject(configuration, stack, host.project);
+  // The errors of closing the showcase adapters, reported once per showcase adapter, whether it closed on the main thread or in a build worker
+  const closeErrors = new Map<string, string>();
   try {
     // The host copy, synced before any build, when a showcase adapter with showcases to build uses it
     const contents = [...new Set(host.showcases.flatMap((showcase) => adapters.get(showcase.adapter)?.hostCopy ?? []))];
@@ -790,56 +1064,58 @@ export async function buildShowcases({
       }
     }
 
-    for (const [index, showcase] of host.showcases.entries()) {
-      // An aborted run builds no further showcase
-      signal?.throwIfAborted();
-      const add = (issue: ShowcaseBuildIssue) => {
-        const placed = getBuildIssue(showcase, host.virtualFiles, issue);
-        shownIssues.get(showcase.id)!.push(getShownIssue(showcase, issue));
-        if (issue.severity === 'warning') warnings.push(placed);
-        else errors.set(showcase.id, [...(errors.get(showcase.id) ?? []), placed]);
-      };
-      const fail = (message: string) => add({ severity: 'error', message });
+    /**
+     * Gets a showcase ready to build: watches its included files, and gets its job, or why it can't be built
+     * @param index Its index in the run
+     * @param showcase The showcase
+     * @returns Its job, or its outcome when it can't be built
+     */
+    const prepare = (index: number, showcase: Showcase): _Job | { failure: string } => {
       checks.set(showcase.id, []);
       shownIssues.set(showcase.id, []);
-
       // Its included files are watched, whatever its showcase adapter and whether it builds: a virtual one by its documentation file
       for (const path of showcase.include) {
         watched.add(host.virtualFiles.find((file) => file.path === path)?.documentation ?? path);
       }
-
       // Its showcase adapter, and the host copy where it uses one
       const adapter = adapters.get(showcase.adapter);
-      if (!adapter) {
-        fail(`Showcase adapter "${showcase.adapter}" is not available`);
-        continue;
-      }
-      if (adapter.hostCopy && !hostCopy) {
-        fail(`The host copy could not be made: ${hostCopyError ?? 'unknown error'}`);
-        continue;
-      }
-
-      // Its build
+      if (!adapter) return { failure: `Showcase adapter "${showcase.adapter}" is not available` };
+      if (adapter.hostCopy && !hostCopy) return { failure: `The host copy could not be made: ${hostCopyError ?? 'unknown error'}` };
       const folder = getFolder(showcase.documentation);
-      const scratchFolder = join(scratch, String(index + 1));
-      await mkdir(scratchFolder);
-      let result: unknown;
-      try {
-        result = await adapter.build({
+      return {
+        index,
+        showcase,
+        adapter,
+        request: {
           root: absoluteRoot,
           showcase: { ...showcase },
           options: showcase.options,
           virtualFiles: host.virtualFiles.filter((file) => getFolder(file.path) === folder),
           hostVirtualFiles: [...host.virtualFiles],
           mode,
-          scratchFolder,
-          project: getShowcaseProject(configuration, stack, host.project),
+          // By its index in the whole run, wherever it is built
+          scratchFolder: join(scratch, String(index + 1)),
+          project,
           stack: stack.name,
+        },
+      };
+    };
+
+    /**
+     * Builds a showcase on the main thread, giving it the host copy and its own folder where its showcase adapter uses them
+     * @param job The showcase's job
+     * @returns How its build came out
+     */
+    const buildOnMain = async ({ showcase, adapter, request }: _Job): Promise<_Outcome> => {
+      await mkdir(request.scratchFolder);
+      try {
+        const result = await adapter.build({
+          ...request,
           ...(adapter.hostCopy && hostCopy
             ? {
                 hostCopy: runSession.createShowcaseHostCopy(hostCopy, {
                   root: absoluteRoot,
-                  folder,
+                  folder: getFolder(showcase.documentation),
                   names: custom.adapters.has(showcase.adapter) ? [] : getShowcaseAdapterEnvironmentNames(showcase.adapter),
                   signal,
                 }),
@@ -847,15 +1123,32 @@ export async function buildShowcases({
             : {}),
           ...(adapter.hostCopy || adapter.recorded ? { showcaseFolder: await runSession.getShowcaseFolder(showcase.id) } : {}),
         });
+        return { result };
       } catch (err) {
-        fail(`Showcase adapter "${showcase.adapter}" failed to build the showcase: ${(err as Error).message}`);
-        continue;
+        return { error: (err as Error).message };
       }
-      const checked = checkBuildResult(result, adapter.recorded === true);
-      if (checked.problem !== undefined) {
-        fail(`Showcase adapter "${showcase.adapter}" returned an invalid build result: ${checked.problem}`);
-        continue;
-      }
+    };
+
+    /**
+     * Does what follows a showcase's build: its issues placed, its checks, the files it read watched, and its showcase frame (the frame script, the
+     * Mermaid import map, its hash, its source maps kept on disk) or its recording
+     * @param index Its index in the run
+     * @param outcome How its build came out
+     */
+    const finish = async (index: number, outcome: _Outcome): Promise<void> => {
+      const showcase = host.showcases[index];
+      const add = (issue: ShowcaseBuildIssue) => {
+        const placed = getBuildIssue(showcase, host.virtualFiles, issue);
+        shownIssues.get(showcase.id)!.push(getShownIssue(showcase, issue));
+        if (issue.severity === 'warning') warnings.push(placed);
+        else errors.set(showcase.id, [...(errors.get(showcase.id) ?? []), placed]);
+      };
+      const fail = (message: string) => add({ severity: 'error', message });
+      if ('failure' in outcome) return fail(outcome.failure);
+      if ('error' in outcome) return fail(`Showcase adapter "${showcase.adapter}" failed to build the showcase: ${outcome.error}`);
+      if ('problem' in outcome) return fail(`Showcase adapter "${showcase.adapter}" returned an invalid build result: ${outcome.problem}`);
+      const checked = checkBuildResult(outcome.result, adapters.get(showcase.adapter)?.recorded === true);
+      if (checked.problem !== undefined) return fail(`Showcase adapter "${showcase.adapter}" returned an invalid build result: ${checked.problem}`);
       checked.reads.forEach((path) => watched.add(path));
       checks.set(showcase.id, checked.checks);
       checked.warnings.forEach((message) => add({ severity: 'warning', message: `Showcase adapter "${showcase.adapter}": ${message}` }));
@@ -881,6 +1174,78 @@ export async function buildShowcases({
         const kept = mapsFolder === undefined ? scripted : await keepSourceMapsOnDisk(mapsFolder, frameFolder, page, scripted);
         frames.set(showcase.id, { folder: frameFolder, page, files: kept, hash, reads: checked.reads, ...(mermaid ? { mermaid } : {}) });
       }
+    };
+
+    if (workers <= 1) {
+      // One after another, on the main thread
+      for (const [index, showcase] of host.showcases.entries()) {
+        // An aborted run builds no further showcase
+        signal?.throwIfAborted();
+        const job = prepare(index, showcase);
+        await finish(index, 'failure' in job ? job : await buildOnMain(job));
+      }
+    } else {
+      // Every showcase ready first; the outcomes, as they come, finished strictly in the showcases' order
+      const prepared = host.showcases.map((showcase, index) => prepare(index, showcase));
+      const outcomes = new Map<number, _Outcome>();
+      let next = 0;
+      let finishing = Promise.resolve();
+      const deliver = (index: number, outcome: _Outcome) => {
+        outcomes.set(index, outcome);
+        finishing = finishing.then(async () => {
+          for (let ready = outcomes.get(next); ready; ready = outcomes.get(next)) {
+            outcomes.delete(next);
+            await finish(next++, ready);
+          }
+        });
+      };
+      const onMain: _Job[] = [];
+      const inWorkers: _Job[] = [];
+      for (const [index, job] of prepared.entries()) {
+        if ('failure' in job) deliver(index, job);
+        else if (job.adapter.hostCopy || job.adapter.recorded) onMain.push(job);
+        else inWorkers.push(job);
+      }
+
+      // The build workers' groups, their scratch folders made here, as on the main thread
+      const groups = getBuildGroups(
+        inWorkers.map(({ index, showcase }) => ({ index, adapter: showcase.adapter, key: getBuildGroupKey(absoluteRoot, showcase) })),
+      );
+      await Promise.all(inWorkers.map(({ request }) => mkdir(request.scratchFolder)));
+      const building = _runBuildWorkers({
+        count: workers,
+        groups,
+        jobs: new Map(
+          inWorkers.map(({ index, request: { root: _root, mode: _mode, project: _project, stack: _stack, hostVirtualFiles: _host, ...request } }) => [
+            index,
+            { index, request },
+          ]),
+        ),
+        module: workerModule,
+        data: {
+          root: absoluteRoot,
+          mode,
+          project,
+          stack: stack.name,
+          hostVirtualFiles: host.virtualFiles,
+          customShowcaseAdapters: Object.fromEntries([...custom.adapters.keys()].map((name) => [name, listed[name]])),
+        },
+        signal,
+        deliver,
+      });
+      // The main thread's own showcases meanwhile, one after another, stopping as the serial run does; the build workers are always waited for
+      const ownBuilds = (async () => {
+        for (const job of onMain) {
+          signal?.throwIfAborted();
+          deliver(job.index, await buildOnMain(job));
+        }
+      })();
+      const [own, built] = await Promise.allSettled([ownBuilds, building]);
+      // Every outcome is delivered by now
+      const [finished] = await Promise.allSettled([finishing]);
+      if (built.status === 'fulfilled') for (const { name, message } of built.value) if (!closeErrors.has(name)) closeErrors.set(name, message);
+      signal?.throwIfAborted();
+      for (const settled of [own, built, finished]) if (settled.status === 'rejected') throw settled.reason;
     }
     // Even when the showcase it aborted during was the last one, an aborted run rejects
     signal?.throwIfAborted();
@@ -890,9 +1255,10 @@ export async function buildShowcases({
       try {
         await adapter.close?.();
       } catch (err) {
-        issues.push({ severity: 'error', message: `Showcase adapter "${name}" failed to close: ${(err as Error).message}` });
+        if (!closeErrors.has(name)) closeErrors.set(name, (err as Error).message);
       }
     }
+    for (const [name, message] of closeErrors) issues.push({ severity: 'error', message: `Showcase adapter "${name}" failed to close: ${message}` });
     await rm(scratch, { recursive: true, force: true });
     if (owned) await runSession.dispose();
   }

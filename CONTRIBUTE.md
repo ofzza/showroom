@@ -78,7 +78,8 @@ src/
   navigation/           Resolving showroom.json's navigation against the documentation files (Node-free)
   excerpts/             Source excerpts: splitting a file's lines, the selectors' syntax, finding named regions, resolving an excerpt to its lines (Node-free)
   linked-files/         Linked files: their folder and URLs, the showcase sidebar's limit, telling text from binary (Node-free)
-  showcases/            Building every showcase into its showcase frame, in memory, with the frame script, or its recording
+  showcases/            Building every showcase into its showcase frame, in memory, with the frame script, or its recording; on the main thread, or in build workers
+    worker/             The build worker: building whole groups of showcases in a worker thread, posting each build result back
   processes/            Running the programs of recorded showcases under showroom's limits: resolving commands, the cleaned environment, the time limit, the output cap
   host-copy/            The host copy, kept in step with the host repository, and the run session owning its run folder
   frame/                The frame script and its postMessage contract with the showroom (browser code, Node-free)
@@ -172,6 +173,7 @@ showroom.json, documentation files, code
 - **A showcase adapter's build result** holds its files, its checks and its issues together: an error naming no check (the build's own) means there are no files, while a check's errors leave them usable. It also lists the files the build read, which `serve` watches.
 - **Recorded showcases**: a showcase adapter declaring `recorded` returns a recording in place of files, and `buildShowcases()` adds its `runtime` check, failed by a non-zero exit, the time limit, a signal or anything on standard error. A showcase adapter declaring `hostCopy` gets the host copy (`src/host-copy/`), synced once per run before any build, and its `run()`, which starts a program through `src/processes/`: resolved from the `PATH` outside the host repository and the host copy, in a process group of its own, with a cleaned environment, its input closed, a time limit and its output capped. The run session (`createRunSession()`) owns the run folder in the user's cache folder: made by `check --showcases`, `build` and `serve` (kept across its runs), removed at their end; the command line's entry point kills every process group and removes the run folders when it is stopped.
 - **Custom showcase adapters** are imported by a URL carrying their content's hash, so a changed one is loaded again.
+- **Build workers**: with `--workers` or `showroom.json`'s `workers` above 1, the showcases of showcase adapters declaring neither `hostCopy` nor `recorded` are built in worker threads (`src/showcases/worker/`, always the compiled module), in groups (one showcase adapter, one nearest tsconfig) taken from a queue, largest first; the main thread builds the others meanwhile, and does everything that follows a build (the checks, the issues, the frame script, the hash, the source maps on disk) strictly in the showcases' order, so the outcome is the serial run's. A build worker creates a built-in showcase adapter per group, closing it after the group to release its parsed source files, and loads a custom one once; an abort reaches it as a message, and it stops before its group's next showcase.
 - **The frame script** reports the showcase frame's height to the showroom, and applies the theme the showroom tells it. It posts `start` before any of the page's own scripts run, then the lines it captures from the page's console, formatted inside the showcase frame and posted in batches (at most every 50 ms, the newest 128 with the number dropped), and `ready` once the page has loaded.
 
 #### The showroom
@@ -309,7 +311,7 @@ The `jsonschema` showcase adapter (`src/adapters/showcase/jsonschema/`), the fir
 `npm test` runs every test tier, each an npm script and a Vitest project, told apart by the test file's suffix:
 
 - **`unit`** (`*.test.ts(x)`, `npm run test:unit`): a single Vitest invocation that executes test files, runs their runtime expectations, and type checks them, reporting type errors as test failures. Tests run against the fixture host repositories in `test/fixtures/`; the showroom's tests render it to HTML with `react-dom/server`.
-- **`integration`** (`*.integration.test.ts`, `npm run test:integration`): real showcase adapter builds, on the fixture host repositories.
+- **`integration`** (`*.integration.test.ts`, `npm run test:integration`): real showcase adapter builds, on the fixture host repositories; it compiles `src/` once too, as `e2e` does, for the build workers, which only run compiled code.
 - **`e2e`** (`*.e2e.test.ts`, `npm run test:e2e`): the command line, and `build()` with Vite's build of the showroom, on copies of the fixture host repositories. It first compiles `src/` once into a scratch folder, so it never depends on, or writes to, `dist/`.
 - **`serve`** (`*.serve.test.ts`, `npm run test:serve`): `serve()` with its dev server, on copies of the fixture host repositories, on a free port, fetching the showroom, its showcase frames and their files, with the showroom compiled as for `e2e`. Updates after a change are only unit-tested, as the dev server doesn't watch the copies (they are under `node_modules/`).
 

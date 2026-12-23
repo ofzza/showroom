@@ -115,6 +115,26 @@ describe('cli', () => {
       expect((await _run(['check', '--quiet', '--pass-env', 'A', '--pass-env', 'B', '--root', _fixture('minimal')])).code).toBe(0);
     });
 
+    it('Fails on a --workers that is no positive integer, on every command, before it starts', async () => {
+      for (const command of ['check', 'serve', 'build']) {
+        for (const workers of ['0', '-1', '1.5', 'two', '', '1e3', '99999999999999999999']) {
+          const showcases = command === 'check' ? ['--showcases'] : [];
+          const { code, stdout, stderr } = await _run([command, ...showcases, `--workers=${workers}`, '--root', _fixture('minimal')]);
+          expect(code).toBe(1);
+          expect(stdout).toBe('');
+          expect(stderr).toBe(`Invalid --workers: ${JSON.stringify(workers)}; give a positive integer\n\n${USAGE}`);
+        }
+      }
+    });
+
+    it('Fails on --workers with check without --showcases, and takes it with --showcases', async () => {
+      const { code, stdout, stderr } = await _run(['check', '--workers', '2', '--root', _fixture('minimal')]);
+      expect(code).toBe(1);
+      expect(stdout).toBe('');
+      expect(stderr).toBe(`--workers only applies to serve, build, and check with --showcases\n\n${USAGE}`);
+      expect((await _run(['check', '--quiet', '--showcases', '--workers', '2', '--root', _fixture('minimal')])).code).toBe(0);
+    });
+
     it('Fails on an unknown command', async () => {
       const { code, stderr } = await _run(['deploy']);
       expect(code).toBe(1);
@@ -127,7 +147,7 @@ describe('cli', () => {
       expect(stderr).toMatch(/^Unknown option '--out'/);
     });
 
-    it('Lists the serve and build commands, --out-dir, --port, --showcases and --quiet in the help', () => {
+    it('Lists the serve and build commands, and every option, in the help', () => {
       expect(USAGE).toMatch(/^ {2}serve {4}/m);
       expect(USAGE).toMatch(/^ {2}build {4}/m);
       expect(USAGE).toMatch(/^ {2}--out-dir <dir> /m);
@@ -135,6 +155,7 @@ describe('cli', () => {
       expect(USAGE).toMatch(/^ {2}--showcases {6}/m);
       expect(USAGE).toMatch(/^ {2}--quiet {10}/m);
       expect(USAGE).toMatch(/^ {2}--pass-env <name>$/m);
+      expect(USAGE).toMatch(/^ {2}--workers <n> {4}/m);
       expect(USAGE).toMatch(/^ {2}--trust {10}/m);
       expect(USAGE).toMatch(/^ {2}--no-trust {7}/m);
     });

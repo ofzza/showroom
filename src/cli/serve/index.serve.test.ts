@@ -12,6 +12,7 @@ import type { ShownShowcase } from '../../app/host/index.js';
 import type { CheckOptions } from '../check/index.js';
 import { getViewName } from '../../markdown/index.js';
 import { getCacheFolder, getRegisteredRunFolders } from '../../processes/index.js';
+import { getLiveBuildWorkerCount } from '../../showcases/index.js';
 import { serve } from './index.js';
 
 /**
@@ -31,6 +32,10 @@ interface _StartOptions {
    * Time to wait for the dev server to listen, in milliseconds (`_LISTEN_TIMEOUT` by default); keep it below the test's own timeout
    */
   listenTimeout?: number;
+  /**
+   * Number of build workers; showroom.json's by default
+   */
+  workers?: number;
 }
 
 /**
@@ -69,10 +74,10 @@ describe('cli/serve (serve)', () => {
   /**
    * Serves a copy of a fixture, until stopped (or the test ends)
    * @param name Name of the fixture, or a scratch folder holding a host repository, removed after the test
-   * @param options How to start it: its trust, and how long to wait for it to listen
+   * @param options How to start it: its trust, how long to wait for it to listen, and its build workers
    * @returns The running serve()
    */
-  async function start(name: string | ScratchFolder, { trust = true, listenTimeout = _LISTEN_TIMEOUT }: _StartOptions = {}): Promise<_Served> {
+  async function start(name: string | ScratchFolder, { trust = true, listenTimeout = _LISTEN_TIMEOUT, workers }: _StartOptions = {}): Promise<_Served> {
     const copy = typeof name === 'string' ? await copyFixture(name) : name;
     copies.push(copy);
     const controller = new AbortController();
@@ -88,6 +93,7 @@ describe('cli/serve (serve)', () => {
       signal: controller.signal,
       onListening: listening,
       trust,
+      workers,
     });
     let stopped: Promise<number> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -316,6 +322,21 @@ describe('cli/serve (serve)', () => {
     expect(svg.headers.get('content-type')).toBe('image/svg+xml');
     const lazy = /"\.\/(lazy-[\w-]+\.js)"/.exec(code)![1];
     expect(await (await fetch(new URL(`showcases/README.md/1/assets/${lazy}`, url))).text()).toContain('"later"');
+  });
+
+  it('Serves showcase frames built by build workers, their source maps on disk, and leaves no build worker alive', async () => {
+    const served = await start('showcase-ts', { workers: 2 });
+    expect(served.stderr()).toBe('');
+    expect(getLiveBuildWorkerCount()).toBe(0);
+    const urls = getShowcaseUrls(await fetchHostModule(served.url));
+    expect(Object.keys(urls)).toEqual(['README.md#1', 'README.md#2', 'README.md#3', 'docs/guide.md#1']);
+    const page = await (await fetch(new URL(urls['README.md#1'], served.url))).text();
+    const module = /<script type="module" crossorigin src="\.\/(assets\/[^"]+)"/.exec(page)![1];
+    const code = await (await fetch(new URL(`showcases/README.md/1/${module}`, served.url))).text();
+    const mapName = /\/\/# sourceMappingURL=([^\s/]+\.map)\s*$/.exec(code)![1];
+    expect((await fetch(new URL(`showcases/README.md/1/assets/${mapName}`, served.url))).status).toBe(200);
+    expect(await served.stop()).toBe(0);
+    expect(getLiveBuildWorkerCount()).toBe(0);
   });
 
   it('Keeps its cache folder, with the source maps, registered for the command line to remove, and removes it once stopped', async () => {
