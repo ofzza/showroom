@@ -264,7 +264,8 @@ function _escapeHtml(text: string): string {
 
 /**
  * Creates the Vite plugin serving the shown host information as the `virtual:showroom-host` module's default export, the current issues as its
- * `issues` export and whether a run is in progress as its `running` export, and setting the page's `<title>` to the project's name
+ * `issues` export and whether a run is in progress as its `running` export, with an empty source map, and setting the page's `<title>` to the
+ * project's name
  * @param getHost Gets the shown host information to serve; called on every load, so it can change while serving
  * @param getIssues Gets the current issues to show (`serve`'s); none if not given (`build`, which stops on errors)
  * @param getRunning Checks if a run is in progress (`serve`'s); never if not given (`build`)
@@ -278,9 +279,14 @@ export function createHostPlugin(
   return {
     name: 'showroom-host',
     resolveId: (id) => (id === HOST_MODULE_ID ? RESOLVED_HOST_MODULE_ID : undefined),
+    // An empty map, so Vite's dev server attaches no inline source map to the generated module, which has nothing to map to and would
+    // otherwise be served about 5 times as large (D1155 in .workflow/PLAN-P38-build-performance.md)
     load: (id) =>
       id === RESOLVED_HOST_MODULE_ID
-        ? `export default ${JSON.stringify(getHost())};\nexport const issues = ${JSON.stringify(getIssues())};\nexport const running = ${getRunning()};\n`
+        ? {
+            code: `export default ${JSON.stringify(getHost())};\nexport const issues = ${JSON.stringify(getIssues())};\nexport const running = ${getRunning()};\n`,
+            map: { mappings: '' },
+          }
         : undefined,
     // A function, so `$` patterns in the project's name stay text
     transformIndexHtml: (html) => html.replace(/<title>[^<]*<\/title>/, () => `<title>${_escapeHtml(getHost().project.name)}</title>`),

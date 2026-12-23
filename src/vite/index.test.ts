@@ -139,6 +139,15 @@ function _call(plugin: Plugin, name: 'resolveId' | 'load' | 'transformIndexHtml'
 }
 
 /**
+ * Loads the virtual module from the host plugin, as Vite would
+ * @param plugin The host plugin
+ * @returns The module's code
+ */
+function _loadHost(plugin: Plugin): string {
+  return (_call(plugin, 'load', RESOLVED_HOST_MODULE_ID) as { code: string }).code;
+}
+
+/**
  * Calls one of a plugin's hooks with a given `this`, as Vite would
  * @param context The hook's `this`
  * @param plugin The plugin
@@ -936,13 +945,15 @@ describe('vite', () => {
       const plugin = createHostPlugin(() => host);
       expect(_call(plugin, 'resolveId', HOST_MODULE_ID)).toBe(RESOLVED_HOST_MODULE_ID);
       expect(_call(plugin, 'resolveId', 'react')).toBeUndefined();
-      expect(_call(plugin, 'load', RESOLVED_HOST_MODULE_ID)).toBe(
-        `export default ${JSON.stringify(host)};\nexport const issues = [];\nexport const running = false;\n`,
-      );
+      expect(_call(plugin, 'load', RESOLVED_HOST_MODULE_ID)).toEqual({
+        code: `export default ${JSON.stringify(host)};\nexport const issues = [];\nexport const running = false;\n`,
+        // No inline source map for a generated module (D1155 in .workflow/PLAN-P38-build-performance.md)
+        map: { mappings: '' },
+      });
       expect(_call(plugin, 'load', '/main.js')).toBeUndefined();
       // The data is read on every load, so serve can change it
       host = { ...host, documentation: [] };
-      expect(_call(plugin, 'load', RESOLVED_HOST_MODULE_ID)).toContain('"documentation":[]');
+      expect(_loadHost(plugin)).toContain('"documentation":[]');
     });
 
     it('Serves the current issues as the virtual module\'s "issues"', () => {
@@ -951,9 +962,9 @@ describe('vite', () => {
         () => getShownHostInformation(_HOST),
         () => issues,
       );
-      expect(_call(plugin, 'load', RESOLVED_HOST_MODULE_ID)).toContain(`\nexport const issues = ${JSON.stringify(issues)};\n`);
+      expect(_loadHost(plugin)).toContain(`\nexport const issues = ${JSON.stringify(issues)};\n`);
       issues = [];
-      expect(_call(plugin, 'load', RESOLVED_HOST_MODULE_ID)).toContain('\nexport const issues = [];\n');
+      expect(_loadHost(plugin)).toContain('\nexport const issues = [];\n');
     });
 
     it('Serves whether a run is in progress as the virtual module\'s "running", read on every load', () => {
@@ -963,9 +974,9 @@ describe('vite', () => {
         () => [],
         () => running,
       );
-      expect(_call(plugin, 'load', RESOLVED_HOST_MODULE_ID)).toContain('\nexport const running = true;\n');
+      expect(_loadHost(plugin)).toContain('\nexport const running = true;\n');
       running = false;
-      expect(_call(plugin, 'load', RESOLVED_HOST_MODULE_ID)).toContain('\nexport const running = false;\n');
+      expect(_loadHost(plugin)).toContain('\nexport const running = false;\n');
     });
 
     it("Sets the page's title to the project's name, escaped", () => {

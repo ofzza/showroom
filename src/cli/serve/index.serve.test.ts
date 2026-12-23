@@ -174,6 +174,8 @@ describe('cli/serve (serve)', () => {
     const source = await fetchHostModule(url);
     expect(source).toContain('\nexport const issues = [];');
     expect(source).toContain('\nexport const running = false;');
+    // Without an inline source map, which would make it about 5 times as large (D1155 in .workflow/PLAN-P38-build-performance.md)
+    expect(source).not.toContain('sourceMappingURL');
     const urls = getShowcaseUrls(source);
     expect(Object.keys(urls)).toEqual(['README.md#1', 'README.md#2', 'README.md#3', 'README.md#4', 'docs/my notes #1.md#1']);
     expect(urls['docs/my notes #1.md#1']).toMatch(/^showcases\/docs\/my%20notes%20%231\.md\/1\/index\.html\?hash=[0-9a-f]{8}$/);

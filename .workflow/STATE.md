@@ -2,7 +2,7 @@
 
 ## Next session: start here
 
-- **Stage:** implementation of blox's performance work (_`S22`_, _`P38`_ approved), after spiking it (the user, 2026-12-23: "I am interested in persuing #1, #3 (with explicit opt-in or opt-out options), #4 and #5 [...] Spike #1 and #4 first"): spike #4 done (`./.workflow/.temp/spike-virtual-map/`: `map: { mappings: '' }` drops the data module's inline source map), spike #1 running (`./.workflow/.temp/spike-angular-compile/`: variant 1, emitting only reached files, 473 s vs about 595 s, identical output; variant 2, plus `oldProgram`, out of memory; variant 3, shared parsed files without `oldProgram`, 315 s, identical output). Spike #5 done (`dist-v5`: variant 3 over 2 worker threads by nearest tsconfig, 209 s, peak 6.6 GB, identical output; 3 workers stopped by me at 7.4 GB with 3.3 GB left on the machine). Spike #3 (a cache between runs) patched (`dist-v6`, `run-v6.sh`: cold then warm, 2 workers); its runs were stopped by the memory guard, as other blox processes were running. Run (the user chose: "Wait, then 2 workers"): cold 198 s, warm 4.2 s (1.4 GB), a changed built file 35 s (63 rebuilt), the same output as an uncached build. Planning: _`S22`_ (`SPEC-S22-build-performance.md`) and _`P38`_ (`PLAN-P38-build-performance.md`, children _`P38.1`_–_`P38.4`_) drafted from Q1–Q16 (`./.workflow/.temp/questions-performance/`); reviewed (`./.workflow/.temp/review-p38/REVIEW.md`), its findings applied, approved 2026-12-23; next: implementing _`P38.1`_. _`P37`_ implemented and committed 2026-12-23.
+- **Stage:** implementation of blox's performance work (_`S22`_, _`P38`_ approved), after spiking it (the user, 2026-12-23: "I am interested in persuing #1, #3 (with explicit opt-in or opt-out options), #4 and #5 [...] Spike #1 and #4 first"): spike #4 done (`./.workflow/.temp/spike-virtual-map/`: `map: { mappings: '' }` drops the data module's inline source map), spike #1 running (`./.workflow/.temp/spike-angular-compile/`: variant 1, emitting only reached files, 473 s vs about 595 s, identical output; variant 2, plus `oldProgram`, out of memory; variant 3, shared parsed files without `oldProgram`, 315 s, identical output). Spike #5 done (`dist-v5`: variant 3 over 2 worker threads by nearest tsconfig, 209 s, peak 6.6 GB, identical output; 3 workers stopped by me at 7.4 GB with 3.3 GB left on the machine). Spike #3 (a cache between runs) patched (`dist-v6`, `run-v6.sh`: cold then warm, 2 workers); its runs were stopped by the memory guard, as other blox processes were running. Run (the user chose: "Wait, then 2 workers"): cold 198 s, warm 4.2 s (1.4 GB), a changed built file 35 s (63 rebuilt), the same output as an uncached build. Planning: _`S22`_ (`SPEC-S22-build-performance.md`) and _`P38`_ (`PLAN-P38-build-performance.md`, children _`P38.1`_–_`P38.4`_) drafted from Q1–Q16 (`./.workflow/.temp/questions-performance/`); reviewed (`./.workflow/.temp/review-p38/REVIEW.md`), its findings applied, approved 2026-12-23; _`P38.1`_ implemented and committed 2026-12-23 (the blox copy's served data module: 18.4 MB to 3.3 MB); next: implementing _`P38.2`_. _`P37`_ implemented and committed 2026-12-23.
 - **Next free:** _`D1175`_, _`S23`_, _`P39`_, _`O158`_, _`L26`_, _`R83`_, _`H1`_, _`K36`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
@@ -14,13 +14,14 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/spike-angular-compile/` and `./.workflow/.temp/spike-virtual-map/`: the performance spikes (2026-12-23), kept for _`P38`_'s measurements (its baseline output, `run.sh`); ask before deleting them.
 - `./.workflow/.temp/bench-blox/`: the blox benchmark (2026-12-23; its script, logs and a 1.1 GB copy of `../blox`), for the user's performance discussion; ask before deleting it.
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 
 ## Running
 
-- `showroom serve --trust --port 5399` of this repository (http://localhost:5399/, node PID 2215600), restarted 2026-12-23 after _`P37`_'s compile; always on port 5399 (the user, 2026-12-22).
+- `showroom serve --trust --port 5399` of this repository (http://localhost:5399/), restarted 2026-12-23 after _`P38.1`_'s compile; always on port 5399 (the user, 2026-12-22).
 
 ## History
 
@@ -559,3 +560,6 @@
 - 2026-12-23: Q17 (found while drafting) answered: "Own folder's + reads (Rec.)", _`D1156`_; go-ahead for 2 zero-context reviews of _`S22`_ and _`P38`_ (feasibility, consistency).
 - 2026-12-23: Zero-context review of _`S22`_ and _`P38`_ (2 reviewers: feasibility, consistency; no stray writes); T1–T10 answered as recommended, the fixes accepted ("Apply all (Rec.)"): _`D1157`_–_`D1174`_; _`L22`_ picked up by _`P38.4`_; _`K35`_ resolved by _`D1168`_.
 - 2026-12-23: _`S22`_ and _`P38`_ (with _`P38.1`_–_`P38.4`_) approved (option chosen: "Approve and commit (Rec.)").
+- 2026-12-23: Working folders `questions-performance/`, `review-p38/` and `fmt-p38/` deleted (option chosen: "Delete those 3 (Rec.)"); the user chose to clear the context before _`P38.1`_.
+- 2026-12-23: _`P38.1`_ implemented (`virtual:showroom-host` served without an inline source map, _`D1155`_); measured on the blox copy: 18,427,381 to 3,286,502 bytes.
+- 2026-12-23: _`P38.1`_ checkpoint: approved and committed (option chosen: "Approve and commit (Rec.)").

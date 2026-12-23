@@ -10,6 +10,10 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 - **Icons in the navigation**: each page's item shows a page icon before its text, and each URL's an "open in a new tab" icon, so pages, links to other sites and categories (a group without a page of its own) tell apart at a glance.
 - **Folder addresses**: a folder's address (e.g. `#/docs/api` or `#/docs/api/`) opens its `README`, and so does a navigation `path` naming a folder.
 
+### Changed
+
+- **`showroom serve`'s page loads less data**: the module holding the host information is served without an inline source map, which made it about 5 times as large (on a host of 436 showcases, 3.3 MB instead of 18.4 MB).
+
 ## 0.1.0-beta.2 (2026-12-18)
 
 ### Added

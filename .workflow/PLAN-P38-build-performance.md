@@ -24,7 +24,9 @@ The spikes patched copies of the compiled `dist/` (`./.temp/spike-angular-compil
 
 ## _`P38.1`_ `serve`'s data module without its inline source map
 
-approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23
+approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23; implemented 2026-12-23 (option chosen: "Approve and commit (Rec.)")
+
+Measured 2026-12-23 on the blox copy (`serve --no-trust`, `virtual:showroom-host` as served): 18,427,381 bytes with an inline source map before, 3,286,502 bytes without one after (82 % less).
 
 Fulfils _`D1140`_ (SPEC-S22-build-performance.md) for `serve`'s page load.
 
