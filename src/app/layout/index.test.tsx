@@ -41,9 +41,22 @@ const _GROUPED: ShownNavigationItem[] = [
  * @param theme Name of the theme in use
  * @param navigation Navigation items
  * @param anchor The route's anchor
- * @returns The rendered HTML, without the empty comments React puts between adjacent text nodes
+ * @returns The rendered HTML, without the empty comments React puts between adjacent text nodes, nor the navigation's icons before its links' text
  */
 function _render(project: ProjectInformation, current?: string, theme: ThemeName = 'light', navigation = _NAVIGATION, anchor?: string): string {
+  return _renderWithIcons(project, current, theme, navigation, anchor).replace(/<svg[^>]*data-navigation-icon="[^"]*"[^>]*>.*?<\/svg>/gs, '');
+}
+
+/**
+ * Renders the layout around a placeholder page to HTML on the server, keeping the navigation's icons
+ * @param project Project information
+ * @param current URL hash of the page shown
+ * @param theme Name of the theme in use
+ * @param navigation Navigation items
+ * @param anchor The route's anchor
+ * @returns The rendered HTML, without the empty comments React puts between adjacent text nodes
+ */
+function _renderWithIcons(project: ProjectInformation, current?: string, theme: ThemeName = 'light', navigation = _NAVIGATION, anchor?: string): string {
   return renderToString(
     <SSRProvider>
       <FluentProvider theme={webLightTheme}>
@@ -111,6 +124,34 @@ describe('app/layout', () => {
     expect(html).not.toContain('>Deep<');
   });
 
+  it("Shows a group's own page as its caption, a link, after a chevron button of its own", () => {
+    // See D1129 (SPEC-S13-navigation.md), D1135 (PLAN-P37-group-page.md)
+    const navigation: ShownNavigationItem[] = [
+      {
+        kind: 'group',
+        label: 'API',
+        collapsed: true,
+        page: { href: '#/docs/api/README.md', route: '#/docs/api/README.md', path: 'docs/api/README.md' },
+        items: [{ kind: 'page', label: 'Types', href: '#/docs/api/types.md', route: '#/docs/api/types.md', path: 'docs/api/types.md' }],
+      },
+      { kind: 'group', label: 'Alone', page: { href: '#/docs/alone.md', route: '#/docs/alone.md', path: 'docs/alone.md' }, items: [] },
+    ];
+    const html = _render({ name: 'p' }, undefined, 'light', navigation);
+    expect(html).toMatch(
+      /<button[^>]*aria-expanded="false"[^>]*aria-label="Expand API"[^>]*>.*?<\/button><a [^>]*href="#\/docs\/api\/README.md"[^>]*title="docs\/api\/README.md"[^>]*>API<\/a>/s,
+    );
+    expect(html).not.toContain('Types');
+    expect(html).not.toContain('aria-current');
+    // A group whose items lead nowhere has no chevron
+    expect(html).toMatch(/<div[^>]*><a [^>]*href="#\/docs\/alone.md"[^>]*>Alone<\/a><\/div>/);
+    expect(html.match(/aria-label="(Expand|Collapse) /g)).toHaveLength(1);
+    // Its page shown, its caption is the current item, and the group expands
+    const current = _render({ name: 'p' }, '#/docs/api/README.md', 'light', navigation);
+    expect(current).toMatch(/aria-expanded="true"[^>]*aria-label="Collapse API"/);
+    expect(current).toMatch(/<a [^>]*aria-current="page"[^>]*>API<\/a>/);
+    expect(current).toContain('>Types</a>');
+  });
+
   it("Marks a page by its route, whatever its item's anchor", () => {
     const html = _render({ name: 'p' }, '#/docs/guide.md', 'light', _GROUPED);
     expect(html).toMatch(/<a [^>]*aria-current="page"[^>]*>Install<\/a>/);
@@ -126,6 +167,18 @@ describe('app/layout', () => {
     expect(html).toMatch(/<a [^>]*aria-current="page"[^>]*>Usage<\/a>/);
     expect(html.match(/aria-current/g)).toHaveLength(1);
     expect(_render({ name: 'p' }, '#/', 'light', navigation)).toMatch(/<a [^>]*aria-current="page"[^>]*>Overview<\/a>/);
+  });
+
+  it("Shows an icon before each link's text: a page's for a page and a group's own page, a new tab's for a URL, none for a caption button", () => {
+    const navigation: ShownNavigationItem[] = [
+      ..._GROUPED,
+      { kind: 'group', label: 'API', page: { href: '#/docs/api.md', route: '#/docs/api.md', path: 'docs/api.md' }, items: [] },
+    ];
+    const html = _renderWithIcons({ name: 'p' }, undefined, 'light', navigation);
+    const icon = (kind: string) => `<svg[^>]*aria-hidden="true"[^>]*data-navigation-icon="${kind}"[^>]*>.*?<\\/svg>`;
+    for (const label of ['Home', 'Install', 'Deep', 'API']) expect(html).toMatch(new RegExp(`<a [^>]*>${icon('page')}${label}<\\/a>`, 's'));
+    expect(html).toMatch(new RegExp(`<a [^>]*>${icon('url')}npm<\\/a>`, 's'));
+    expect(html.match(/data-navigation-icon=/g)).toHaveLength(5);
   });
 
   it('Opens a URL in a new tab', () => {

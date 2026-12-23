@@ -15,9 +15,9 @@
         { "title": "Quick start", "path": "/#quick-start" },
         {
           "title": "Showcases",
+          "page": "/#showcases",
           "collapsed": true,
           "items": [
-            { "title": "Overview", "path": "/#showcases" },
             { "title": "HTML", "path": "/#html-showcases" },
             { "title": "TS", "path": "/#ts-showcases" },
             { "title": "React", "path": "/#react-showcases" },

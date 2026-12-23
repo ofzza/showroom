@@ -99,6 +99,21 @@ describe('app/navigation', () => {
         { kind: 'url', label: 'npm', href: 'https://npmjs.com' },
       ]);
     });
+
+    it("Carries a group's own page, as a page item leads to it, the home page's too", () => {
+      const navigation: NavigationItem[] = [
+        { kind: 'group', label: 'API', page: { path: 'docs/api/README.md', anchor: 'top' }, items: [] },
+        { kind: 'group', label: 'Home', page: { path: '' }, items: [{ kind: 'page', label: 'Guide', path: 'docs/guide.md' }] },
+      ];
+      const [api, home] = getNavigationItems([_file('README.md', 'readme')], navigation);
+      expect(api).toEqual({
+        kind: 'group',
+        label: 'API',
+        items: [],
+        page: { href: '#/docs/api/README.md#top', route: '#/docs/api/README.md', anchor: 'top', path: 'docs/api/README.md' },
+      });
+      expect(home).toMatchObject({ kind: 'group', page: { href: '#/', route: '#/', path: 'README.md' } });
+    });
   });
 
   describe('Groups', () => {
@@ -131,6 +146,25 @@ describe('app/navigation', () => {
       expect(getCurrentItemHref(items, '#/b.md')).toBe('#/b.md#x');
       expect(getCurrentItemHref(items, '#/c.md')).toBeUndefined();
       expect(getCurrentItemHref(items, undefined, 'usage')).toBeUndefined();
+    });
+
+    it("Counts a group's own page as its page's item, before the group's items", () => {
+      const items: ShownNavigationItem[] = [
+        {
+          kind: 'group',
+          label: 'Docs',
+          page: { href: '#/a.md', route: '#/a.md', path: 'a.md' },
+          items: [
+            { kind: 'page', label: 'Again', href: '#/a.md#usage', route: '#/a.md', anchor: 'usage' },
+            { kind: 'page', label: 'B', href: '#/b.md', route: '#/b.md' },
+          ],
+        },
+      ];
+      expect(getCurrentItemHref(items, '#/a.md')).toBe('#/a.md');
+      expect(getCurrentItemHref(items, '#/a.md', 'usage')).toBe('#/a.md#usage');
+      expect(holdsCurrentItem(items[0], '#/a.md')).toBe(true);
+      expect(holdsCurrentItem(items[0], '#/b.md')).toBe(true);
+      expect(holdsCurrentItem(items[0], '#/c.md')).toBe(false);
     });
 
     it('Expands a group until it is collapsed, and again once the current item changes to one of its items', () => {

@@ -95,6 +95,20 @@ describe('app/routing', () => {
         redirect: '#/docs/Guide.md',
       });
     });
+
+    it("Redirects a folder's route to its README, a documentation file first, a trailing slash naming a folder only", () => {
+      const files = [...documentation, _file('docs/api/README.md', 'readme'), _file('notes'), _file('notes/README.md', 'readme'), _file('empty/a.md')];
+      expect(resolveRoute({ page: 'documentation', path: 'Docs/API', anchor: 'a' }, files)).toEqual({
+        page: 'documentation',
+        file: files[2],
+        anchor: 'a',
+        redirect: '#/docs/api/README.md#a',
+      });
+      expect(resolveRoute({ page: 'documentation', path: 'docs/api/' }, files)).toMatchObject({ file: files[2], redirect: '#/docs/api/README.md' });
+      expect(resolveRoute({ page: 'documentation', path: 'notes' }, files)).toEqual({ page: 'documentation', file: files[3] });
+      expect(resolveRoute({ page: 'documentation', path: 'notes/' }, files)).toMatchObject({ file: files[4], redirect: '#/notes/README.md' });
+      expect(resolveRoute({ page: 'documentation', path: 'empty' }, files)).toEqual({ page: 'not-found' });
+    });
   });
 
   it("Gets a documentation file's route, the home page's for the root README", () => {

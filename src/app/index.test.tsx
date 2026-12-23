@@ -56,7 +56,7 @@ describe('app', () => {
 
   it('Lists README (the home page), LICENSE, then every other documentation file in the navigation', () => {
     const navigation = _render().match(/<nav [^>]*>.*<\/nav>/s)?.[0] ?? '';
-    expect([...navigation.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((match) => match[1])).toEqual(['README', 'LICENSE', 'docs/guide.md']);
+    expect([...navigation.matchAll(/<a [^>]*>(?:<svg.*?<\/svg>)?([^<]*)<\/a>/gs)].map((match) => match[1])).toEqual(['README', 'LICENSE', 'docs/guide.md']);
   });
 
   it("Shows a documentation file's page", () => {

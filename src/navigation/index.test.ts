@@ -220,12 +220,104 @@ describe('navigation', () => {
       expect(issues[0]).toEqual({ severity: 'warning', message: '"navigation" item 2: "/" is listed more than once' });
     });
 
+    it('Leads a path naming a folder to its README, a documentation file first, a trailing "/" naming a folder only', () => {
+      const host = { ..._HOST, documentation: [..._HOST.documentation, _file('notes', 'Notes file'), _file('notes/README.md', 'Notes')] };
+      const { items, issues } = resolveNavigation(
+        [{ path: 'examples/a' }, { path: './Examples/B/#top' }, { path: 'notes' }, { path: 'notes/' }, { path: 'docs' }],
+        host,
+      );
+      expect(items).toEqual([
+        { kind: 'page', label: 'A', path: 'examples/a/README.md' },
+        { kind: 'page', label: 'B', path: 'examples/b/README.md', anchor: 'top' },
+        { kind: 'page', label: 'Notes file', path: 'notes' },
+        { kind: 'page', label: 'Notes', path: 'notes/README.md' },
+      ]);
+      expect(issues.filter(({ severity }) => severity === 'error')).toEqual([
+        { severity: 'error', message: '"navigation" item 5: "docs" is not a documentation file' },
+      ]);
+    });
+
     it('Warns about each documentation file left out, at the file', () => {
       const { issues } = resolveNavigation([{ path: '/' }, { path: 'docs/*' }, { path: 'examples/a/README.md' }], _HOST);
       const message = 'Not listed in showroom.json\'s "navigation", so the navigation leaves it out';
       expect(issues).toEqual([
         { severity: 'warning', message, path: 'LICENSE' },
         { severity: 'warning', message, path: 'examples/b/README.md' },
+      ]);
+    });
+  });
+
+  describe("resolveNavigation() of a group's page", () => {
+    // A group's own page (`page`): resolved as a page's path is, listed before the group's items, labelling a group without a title, and keeping a
+    // group whose items lead nowhere.
+
+    it("Resolves a group's page, labelled by its title, else as a page is", () => {
+      const { items, issues } = resolveNavigation(
+        [
+          { title: 'Docs', page: 'docs/guide.md#install', items: [{ path: 'docs/api.md' }] },
+          { page: 'examples/a/', collapsed: true, items: [{ path: 'examples/b/README.md' }] },
+          { page: '/', items: [{ path: 'LICENSE' }] },
+        ],
+        _HOST,
+      );
+      expect(items).toEqual([
+        { kind: 'group', label: 'Docs', items: [{ kind: 'page', label: 'API', path: 'docs/api.md' }], page: { path: 'docs/guide.md', anchor: 'install' } },
+        {
+          kind: 'group',
+          label: 'A',
+          items: [{ kind: 'page', label: 'B', path: 'examples/b/README.md' }],
+          page: { path: 'examples/a/README.md' },
+          collapsed: true,
+        },
+        { kind: 'group', label: 'Host', items: [{ kind: 'page', label: 'LICENSE', path: 'LICENSE' }], page: { path: '' } },
+      ]);
+      expect(issues.filter(({ path }) => !path)).toEqual([]);
+    });
+
+    it("Skips a group's page in every pattern, wherever the pattern is", () => {
+      // The pattern comes before the group, and would otherwise take examples/a/README.md as its first page
+      const { items } = resolveNavigation([{ path: 'examples/*/README.md' }, { page: 'examples/a', items: [{ path: 'docs/*.md' }] }], _HOST);
+      expect(items[0]).toEqual({ kind: 'page', label: 'B', path: 'examples/b/README.md' });
+      expect(items[1]).toMatchObject({ kind: 'group', label: 'A', page: { path: 'examples/a/README.md' } });
+    });
+
+    it('Keeps a group with a page whose items lead nowhere, and leaves out one without a page', () => {
+      const { items, issues } = resolveNavigation(
+        [
+          { page: 'docs/api.md', items: [{ path: 'nothing/*' }] },
+          { title: 'Empty', items: [{ path: 'nowhere/*' }] },
+        ],
+        _HOST,
+      );
+      expect(items).toEqual([{ kind: 'group', label: 'API', items: [], page: { path: 'docs/api.md' } }]);
+      expect(issues.filter(({ path }) => !path).map(({ message }) => message)).toEqual([
+        '"navigation" item 1.1: "nothing/*" matches no documentation file the navigation doesn\'t already list',
+        '"navigation" item 2.1: "nowhere/*" matches no documentation file the navigation doesn\'t already list',
+      ]);
+    });
+
+    it("Reports a group's page leading nowhere, or to no heading, and listed again", () => {
+      const { items, issues } = resolveNavigation(
+        [
+          { page: 'docs/missing.md', items: [{ path: 'LICENSE' }] },
+          { title: 'Guide', page: 'docs/guide.md#nowhere', items: [{ path: '/' }] },
+          { page: 'docs/api.md', items: [{ path: 'docs/api.md' }] },
+        ],
+        _HOST,
+      );
+      // Without a title, a group whose page leads nowhere is captioned by its page's path as written
+      expect(items[0]).toEqual({ kind: 'group', label: 'docs/missing.md', items: [{ kind: 'page', label: 'LICENSE', path: 'LICENSE' }] });
+      expect(issues.filter(({ path }) => !path)).toEqual([
+        { severity: 'error', message: '"navigation" item 1: "docs/missing.md" is not a documentation file' },
+        { severity: 'warning', message: '"navigation" item 2: "docs/guide.md" has no heading "#nowhere"' },
+        { severity: 'warning', message: '"navigation" item 3.1: "docs/api.md" is listed more than once' },
+      ]);
+    });
+
+    it("Counts a group's page as listing its file", () => {
+      const { issues } = resolveNavigation([{ page: '/', items: [{ path: 'docs/*' }, { path: 'examples/*/README.md' }] }], _HOST);
+      expect(issues).toEqual([
+        { severity: 'warning', message: 'Not listed in showroom.json\'s "navigation", so the navigation leaves it out', path: 'LICENSE' },
       ]);
     });
   });

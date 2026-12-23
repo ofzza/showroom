@@ -18,7 +18,7 @@ import {
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
-import { ChevronDown16Regular, ChevronRight16Regular, Dismiss24Regular, Navigation24Regular } from '@fluentui/react-icons';
+import { ChevronDown16Regular, ChevronRight16Regular, Dismiss24Regular, Document16Regular, Navigation24Regular, Open16Regular } from '@fluentui/react-icons';
 import type { ProjectInformation } from '../../host/index.js';
 import { getCurrentItemHref, isNavigationGroupExpanded, type ShownNavigationItem } from '../navigation/index.js';
 import { formatRoute } from '../routing/index.js';
@@ -115,6 +115,23 @@ const _useStyles = makeStyles({
     textAlign: 'left',
   },
   captionIcon: { width: `${NAVIGATION_CHEVRON_WIDTH}px`, marginRight: `${NAVIGATION_CHEVRON_GAP}px` },
+  // A group with its own page: its chevron, a button of its own, then its caption, a link to its page, on one line
+  captionRow: { display: 'flex', alignItems: 'center' },
+  chevron: {
+    flexShrink: 0,
+    minWidth: '0',
+    width: `${NAVIGATION_CHEVRON_WIDTH}px`,
+    height: `${NAVIGATION_CHEVRON_WIDTH}px`,
+    padding: '0',
+    marginRight: `${NAVIGATION_CHEVRON_GAP}px`,
+    borderLeftWidth: '0',
+    borderRightWidth: '0',
+  },
+  // In a caption's colour, as the other groups' captions, and a link's colour while its page is the current item
+  captionLink: { fontWeight: tokens.fontWeightSemibold, minWidth: '0', color: tokens.colorNeutralForeground1 },
+  currentCaption: { color: tokens.colorBrandForegroundLink },
+  // The icon before a page's link and a group's caption link (a page), or a URL's link (opening in a new tab), in its text's colour
+  pageIcon: { marginRight: tokens.spacingHorizontalXS, verticalAlign: 'text-bottom' },
   // A page's or URL's link, its text indented past where a caption's chevron sits, so it lines up with the captions' text
   item: { paddingLeft: `${NAVIGATION_CHEVRON_WIDTH + NAVIGATION_CHEVRON_GAP}px` },
   current: { fontWeight: tokens.fontWeightSemibold },
@@ -177,6 +194,7 @@ function _NavigationList({ navigation, current, onNavigate, className }: _Naviga
             <NavigationGroup group={item} current={current} onNavigate={onNavigate} />
           ) : item.kind === 'url' ? (
             <Link href={item.href} target="_blank" rel="noopener noreferrer" title={item.href} className={styles.item} onClick={onNavigate}>
+              <Open16Regular className={styles.pageIcon} aria-hidden data-navigation-icon="url" />
               {item.label}
             </Link>
           ) : (
@@ -187,6 +205,7 @@ function _NavigationList({ navigation, current, onNavigate, className }: _Naviga
               aria-current={item.href === current ? 'page' : undefined}
               onClick={onNavigate}
             >
+              <Document16Regular className={styles.pageIcon} aria-hidden data-navigation-icon="page" />
               {item.label}
             </Link>
           )}
@@ -215,9 +234,10 @@ export interface NavigationGroupProps {
 }
 
 /**
- * Renders a navigation group: its caption, a button collapsing and expanding it, and its items, indented. It starts expanded (or collapsed, with
- * `collapsed`, as if collapsed with no current item), and expands again whenever the current item changes to one of its items; collapsing it keeps
- * it collapsed until then
+ * Renders a navigation group: its caption, a button collapsing and expanding it, and its items, indented; or, with its own page, its chevron as
+ * that button (none without items) and its caption as a link to its page, which also expands it. It starts expanded (or collapsed, with
+ * `collapsed`, as if collapsed with no current item), and expands again whenever the current item changes to one of its items or its page;
+ * collapsing it keeps it collapsed until then
  * @param props Properties of the component
  * @returns The rendered group
  */
@@ -226,6 +246,44 @@ export function NavigationGroup({ group, current, onNavigate }: NavigationGroupP
   // The current item when the group was collapsed, or null while it is expanded (no effect needed: it is derived on rendering)
   const [collapsedOn, setCollapsedOn] = useState<{ page?: string } | null>(() => (group.kind === 'group' && group.collapsed ? {} : null));
   const expanded = isNavigationGroupExpanded(group, collapsedOn, current);
+  const toggle = () => setCollapsedOn(expanded ? { page: current } : null);
+  const items = expanded && group.items.length > 0 && (
+    <_NavigationList navigation={group.items} current={current} onNavigate={onNavigate} className={styles.group} />
+  );
+  if (group.page) {
+    // Its caption opens its page and expands it, never collapsing it; its chevron, if it has items, expands and collapses it (D1129, D1135)
+    const isCurrent = group.page.href === current;
+    return (
+      <>
+        <div className={styles.captionRow}>
+          {group.items.length > 0 && (
+            <Button
+              appearance="transparent"
+              className={styles.chevron}
+              icon={expanded ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${group.label}`}
+              onClick={toggle}
+            />
+          )}
+          <Link
+            href={group.page.href}
+            title={group.page.path}
+            className={mergeClasses(styles.captionLink, !group.items.length && styles.item, isCurrent && styles.currentCaption)}
+            aria-current={isCurrent ? 'page' : undefined}
+            onClick={() => {
+              setCollapsedOn(null);
+              onNavigate?.();
+            }}
+          >
+            <Document16Regular className={styles.pageIcon} aria-hidden data-navigation-icon="page" />
+            {group.label}
+          </Link>
+        </div>
+        {items}
+      </>
+    );
+  }
   return (
     <>
       <Button
@@ -233,11 +291,11 @@ export function NavigationGroup({ group, current, onNavigate }: NavigationGroupP
         className={styles.caption}
         icon={{ className: styles.captionIcon, children: expanded ? <ChevronDown16Regular /> : <ChevronRight16Regular /> }}
         aria-expanded={expanded}
-        onClick={() => setCollapsedOn(expanded ? { page: current } : null)}
+        onClick={toggle}
       >
         {group.label}
       </Button>
-      {expanded && <_NavigationList navigation={group.items} current={current} onNavigate={onNavigate} className={styles.group} />}
+      {items}
     </>
   );
 }

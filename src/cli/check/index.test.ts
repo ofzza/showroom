@@ -906,7 +906,8 @@ describe('cli/check', () => {
 
   describe('Navigation', () => {
     // showroom.json's navigation, resolved on the navigation fixture (pages, an anchor, a URL, nested groups, a group's collapsed passed down and
-    // overridden, a pattern skipping a file listed explicitly, the home page, a file left out) and judged on the navigation-errors fixture (every error and warning).
+    // overridden, a group's page by its folder, labelling it, a pattern skipping files listed explicitly, the home page, a file left out) and judged
+    // on the navigation-errors fixture (every error and warning, a group's page's among them).
 
     it('Resolves the navigation into the host information', async () => {
       const { passed, host } = await check(_fixture('navigation'));
@@ -929,12 +930,10 @@ describe('cli/check', () => {
             { kind: 'page', label: 'Three first', path: 'examples/three/README.md' },
             {
               kind: 'group',
-              label: 'The others',
+              label: 'One',
               collapsed: true,
-              items: [
-                { kind: 'page', label: 'One', path: 'examples/one/README.md' },
-                { kind: 'page', label: 'Two', path: 'examples/two/README.md' },
-              ],
+              items: [{ kind: 'page', label: 'Two', path: 'examples/two/README.md' }],
+              page: { path: 'examples/one/README.md' },
             },
             { kind: 'group', label: 'More', items: [{ kind: 'page', label: 'LICENSE', path: 'LICENSE' }] },
           ],
@@ -978,8 +977,11 @@ describe('cli/check', () => {
         { severity: 'warning', message: `"navigation" item 5.1: "docs/a*.md" ${unmatched}`, path: 'showroom.json' },
         { severity: 'warning', message: '"navigation" item 6: "/" has no heading "#usage"', path: 'showroom.json' },
         { severity: 'warning', message: '"navigation" item 7: "docs/a.md" is listed more than once', path: 'showroom.json' },
+        { severity: 'error', message: '"navigation" item 8: "docs/missing.md" is not a documentation file', path: 'showroom.json' },
+        { severity: 'warning', message: `"navigation" item 8.1: "nothing/*" ${unmatched}`, path: 'showroom.json' },
+        { severity: 'warning', message: '"navigation" item 9: "docs/b.md" has no heading "#nowhere"', path: 'showroom.json' },
+        { severity: 'warning', message: `"navigation" item 9.1: "docs/b*.md" ${unmatched}`, path: 'showroom.json' },
         { severity: 'warning', message: left, path: 'LICENSE' },
-        { severity: 'warning', message: left, path: 'docs/b.md' },
       ]);
     });
   });

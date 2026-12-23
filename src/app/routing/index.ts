@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { DocumentationFile } from '../../host/index.js';
-import { findDocumentationFile, isRootReadme } from '../host/index.js';
+import { findDocumentationFile, findFolderReadme, isRootReadme } from '../host/index.js';
 
 // #region Routes
 
@@ -139,13 +139,16 @@ export function getDocumentationRoute(file: DocumentationFile, anchor?: string):
  * Matches a route against the documentation files, to get the page it shows
  * @param route Route parsed from the URL's hash
  * @param documentation Documentation files
- * @returns The page shown: the home page (redirecting, for the root `README`'s own path), a documentation file's page, or the not-found page
+ * @returns The page shown: the home page (redirecting, for the root `README`'s own path), a documentation file's page (redirecting to its own path
+ * when the route names a folder, for its `README`, or matches only case-insensitively), or the not-found page
  */
 export function resolveRoute(route: Route, documentation: DocumentationFile[]): ResolvedRoute {
   if (route.page !== 'documentation') {
     return route;
   }
-  const file = findDocumentationFile(documentation, route.path);
+  // A documentation file, else a folder's README, a trailing "/" naming a folder only, as a web server serves a folder's index (D1130)
+  const folder = route.path.replace(/\/+$/, '');
+  const file = (folder === route.path ? findDocumentationFile(documentation, route.path) : undefined) ?? findFolderReadme(documentation, folder);
   if (!file) {
     return { page: 'not-found' };
   }

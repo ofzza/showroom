@@ -11,6 +11,8 @@
     { "path": "guides/*.md" },
     { "title": "Empty", "items": [{ "path": "docs/a*.md" }] },
     { "path": "/#usage" },
-    { "path": "docs/a.md" }
+    { "path": "docs/a.md" },
+    { "page": "docs/missing.md", "items": [{ "path": "nothing/*" }] },
+    { "title": "B", "page": "docs/b.md#nowhere", "items": [{ "path": "docs/b*.md" }] }
   ]
 }

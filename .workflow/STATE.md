@@ -2,8 +2,8 @@
 
 ## Next session: start here
 
-- **Stage:** planning _`P37`_ a navigation group's own page ([PLAN-P37-group-page.md](./PLAN-P37-group-page.md)), with _`S13`_ revised (_`R82`_), approved 2026-12-23; next: implement it, then back to the blox performance discussion (`./.workflow/.temp/bench-blox/`). Before: _`P36`_ manually resized showcase frames implemented 2026-12-17 ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
-- **Next free:** _`D1138`_, _`S22`_, _`P38`_, _`O153`_, _`L26`_, _`R83`_, _`H1`_, _`K34`_
+- **Stage:** _`P37`_ a navigation group's own page ([PLAN-P37-group-page.md](./PLAN-P37-group-page.md)) implemented and committed 2026-12-23; next: the blox performance discussion (`./.workflow/.temp/bench-blox/`: builds about 10 min and 5 GB, `serve` listening after 10.5 min; a profiled build proposed). Before: _`P36`_ manually resized showcase frames implemented 2026-12-17 ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)); _`O145`_ (blox's checks) and _`K32`_ (Safari) wait.
+- **Next free:** _`D1140`_, _`S22`_, _`P38`_, _`O153`_, _`L26`_, _`R83`_, _`H1`_, _`K34`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -20,7 +20,8 @@
 
 ## Running
 
-- `showroom serve --trust --port 5399` of this repository (http://localhost:5399/, node PID 3863899), started 2026-12-22; always on port 5399 now (the user, 2026-12-22: another agent's server takes 5173).
+- `showroom serve --trust --port 5399` of this repository (http://localhost:5399/, node PID 2215600), restarted 2026-12-23 after _`P37`_'s compile; always on port 5399 (the user, 2026-12-22).
+- `showroom serve` of `./.workflow/.temp/p37-check/navigation/` (http://localhost:5397/, node PID 2215612, its temporary folder in the session scratch directory), for _`P37`_'s browser check.
 
 ## History
 
@@ -550,3 +551,4 @@
 - 2026-12-18: `0.1.0-beta.2` released (`/ig-repo publish` from `master`, which the user had fast-forwarded to `develop`; version chosen: "0.1.0-beta.2 (Recommended)"): `npm run ci`, package contents and the consumer smoke test green; published with `--tag beta --ignore-scripts --otp` (the user's code, as prepublishOnly's CI would outlast it), and `latest` moved to it; commit `15fb1f6` (version and changelog) on `develop`, tagged `v0.1.0-beta.2`, `master` fast-forwarded, both pushed with the tag (options chosen: "Commit changes, Tag v0.1.0-beta.2, Push branch + tag, Create a prerelease"), GitHub prerelease created; CI and the Showroom workflow still running at this line.
 - 2026-12-23: Discussed a navigation group's own page and folder addresses (`./.workflow/.temp/discussion-nav-group-page/NOTES.md`); benchmarked blox (`./.workflow/.temp/bench-blox/`: builds about 10 min and 5 GB, `serve` listening after 10.5 min); _`S13`_ revised (_`R82`_: _`D1129`_, _`D1130`_) and _`P37`_ drafted, its Q1–Q4 settled (options chosen: "page: { path, anchor? } (Rec.)", "Kept, no chevron (Rec.)", "Yes, like addresses (Rec.)", "Close it, as any link (Rec.)").
 - 2026-12-23: _`S13`_ as revised by _`R82`_ and _`P37`_ approved together (option chosen: "Approve and commit (Rec.)").
+- 2026-12-23: _`P37`_ implemented, with _`D1138`_ (icons before the navigation's links) and _`D1139`_ (this repository's "Usage › Showcases" group's page) from its checkpoint; approved and committed (option chosen: "Approve and commit").

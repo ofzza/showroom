@@ -4,6 +4,12 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Added
+
+- **A navigation group's own page**: a group in `showroom.json`'s `navigation` can name a `page` (a documentation file, a folder for its `README`, or `/`), which its caption opens; clicking the caption opens the page and expands the group, while the chevron before it expands and collapses it. Its `title` is optional then, and no pattern lists the page again among its items (see README.md › Navigation). `NavigationItem`'s groups carry it as `page`.
+- **Icons in the navigation**: each page's item shows a page icon before its text, and each URL's an "open in a new tab" icon, so pages, links to other sites and categories (a group without a page of its own) tell apart at a glance.
+- **Folder addresses**: a folder's address (e.g. `#/docs/api` or `#/docs/api/`) opens its `README`, and so does a navigation `path` naming a folder.
+
 ## 0.1.0-beta.2 (2026-12-18)
 
 ### Added

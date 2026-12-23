@@ -365,7 +365,7 @@ None (_`D61`_).
 
 ## A navigation group's own page
 
-- _`P37`_ A navigation group's own page (approved 2026-12-23): _`S13`_ (SPEC-S13-navigation.md) as revised by _`R82`_, a group's optional `page`, opened by its caption, and a folder's address opening its `README`; one segment. [See A navigation group's own page](./PLAN-P37-group-page.md)
+- _`P37`_ A navigation group's own page (approved 2026-12-23, implemented 2026-12-23): _`S13`_ (SPEC-S13-navigation.md) as revised by _`R82`_, a group's optional `page`, opened by its caption, and a folder's address opening its `README`; one segment. [See A navigation group's own page](./PLAN-P37-group-page.md)
 
 ## Known open issues
 

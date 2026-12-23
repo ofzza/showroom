@@ -122,8 +122,9 @@ interface _PagePath {
 /**
  * Resolves `showroom.json`'s `navigation`: each page's path matched to a documentation file as a route is (case-insensitively, `/` and the root
  * `README` naming the home page), labelled by its `title` or its documentation file's first heading (else its path); each pattern expanded into a page
- * per documentation file it matches, in path order, skipping those the navigation lists explicitly anywhere, and those an earlier pattern took; each group
- * collapsed at first by its own `collapsed`, or else as its parent group is (expanded at the top level)
+ * per documentation file it matches, in path order, skipping those the navigation lists explicitly anywhere (groups' pages included), and those an
+ * earlier pattern took; a path naming a folder leading to its `README`; each group with its own page resolved (labelling it without a `title`, and
+ * keeping it with no items), and collapsed at first by its own `collapsed`, or else as its parent group is (expanded at the top level)
  * @param entries The navigation, as validated
  * @param host What the resolution reads about the host repository
  * @returns The resolved items, and the issues found
@@ -132,10 +133,15 @@ export function resolveNavigation(entries: readonly NavigationEntry[], host: Nav
   const { documentation, headingIds, projectName } = host;
   const issues: NavigationIssue[] = [];
   const rootReadme = documentation.find((file) => file.kind === 'readme' && !file.path.includes('/'));
+  // A documentation file by its path, else a folder's README (a trailing "/" naming a folder only), as the showroom's addresses resolve (D1133)
   const find = (path: string): DocumentationFile | 'home' | undefined => {
     if (path === NAVIGATION_HOME_PATH) return 'home';
-    const lowerCase = path.toLowerCase();
-    const file = documentation.find((candidate) => candidate.path === path) ?? documentation.find((candidate) => candidate.path.toLowerCase() === lowerCase);
+    const folder = path.replace(/\/+$/, '');
+    const lowerCase = folder.toLowerCase();
+    const file =
+      (folder === path
+        ? (documentation.find((candidate) => candidate.path === path) ?? documentation.find((candidate) => candidate.path.toLowerCase() === lowerCase))
+        : undefined) ?? documentation.find((candidate) => candidate.kind === 'readme' && _getFolder(candidate.path).toLowerCase() === lowerCase);
     return file && file === rootReadme ? 'home' : file;
   };
   const keyOf = (file: DocumentationFile | 'home'): string => (file === 'home' ? '' : file.path);
@@ -144,9 +150,10 @@ export function resolveNavigation(entries: readonly NavigationEntry[], host: Nav
   const explicit = new Set<string>();
   const collect = (items: readonly NavigationEntry[]): void =>
     items.forEach((item) => {
-      if (item.items) return collect(item.items);
-      if (isNavigationUrl(item.path) || isNavigationGlob(item.path)) return;
-      const file = find(_splitPagePath(item.path).path);
+      const path = item.items ? item.page : item.path;
+      if (item.items) collect(item.items);
+      if (path === undefined || isNavigationUrl(path) || isNavigationGlob(path)) return;
+      const file = find(_splitPagePath(path).path);
       if (file) explicit.add(keyOf(file));
     });
   collect(entries);
@@ -179,8 +186,25 @@ export function resolveNavigation(entries: readonly NavigationEntry[], host: Nav
       const at = `${position}${index + 1}`;
       if (item.items) {
         const collapsed = item.collapsed ?? parentCollapsed;
+        // The group's own page, listed before its items (D1129); a group with one is kept even when its items lead nowhere (D1132)
+        let own: Extract<NavigationItem, { kind: 'page' }> | undefined;
+        if (item.page !== undefined) {
+          const { path, anchor } = _splitPagePath(item.page);
+          const file = find(path);
+          if (file) own = page(file, at, item.title, anchor) as Extract<NavigationItem, { kind: 'page' }>;
+          else issues.push({ severity: 'error', message: `"navigation" item ${at}: "${path}" is not a documentation file` });
+        }
         const children = resolve(item.items, `${at}.`, collapsed);
-        return children.length ? [{ kind: 'group', label: item.title, items: children, ...(collapsed ? { collapsed: true as const } : {}) }] : [];
+        if (!children.length && !own) return [];
+        return [
+          {
+            kind: 'group',
+            label: own?.label ?? item.title ?? item.page!,
+            items: children,
+            ...(own ? { page: { path: own.path, ...(own.anchor !== undefined ? { anchor: own.anchor } : {}) } } : {}),
+            ...(collapsed ? { collapsed: true as const } : {}),
+          },
+        ];
       }
       if (isNavigationUrl(item.path)) return [{ kind: 'url', label: item.title ?? item.path, url: item.path }];
       const { path, anchor } = _splitPagePath(item.path);
@@ -208,6 +232,16 @@ export function resolveNavigation(entries: readonly NavigationEntry[], host: Nav
     }
   }
   return { items: resolved, issues };
+}
+
+/**
+ * Gets the folder of a POSIX-style path
+ * @param path POSIX-style path relative to the host repository's root
+ * @returns The folder's path, or an empty string for the root
+ */
+function _getFolder(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash === -1 ? '' : path.slice(0, slash);
 }
 
 /**

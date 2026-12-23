@@ -58,10 +58,19 @@ export type ShownNavigationItem =
        */
       items: ShownNavigationItem[];
       /**
+       * The group's own page, which its caption opens (`showroom.json`'s `page`), if it has one: as a page item leads to it
+       */
+      page?: ShownNavigationPage;
+      /**
        * True when the group starts collapsed (`showroom.json`'s `collapsed`); left out otherwise
        */
       collapsed?: true;
     };
+
+/**
+ * Represents where a group's own page leads, as a page item does
+ */
+export type ShownNavigationPage = Omit<Extract<ShownNavigationItem, { kind: 'page' }>, 'kind' | 'label'>;
 
 /**
  * Label of the home page's item in the default navigation, whether or not the host repository has a root `README`
@@ -87,27 +96,27 @@ const _ROOT_LABELS: [DocumentationKind, string][] = [
  */
 export function getNavigationItems(documentation: DocumentationFile[], navigation?: NavigationItem[]): ShownNavigationItem[] {
   const rootReadme = getRootReadme(documentation);
-  const home = (label: string, anchor?: string): ShownNavigationItem => ({
-    kind: 'page',
-    label,
-    href: formatRoute(undefined, anchor),
-    route: formatRoute(),
+  // Where a page leads: the home page for an empty path, else a documentation file's page
+  const target = (path: string, anchor?: string): ShownNavigationPage => ({
+    href: formatRoute(path || undefined, anchor),
+    route: formatRoute(path || undefined),
     ...(anchor !== undefined ? { anchor } : {}),
-    ...(rootReadme ? { path: rootReadme.path } : {}),
+    ...(path ? { path } : rootReadme ? { path: rootReadme.path } : {}),
   });
-  const page = (label: string, path: string, anchor?: string): ShownNavigationItem => ({
-    kind: 'page',
-    label,
-    href: formatRoute(path, anchor),
-    route: formatRoute(path),
-    ...(anchor !== undefined ? { anchor } : {}),
-    path,
-  });
+  const home = (label: string, anchor?: string): ShownNavigationItem => ({ kind: 'page', label, ...target('', anchor) });
+  const page = (label: string, path: string, anchor?: string): ShownNavigationItem => ({ kind: 'page', label, ...target(path, anchor) });
   if (navigation) {
     const show = (items: NavigationItem[]): ShownNavigationItem[] =>
       items.map((item) => {
-        if (item.kind === 'group')
-          return { kind: 'group', label: item.label, items: show(item.items), ...(item.collapsed ? { collapsed: true as const } : {}) };
+        if (item.kind === 'group') {
+          return {
+            kind: 'group',
+            label: item.label,
+            items: show(item.items),
+            ...(item.page ? { page: target(item.page.path, item.page.anchor) } : {}),
+            ...(item.collapsed ? { collapsed: true as const } : {}),
+          };
+        }
         if (item.kind === 'url') return { kind: 'url', label: item.label, href: item.url };
         return item.path ? page(item.label, item.path, item.anchor) : home(item.label, item.anchor);
       });
@@ -137,8 +146,15 @@ export function getNavigationItems(documentation: DocumentationFile[], navigatio
  */
 export function getCurrentItemHref(items: ShownNavigationItem[], current: string | undefined, anchor?: string): string | undefined {
   if (current === undefined) return undefined;
-  const flatten = (list: ShownNavigationItem[]): Extract<ShownNavigationItem, { kind: 'page' }>[] =>
-    list.flatMap((item) => (item.kind === 'group' ? flatten(item.items) : item.kind === 'page' && item.route === current ? [item] : []));
+  // A group's own page counts as one of its page's items, before the group's items (D1135)
+  const flatten = (list: ShownNavigationItem[]): ShownNavigationPage[] =>
+    list.flatMap((item) =>
+      item.kind === 'group'
+        ? [...(item.page?.route === current ? [item.page] : []), ...flatten(item.items)]
+        : item.kind === 'page' && item.route === current
+          ? [item]
+          : [],
+    );
   const pages = flatten(items);
   const item = (anchor !== undefined ? pages.find((page) => page.anchor === anchor) : undefined) ?? pages.find((page) => page.anchor === undefined) ?? pages[0];
   return item?.href;
@@ -148,11 +164,11 @@ export function getCurrentItemHref(items: ShownNavigationItem[], current: string
  * Checks if a navigation item is, or holds, the current item
  * @param item A navigation item
  * @param current URL hash the current item leads to (getCurrentItemHref()), or undefined if no item is
- * @returns True if the item is the current one, or a group holding it
+ * @returns True if the item is the current one, or a group holding it, or whose own page it is
  */
 export function holdsCurrentItem(item: ShownNavigationItem, current: string | undefined): boolean {
   if (current === undefined) return false;
-  if (item.kind === 'group') return item.items.some((child) => holdsCurrentItem(child, current));
+  if (item.kind === 'group') return item.page?.href === current || item.items.some((child) => holdsCurrentItem(child, current));
   return item.kind === 'page' && item.href === current;
 }
 

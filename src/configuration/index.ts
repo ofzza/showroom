@@ -115,12 +115,14 @@ export interface ProjectConfiguration {
 /**
  * Represents an item of `showroom.json`'s `navigation`: a page, by its `path` (a documentation file's path, optionally followed by
  * `#<heading id>`; `/` for the home page; an absolute URL, `http:`, `https:`, `mailto:` or protocol-relative; or a `.gitignore`-style pattern standing for every documentation file it matches),
- * labelled by its `title` or else by its documentation file's first heading; or a group of items, captioned by its `title`, collapsed at first with
- * `collapsed: true` (expanded once the current page is one of its items), and starting as its parent group does when it has no `collapsed`
+ * labelled by its `title` or else by its documentation file's first heading; or a group of items, with its own `page` (a page's path, never a URL or a
+ * pattern) its caption opens, captioned by its `title` or else as its page is labelled, collapsed at first with `collapsed: true` (expanded once the
+ * current page is one of its items), and starting as its parent group does when it has no `collapsed`. A path naming a folder leads to its `README`.
  */
 export type NavigationEntry =
-  | { title?: string; path: string; items?: undefined; collapsed?: undefined }
-  | { title: string; items: NavigationEntry[]; path?: undefined; collapsed?: boolean };
+  | { title?: string; path: string; items?: undefined; page?: undefined; collapsed?: undefined }
+  | { title: string; items: NavigationEntry[]; page?: string; path?: undefined; collapsed?: boolean }
+  | { title?: string; items: NavigationEntry[]; page: string; path?: undefined; collapsed?: boolean };
 
 /**
  * Default output directory of the showroom
@@ -278,7 +280,7 @@ function _checkWithoutStackAdapter(record: Record<string, unknown>): string[] {
 /**
  * Keys a navigation item may hold
  */
-const _NAVIGATION_KEYS = ['title', 'path', 'items', 'collapsed'];
+const _NAVIGATION_KEYS = ['title', 'path', 'items', 'page', 'collapsed'];
 
 /**
  * Checks the items of a navigation, and of its groups, each named by its position (e.g. `"navigation" item 2.1`, the first item of the second)
@@ -295,14 +297,21 @@ function _checkNavigation(items: unknown[], position = ''): string[] {
     const record = item as Record<string, unknown>;
     const unknown = Object.keys(record).filter((key) => !_NAVIGATION_KEYS.includes(key));
     if (unknown.length) return problem(`unknown key ${unknown.map((key) => `"${key}"`).join(', ')}`);
-    const { title, path, items: children, collapsed } = record;
+    const { title, path, items: children, page, collapsed } = record;
     if (title !== undefined && (typeof title !== 'string' || !title.trim())) return problem('"title" must be a non-empty string');
     if (path !== undefined && children !== undefined) return problem('a page ("path") or a group ("items"), not both');
     if (collapsed !== undefined && children === undefined) return problem('"collapsed" is only for a group ("items")');
     if (collapsed !== undefined && typeof collapsed !== 'boolean') return problem('"collapsed" must be true or false');
+    if (page !== undefined && children === undefined) return problem('"page" is only for a group ("items")');
     if (children !== undefined) {
       if (!Array.isArray(children) || !children.length) return problem('"items" must be a non-empty array of navigation items');
-      if (title === undefined) return problem('a group needs a "title"');
+      if (page !== undefined) {
+        if (typeof page !== 'string' || !page.trim()) return problem('"page" must be a non-empty string');
+        if (page.startsWith('!')) return problem('"page" can\'t be negated ("!")');
+        if (isNavigationUrl(page)) return problem('"page" must be a documentation file, not a URL');
+        if (isNavigationGlob(page)) return problem('"page" must be a documentation file, not a pattern');
+      }
+      if (title === undefined && page === undefined) return problem('a group needs a "title" or a "page"');
       return void problems.push(..._checkNavigation(children, `${at}.`));
     }
     if (path === undefined) return problem('needs a "path" (a page) or "items" (a group)');

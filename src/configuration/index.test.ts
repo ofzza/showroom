@@ -273,6 +273,13 @@ describe('configuration', () => {
         { path: 'a.md', collapsed: true },
         { title: 'Npm', path: 'https://www.npmjs.com', collapsed: false },
         { title: 'Group', items: [{ path: 'b.md' }], collapsed: 'yes' },
+        { path: 'a.md', page: 'b.md' },
+        { title: 'URL', path: 'https://example.com', page: 'b.md' },
+        { items: [{ path: 'b.md' }], page: '' },
+        { items: [{ path: 'b.md' }], page: 3 },
+        { items: [{ path: 'b.md' }], page: '!a.md' },
+        { items: [{ path: 'b.md' }], page: 'https://example.com' },
+        { items: [{ path: 'b.md' }], page: 'docs/*.md' },
       ];
       expect(validateConfiguration({ stack: 'typescript', navigation }).errors).toEqual([
         'showroom.json: "navigation" item 1: must be an object',
@@ -280,7 +287,7 @@ describe('configuration', () => {
         'showroom.json: "navigation" item 3: "title" must be a non-empty string',
         'showroom.json: "navigation" item 4: a page ("path") or a group ("items"), not both',
         'showroom.json: "navigation" item 5: "items" must be a non-empty array of navigation items',
-        'showroom.json: "navigation" item 6: a group needs a "title"',
+        'showroom.json: "navigation" item 6: a group needs a "title" or a "page"',
         'showroom.json: "navigation" item 7: needs a "path" (a page) or "items" (a group)',
         'showroom.json: "navigation" item 8: "path" must be a non-empty string',
         'showroom.json: "navigation" item 9: a URL needs a "title"',
@@ -292,7 +299,23 @@ describe('configuration', () => {
         'showroom.json: "navigation" item 15: "collapsed" is only for a group ("items")',
         'showroom.json: "navigation" item 16: "collapsed" is only for a group ("items")',
         'showroom.json: "navigation" item 17: "collapsed" must be true or false',
+        'showroom.json: "navigation" item 18: "page" is only for a group ("items")',
+        'showroom.json: "navigation" item 19: "page" is only for a group ("items")',
+        'showroom.json: "navigation" item 20: "page" must be a non-empty string',
+        'showroom.json: "navigation" item 21: "page" must be a non-empty string',
+        'showroom.json: "navigation" item 22: "page" can\'t be negated ("!")',
+        'showroom.json: "navigation" item 23: "page" must be a documentation file, not a URL',
+        'showroom.json: "navigation" item 24: "page" must be a documentation file, not a pattern',
       ]);
+    });
+
+    it("Accepts a group's page, with or without a title, and a folder or an anchor as its path", () => {
+      const navigation = [
+        { page: 'docs/README.md', items: [{ path: 'docs/*.md' }] },
+        { title: 'API', page: 'docs/api#reference', collapsed: true, items: [{ path: 'docs/api/*.md' }] },
+        { page: '/', items: [{ title: 'Deeper', page: './docs/deep/', items: [{ path: 'docs/deep/a.md' }] }] },
+      ];
+      expect(validateConfiguration({ stack: 'typescript', navigation })).toEqual({ configuration: { stack: 'typescript', navigation }, errors: [] });
     });
 
     it("Accepts a group's collapsed, true or false, at any depth", () => {
