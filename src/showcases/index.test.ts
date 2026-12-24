@@ -4,14 +4,17 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { MERMAID_ENTRY_FILE as BUILT_MERMAID_ENTRY_FILE } from '../../build/mermaid/index.js';
 import { check } from '../cli/check/index.js';
 import { readConfiguration } from '../configuration/index.js';
 import type { Showcase, VirtualFile } from '../host/index.js';
-import { createCanaryHost, createScratchFolder, type ScratchFolder } from '../testing/index.js';
+import { createCanaryHost, createScratchFolder, useOwnCacheFolder, type ScratchFolder } from '../testing/index.js';
+import { getBuildCacheRoot } from '../build-cache/index.js';
 import {
   buildShowcases,
   checkBuildResult,
@@ -62,10 +65,13 @@ describe('showcases', () => {
   it('Builds and loads nothing without trust, and reports nothing', async () => {
     // D740 (.workflow/SPEC-S14-trust.md): on a canary host repository, whose custom showcase adapter, sass and PostCSS configuration record running
     const host = await createCanaryHost();
+    const cache = await useOwnCacheFolder();
     try {
       const { host: information } = await check(host.path);
       const { configuration } = await readConfiguration(host.path);
-      const result = await buildShowcases({ root: host.path, host: information!, configuration: configuration! });
+      // With the build cache asked for too, which is never used without trust (D1176 in .workflow/SPEC-S22-build-performance.md)
+      const result = await buildShowcases({ root: host.path, host: information!, configuration: configuration!, cache: true });
+      expect(existsSync(getBuildCacheRoot())).toBe(false);
       expect([host.ran('adapter'), host.ran('sass'), host.ran('postcss')]).toEqual([false, false, false]);
       expect(result.frames.size).toBe(0);
       expect([result.errors.size, result.warnings, result.issues]).toEqual([0, [], []]);
@@ -74,6 +80,7 @@ describe('showcases', () => {
       // Still watched: the custom showcase adapter module, and the included files
       expect(result.watched).toEqual(['canary.js', 'style.scss']);
     } finally {
+      await cache.restore();
       await host.remove();
     }
   });
@@ -299,6 +306,9 @@ describe('showcases', () => {
         issues: [],
         warnings: [],
       });
+      // The files read outside the root, kept when given (D1177 in .workflow/SPEC-S22-build-performance.md)
+      const outside = join(tmpdir(), 'tsconfig.base.json');
+      expect(checkBuildResult({ page: 'index.html', files: [page], outsideReads: [outside] })).toMatchObject({ outsideReads: [outside] });
     });
 
     it('Accepts errors of the build itself, with no files', () => {
@@ -409,6 +419,9 @@ describe('showcases', () => {
       const error = { severity: 'error', message: 'x' };
       expect(problem(undefined)).toBe('it is not an object');
       expect(problem({ page: 'index.html', files: [page], reads: 'x' })).toBe('"reads" must be a list of paths');
+      for (const outsideReads of ['/a', ['relative/a'], [1]]) {
+        expect(problem({ page: 'index.html', files: [page], outsideReads })).toBe('"outsideReads" must be a list of absolute paths');
+      }
       for (const checks of ['type check', [''], ['a', 'a'], [1]]) {
         expect(problem({ page: 'index.html', files: [page], checks })).toBe('"checks" must be a list of distinct, non-empty names');
       }

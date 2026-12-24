@@ -221,6 +221,24 @@ export function isDependencyFile(root: string, path: string): boolean {
 }
 
 /**
+ * Gets the absolute path of a file read outside the host repository's root, for the build cache: never a dependency's file, under a `node_modules`
+ * folder below the folder it shares with the root, or in that folder itself (so a host repository inside such a folder still has outside reads)
+ * @param root Absolute path of the host repository's root
+ * @param path Path of the file
+ * @returns Its absolute path, or undefined for a file inside the root or a dependency's
+ */
+export function getOutsideRead(root: string, path: string): string | undefined {
+  const absolute = resolve(path);
+  if (_relativeToRoot(root, absolute) !== undefined) return undefined;
+  const segments = _slashes(relative(root, absolute)).split('/');
+  if (isAbsolute(segments.join('/'))) return isDependencyFile(root, absolute) ? undefined : absolute;
+  // The folder the root and the file share, and the file's path below it
+  const up = segments.filter((segment) => segment === '..').length;
+  const shared = _slashes(resolve(root, ...Array<string>(up).fill('..'))).split('/');
+  return [shared[shared.length - 1], ...segments.slice(up)].includes('node_modules') ? undefined : absolute;
+}
+
+/**
  * Gets a real file's POSIX-style path relative to the host repository's root
  * @param root Absolute path of the host repository's root
  * @param path Absolute path of the file
@@ -559,6 +577,10 @@ export interface TypeCheckResult {
    * files) and the tsconfig files, outside every `node_modules` folder
    */
   reads: string[];
+  /**
+   * Absolute paths of the same files read outside the host repository's root (see getOutsideRead())
+   */
+  outsideReads: string[];
 }
 
 /**
@@ -632,12 +654,15 @@ export function typeCheckShowcase({
 
   // The files read, under the root and outside `node_modules`: virtual files as their documentation files
   const reads = new Set<string>();
+  const outsideReads = new Set<string>();
   for (const name of [...program.getSourceFiles().map((file) => file.fileName), ...configuration.configFiles]) {
     const virtualFile = getVirtualFile(name);
     const path = virtualFile ? virtualFile.documentation : isDependencyFile(root, name) ? undefined : _relativeToRoot(root, name);
     if (path) reads.add(path);
+    const outside = virtualFile ? undefined : getOutsideRead(root, name);
+    if (outside) outsideReads.add(outside);
   }
-  return { errors: [...errors.values()], reads: [...reads] };
+  return { errors: [...errors.values()], reads: [...reads], outsideReads: [...outsideReads] };
 }
 
 /**

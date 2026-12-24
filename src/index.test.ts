@@ -4,6 +4,7 @@
 
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as api from './index.js';
+import * as buildCache from './build-cache/index.js';
 import * as frame from './frame/index.js';
 import * as showcases from './showcases/index.js';
 import type {
@@ -44,6 +45,7 @@ describe('index', () => {
   it('Exports the runtime API', () => {
     expect(Object.keys(api).sort()).toEqual([
       'BUILT_IN_DOCUMENTATION',
+      'CACHE_USAGE',
       'CONFIGURATION_FILE_NAME',
       'DEFAULT_OUT_DIR',
       'DotNetStackAdapter',
@@ -58,9 +60,9 @@ describe('index', () => {
     ]);
   });
 
-  it('Never re-exports the showcase builds or the frame script', () => {
-    // Both are internal (see AGENTS.md › Exports); the exact list above already leaves them out, this names them
-    const names = [...Object.keys(showcases), ...Object.keys(frame)];
+  it('Never re-exports the showcase builds, the build cache or the frame script', () => {
+    // All are internal (see AGENTS.md › Exports); the exact list above already leaves them out, this names them
+    const names = [...Object.keys(showcases), ...Object.keys(buildCache), ...Object.keys(frame)];
     expect(names.filter((name) => name in api)).toEqual([]);
   });
 

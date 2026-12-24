@@ -113,6 +113,11 @@ export interface CheckOptions {
    * `showcases`
    */
   workers?: number;
+  /**
+   * True to use the build cache with `showcases`, unless `showroom.json`'s `cache` is `false` (the command line passes it unless `--no-cache` is
+   * given); off if not given
+   */
+  cache?: boolean;
 }
 
 /**
@@ -373,7 +378,16 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
     try {
       issues.push(
         ...getBuildShowcasesIssues(
-          await buildShowcases({ root, host, configuration, trust: trusted, session, outDir: options.outDir, workers: options.workers }),
+          await buildShowcases({
+            root,
+            host,
+            configuration,
+            trust: trusted,
+            session,
+            outDir: options.outDir,
+            workers: options.workers,
+            cache: options.cache,
+          }),
         ),
       );
     } finally {

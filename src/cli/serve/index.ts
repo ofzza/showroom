@@ -600,6 +600,10 @@ export interface ServeOptions {
    * Number of build workers building the showcases of each run (see CheckOptions' `workers`), overriding `showroom.json`'s `workers`
    */
   workers?: number;
+  /**
+   * True to use the build cache in each run (see CheckOptions' `cache`); off if not given
+   */
+  cache?: boolean;
 }
 
 /**
@@ -669,7 +673,8 @@ async function _getLoadedModules(root: string): Promise<{ name: string; path: st
  * @param root Path of the host repository's root
  * @param host Host information of the passed check
  * @param options How to build them (in development mode): the trust, the run session (kept across runs), this run's own folder for the source
- * maps, the output folder given on the command line, the shared Mermaid bundle's folder, the run's signal, the build workers and their module
+ * maps, the output folder given on the command line, the shared Mermaid bundle's folder, the run's signal, the build workers and their module,
+ * and the build cache
  * @returns The outcome of building them; throws if the configuration can't be read, and rejects once the signal is aborted
  */
 async function _buildShowcases(
@@ -702,6 +707,7 @@ export async function serve({
   trust = false,
   passEnv = [],
   workers,
+  cache,
 }: ServeOptions): Promise<number> {
   // Check the host repository first, deciding trust for the session, then build its showcases
   let asked = typeof trust !== 'function';
@@ -758,6 +764,7 @@ export async function serve({
       signal,
       workers,
       workerModule: getBuildWorkerModule(appDir),
+      cache,
     });
   };
   let built: Awaited<ReturnType<typeof runBuild>>;

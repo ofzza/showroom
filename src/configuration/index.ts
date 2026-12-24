@@ -60,6 +60,11 @@ export interface Configuration {
    * memory of its own
    */
   workers?: number;
+  /**
+   * `false` to turn the build cache off for the host repository (`check --showcases`, `serve` and `build`; the command line turns it on otherwise,
+   * and `--no-cache` turns it off for one run)
+   */
+  cache?: boolean;
 }
 
 /**
@@ -169,6 +174,7 @@ const _KEYS: Record<keyof Configuration, (value: unknown) => boolean> = {
   navigation: Array.isArray,
   overlay: (value) => typeof value === 'string',
   workers: _isWorkerCount,
+  cache: (value) => typeof value === 'boolean',
 };
 
 /**
@@ -183,6 +189,7 @@ const _EXPECTED: Record<keyof Configuration, string> = {
   navigation: 'an array of navigation items',
   overlay: 'a string: "auto", "all" or a selector',
   workers: 'a positive integer',
+  cache: 'a boolean',
 };
 
 /**

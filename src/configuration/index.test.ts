@@ -32,6 +32,7 @@ describe('configuration', () => {
         navigation: [{ path: '/' }],
         overlay: 'auto',
         workers: 2,
+        cache: false,
       };
       expect(validateConfiguration(value)).toEqual({ configuration: value, errors: [] });
     });
@@ -105,6 +106,13 @@ describe('configuration', () => {
     it('Accepts a number of build workers that is a positive integer', () => {
       for (const workers of [1, 2, 16]) {
         expect(validateConfiguration({ stack: 'typescript', workers }).errors).toEqual([]);
+      }
+    });
+
+    it('Accepts the build cache turned on or off, and nothing else', () => {
+      for (const cache of [true, false]) expect(validateConfiguration({ stack: 'typescript', cache }).errors).toEqual([]);
+      for (const cache of ['false', 0, null, {}]) {
+        expect(validateConfiguration({ stack: 'typescript', cache }).errors).toEqual(['showroom.json: "cache" must be a boolean']);
       }
     });
 

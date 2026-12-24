@@ -3,11 +3,13 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { cp } from 'node:fs/promises';
+import { cp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCliInput, createScratchFolder } from '../testing/index.js';
-import { main, USAGE, type CliInput } from './index.js';
+import { getBuildCacheFolder, getBuildCacheRoot } from '../build-cache/index.js';
+import { getCacheFolder } from '../processes/index.js';
+import { createCliInput, createScratchFolder, useOwnCacheFolder } from '../testing/index.js';
+import { CACHE_USAGE, main, USAGE, type CliInput } from './index.js';
 
 /**
  * Gets the path of a fixture host repository
@@ -135,6 +137,23 @@ describe('cli', () => {
       expect((await _run(['check', '--quiet', '--showcases', '--workers', '2', '--root', _fixture('minimal')])).code).toBe(0);
     });
 
+    it('Fails on --no-cache with check without --showcases, and takes it with --showcases', async () => {
+      const { code, stdout, stderr } = await _run(['check', '--no-cache', '--root', _fixture('minimal')]);
+      expect(code).toBe(1);
+      expect(stdout).toBe('');
+      expect(stderr).toBe(`--no-cache only applies to serve, build, and check with --showcases\n\n${USAGE}`);
+      expect((await _run(['check', '--quiet', '--showcases', '--no-cache', '--root', _fixture('minimal')])).code).toBe(0);
+    });
+
+    it('Fails on --all outside cache clear, on every command', async () => {
+      for (const command of ['check', 'serve', 'build']) {
+        const { code, stdout, stderr } = await _run([command, '--all', '--root', _fixture('minimal')]);
+        expect(code).toBe(1);
+        expect(stdout).toBe('');
+        expect(stderr).toBe(`--all only applies to cache clear\n\n${USAGE}`);
+      }
+    });
+
     it('Fails on an unknown command', async () => {
       const { code, stderr } = await _run(['deploy']);
       expect(code).toBe(1);
@@ -158,6 +177,8 @@ describe('cli', () => {
       expect(USAGE).toMatch(/^ {2}--workers <n> {4}/m);
       expect(USAGE).toMatch(/^ {2}--trust {10}/m);
       expect(USAGE).toMatch(/^ {2}--no-trust {7}/m);
+      expect(USAGE).toMatch(/^ {2}--no-cache {7}/m);
+      expect(USAGE).toMatch(/^ {2}cache clear$/m);
     });
 
     it('Fails on --quiet with serve and build, before either starts', async () => {
@@ -384,6 +405,98 @@ describe('cli', () => {
       const { code, stderr } = await _run(['build', '--root', root, '--out-dir', root]);
       expect(code).toBe(1);
       expect(stderr).toBe(`error: Output folder "${root}" is the host repository's root\n`);
+    });
+  });
+  describe('cache clear', () => {
+    // Tests `showroom cache clear` in a cache folder of its own (useOwnCacheFolder()), on build cache folders filled by hand: what it empties, its
+    // usage and its usage errors.
+
+    /**
+     * Fills the build cache folders of two host repositories with an entry each
+     * @returns The two folders
+     */
+    async function fill(): Promise<[string, string]> {
+      const folders: [string, string] = [getBuildCacheFolder(_fixture('minimal')), getBuildCacheFolder(_fixture('duplicates'))];
+      for (const folder of folders) {
+        await mkdir(join(folder, 'production'), { recursive: true });
+        await writeFile(join(folder, 'production', 'a.entry'), 'entry');
+      }
+      return folders;
+    }
+
+    it("Empties the build cache of the host repository --root names, and only that one's", async () => {
+      const cache = await useOwnCacheFolder();
+      try {
+        const [minimal, duplicates] = await fill();
+        const { code, stdout, stderr } = await _run(['cache', 'clear', '--root', _fixture('minimal')]);
+        expect(code).toBe(0);
+        expect(stderr).toBe('');
+        expect(stdout).toBe(`Emptied the build cache: ${minimal}\n`);
+        expect(await readdir(getBuildCacheRoot())).toEqual([relative(getBuildCacheRoot(), duplicates)]);
+      } finally {
+        await cache.restore();
+      }
+    });
+
+    it("Empties the current directory's build cache by default, needing no showroom.json", async () => {
+      const cache = await useOwnCacheFolder();
+      try {
+        const { code, stdout } = await _run(['cache', 'clear']);
+        expect(code).toBe(0);
+        expect(stdout).toBe(`Emptied the build cache: ${getBuildCacheFolder('.')}\n`);
+      } finally {
+        await cache.restore();
+      }
+    });
+
+    it("Empties every host repository's build cache with --all", async () => {
+      const cache = await useOwnCacheFolder();
+      try {
+        await fill();
+        const { code, stdout } = await _run(['cache', 'clear', '--all']);
+        expect(code).toBe(0);
+        expect(stdout).toBe(`Emptied the build cache: ${getBuildCacheRoot()}\n`);
+        expect(await readdir(getCacheFolder())).toEqual([]);
+      } finally {
+        await cache.restore();
+      }
+    });
+
+    it('Writes its own usage with --help', async () => {
+      for (const args of [
+        ['cache', '--help'],
+        ['cache', 'clear', '--help'],
+      ]) {
+        const { code, stdout, stderr } = await _run(args);
+        expect(code).toBe(0);
+        expect(stderr).toBe('');
+        expect(stdout).toBe(CACHE_USAGE);
+      }
+      expect(CACHE_USAGE).toMatch(/^ {2}--root <dir> /m);
+      expect(CACHE_USAGE).toMatch(/^ {2}--all {12}/m);
+    });
+
+    it('Fails on its usage errors, emptying nothing', async () => {
+      const cache = await useOwnCacheFolder();
+      try {
+        await fill();
+        for (const [args, message] of [
+          [['cache'], 'No cache command given'],
+          [['cache', 'drop'], 'Unknown command: cache drop'],
+          [['cache', 'clear', 'now'], 'Unknown command: cache clear now'],
+          [['cache', 'clear', '--all', '--root', '.'], "--root and --all can't be given together"],
+          [['cache', 'clear', '--trust'], "--trust doesn't apply to cache clear"],
+          [['cache', 'clear', '--no-cache'], "--no-cache doesn't apply to cache clear"],
+        ] as const) {
+          const { code, stdout, stderr } = await _run([...args]);
+          expect(code).toBe(1);
+          expect(stdout).toBe('');
+          expect(stderr).toBe(`${message}\n\n${CACHE_USAGE}`);
+        }
+        expect(await readdir(getBuildCacheRoot())).toHaveLength(2);
+      } finally {
+        await cache.restore();
+      }
     });
   });
 });

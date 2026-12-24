@@ -9,7 +9,8 @@ import { afterEach, describe, expect, inject, it } from 'vitest';
 import { getFrameScript } from '../../frame/index.js';
 import { getMermaidHash, getShowcaseFrameHash, MERMAID_ENTRY_FILE } from '../../showcases/index.js';
 import { listMermaidFiles } from '../../vite/index.js';
-import { copyFixture, createCanaryHost, createScratchFolder, type ScratchFolder } from '../../testing/index.js';
+import { getBuildCacheFolder } from '../../build-cache/index.js';
+import { copyFixture, createCanaryHost, createScratchFolder, useOwnCacheFolder, type ScratchFolder } from '../../testing/index.js';
 import { OUTPUT_FOLDER_MARKER, OUTPUT_FOLDER_MARKER_CONTENT, build } from './index.js';
 
 describe('cli/build (end to end)', () => {
@@ -36,19 +37,39 @@ describe('cli/build (end to end)', () => {
    * @param trust True to trust the host repository (the default)
    * @param appDir Folder of the showroom; the compiled one by default
    * @param workers Number of build workers; showroom.json's by default
+   * @param cache True to use the build cache (off by default)
    * @returns Exit code, and everything written to stdout and stderr
    */
-  async function run(root: string, trust = true, appDir = inject('appDir'), workers?: number): Promise<{ code: number; stdout: string; stderr: string }> {
+  async function run(
+    root: string,
+    trust = true,
+    appDir = inject('appDir'),
+    workers?: number,
+    cache?: boolean,
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
     let stdout = '';
     let stderr = '';
     const output = { stdout: (text: string) => void (stdout += text), stderr: (text: string) => void (stderr += text) };
-    const code = await build({ root, output, appDir, mermaidDir: inject('mermaidDir'), trust, workers });
+    const code = await build({ root, output, appDir, mermaidDir: inject('mermaidDir'), trust, workers, cache });
     return { code, stdout, stderr };
   }
 
   afterEach(async () => {
     await Promise.all(copies.splice(0).map((scratch) => scratch.remove()));
   });
+
+  /**
+   * Reads every file of a folder, by its path relative to the folder
+   * @param folder The folder
+   * @returns The files' contents, by path, sorted
+   */
+  const readTree = async (folder: string) => {
+    const paths = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
+    const files = await Promise.all(
+      paths.map(async (entry) => [join(entry.parentPath, entry.name).slice(folder.length), await readFile(join(entry.parentPath, entry.name))] as const),
+    );
+    return Object.fromEntries(files.sort(([a], [b]) => (a < b ? -1 : 1)));
+  };
 
   it("Builds a showroom of the showcases' sources without trust, running nothing of the host repository", async () => {
     // D740, D742 and D746 (.workflow/): on a canary host repository, with the showroom copied under a PostCSS configuration recording that it ran,
@@ -265,18 +286,6 @@ describe('cli/build (end to end)', () => {
   });
 
   it('Builds the same showroom with two build workers as with one', { timeout: 180000 }, async () => {
-    /**
-     * Reads every file of a folder, by its path relative to the folder
-     * @param folder The folder
-     * @returns The files' contents, by path, sorted
-     */
-    const readTree = async (folder: string) => {
-      const paths = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
-      const files = await Promise.all(
-        paths.map(async (entry) => [join(entry.parentPath, entry.name).slice(folder.length), await readFile(join(entry.parentPath, entry.name))] as const),
-      );
-      return Object.fromEntries(files.sort(([a], [b]) => (a < b ? -1 : 1)));
-    };
     const serial = await copy('showcase-angular');
     const parallel = await copy('showcase-angular');
     expect(await run(serial, true, inject('appDir'), 1)).toMatchObject({ code: 0, stderr: '' });
@@ -284,6 +293,26 @@ describe('cli/build (end to end)', () => {
     const built = await readTree(join(parallel, 'showroom'));
     expect(Object.keys(built).length).toBeGreaterThan(10);
     expect(built).toEqual(await readTree(join(serial, 'showroom')));
+  });
+
+  it('Builds the same showroom from the build cache the second time, and without it', { timeout: 180000 }, async () => {
+    // D1158 in .workflow/SPEC-S22-build-performance.md: the build cache in a cache folder of the test's own
+    const cache = await useOwnCacheFolder();
+    try {
+      const root = await copy('showcase-ts');
+      expect(await run(root, true, inject('appDir'), 1, true)).toMatchObject({ code: 0 });
+      const first = await readTree(join(root, 'showroom'));
+      const entries = await readTree(getBuildCacheFolder(root));
+      expect(Object.keys(entries).length).toBeGreaterThan(0);
+      expect(await run(root, true, inject('appDir'), 1, true)).toMatchObject({ code: 0 });
+      expect(await readTree(join(root, 'showroom'))).toEqual(first);
+      expect(await readTree(getBuildCacheFolder(root))).toEqual(entries);
+      // Without it, the same showroom
+      expect(await run(root)).toMatchObject({ code: 0 });
+      expect(await readTree(join(root, 'showroom'))).toEqual(first);
+    } finally {
+      await cache.restore();
+    }
   });
 
   it("Builds angular showcases with the host's own Angular, on an installed fixture's copy", async () => {

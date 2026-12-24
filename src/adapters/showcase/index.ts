@@ -287,6 +287,11 @@ export interface ShowcaseBuildResult {
    */
   reads: string[];
   /**
+   * Absolute paths of the files the build read outside the host repository's root (e.g. a tsconfig its tsconfig extends, a source imported by a
+   * relative path), outside every `node_modules` folder; the build cache checks them as it does `reads`, and they are never watched
+   */
+  outsideReads?: string[];
+  /**
    * Names of the checks that ran to completion (e.g. `type check`), distinct; every issue's check is among them; never `runtime`, which `showroom`
    * adds for a recording
    */

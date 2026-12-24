@@ -1,6 +1,6 @@
 # _`P38`_ Build performance
 
-approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23
+approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23; implemented 2026-12-24, with its last child segment, _`P38.4`_
 
 Fulfils _`S22`_ (SPEC-S22-build-performance.md): the Angular compile doing less and sharing its parsed files, build workers, the build cache and `serve`'s data module without its inline source map, each measured on the blox copy (`./.temp/bench-blox/blox/`, a copy of `../blox`) against the previous step. Its choices were discussed one by one (Q1–Q16, `./.temp/questions-performance/QUESTIONS.md`, and Q17, _`D1156`_ (SPEC-S22-build-performance.md)), then reviewed (the zero-context review of 2026-12-23, `./.temp/review-p38/REVIEW.md`).
 
@@ -95,9 +95,11 @@ Steps:
 
 ## _`P38.4`_ The build cache
 
-approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23
+approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero-context review of 2026-12-23; implemented 2026-12-24 (option chosen: "Approve and commit")
 
 Fulfils _`D1143`_–_`D1147`_, _`D1156`_ and _`D1157`_–_`D1166`_ (SPEC-S22-build-performance.md); picks up _`L22`_ (PLAN.md); its planning starts by raising _`O154`_ and _`O155`_ (SPEC-S22-build-performance.md), and takes _`K34`_ (SPEC-pitfalls.md).
+
+Measured 2026-12-24 on the blox copy (`build --trust --workers <n>`, the build cache in a cache folder of its own, `./.temp/spike-angular-compile/p38.4-w*`): 1 build worker cold 427 s (peak RSS 4.6 GB), warm 6.0 s (1.3 GB), after a change to `react-mui`'s `TextInput.tsx` 46 s (3.2 GB); 2 build workers cold 230 s (4.1 GB), warm 5.0 s (1.6 GB), after the change 41 s (2.6 GB); 436 entries, 402 MB; every output identical to _`P38.3`_'s, file by file. The cold runs are above _`P38.3`_'s (315 s, 188 s): the first started right after `npm run ci`, and another `showroom serve` of blox (not this measurement's) used about 1.5 cores during the second; a warm run's lookups hash every entry's reads (141,783 in all) in seconds, so the cache's own work isn't the difference.
 
 - Evidence: Spike 2026-12-23 (`dist-v6`, on v5's 2 worker threads): the cold run 198 s, filling 436 entries (220 MB); the warm run 4.2 s and 1.4 GB, every showcase from the cache, the output identical; a `src/` file of `react-mui` changed: 30.5 s, its package's 62 showcases built again (their program is the tsconfig's whole project, so every file of a package is among each of its showcases' reads); a built `dist/` file of `react-mui` changed (a `console.log` in a component): 35 s, 63 showcases built again, the output identical to an uncached build's (45 files differing from the baseline's, the marker in 14 showcase frames in both).
 

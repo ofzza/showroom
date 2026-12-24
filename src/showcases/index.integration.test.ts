@@ -3,16 +3,17 @@
  */
 
 import { existsSync } from 'node:fs';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, cp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { threadId } from 'node:worker_threads';
-import { beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { getBuildCacheFolder } from '../build-cache/index.js';
 import type { ShowcaseRecording } from '../adapters/showcase/index.js';
 import { check } from '../cli/check/index.js';
 import { readConfiguration } from '../configuration/index.js';
 import { getFrameScript } from '../frame/index.js';
-import { createScratchFolder, FIXTURES, SCRATCH_ROOT } from '../testing/index.js';
+import { copyFixture, createScratchFolder, FIXTURES, SCRATCH_ROOT, useOwnCacheFolder } from '../testing/index.js';
 import { createRunSession } from '../host-copy/index.js';
 import { getCacheFolder } from '../processes/index.js';
 import {
@@ -31,12 +32,47 @@ import {
  * @param options The run's mode, maps folder and build workers
  * @returns The outcome of buildShowcases()
  */
-async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder' | 'workers' | 'workerModule'> = {}) {
-  const root = join(FIXTURES, name);
+async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
+  return _buildAt(join(FIXTURES, name), options);
+}
+
+/**
+ * Checks a host repository, then builds its showcases
+ * @param root Its root
+ * @param options The run's mode, maps folder, build workers and build cache
+ * @returns The outcome of buildShowcases()
+ */
+async function _buildAt(root: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
+  const name = root;
   const { host } = await check(root, { trust: true });
   const { configuration } = await readConfiguration(root);
   if (!host || !configuration) throw new Error(`The fixture "${name}" doesn't pass the check`);
   return buildShowcases({ root, host, configuration, trust: true, ...options });
+}
+
+/**
+ * Gets a run's outcome in a form that compares maps by their order too, file contents given as bytes as plain `Uint8Array`s (a build worker or the
+ * build cache passes a `Buffer` back as one), and each showcase frame's reads sorted (Vite loads a showcase's modules concurrently, so their order
+ * varies from one build to the next, serial or not)
+ * @param result The outcome of buildShowcases()
+ * @returns The outcome, each map as its entries
+ */
+function _entries(result: BuildShowcasesResult) {
+  return Object.fromEntries(
+    Object.entries({
+      ...result,
+      frames: new Map(
+        [...result.frames].map(([id, frame]) => [
+          id,
+          {
+            ...frame,
+            reads: [...frame.reads].sort(),
+            files: frame.files.map((file) => (file.content instanceof Uint8Array ? { ...file, content: Uint8Array.from(file.content) } : file)),
+          },
+        ]),
+      ),
+    }).map(([key, value]) => [key, value instanceof Map ? [...value.entries()] : value]),
+  );
 }
 
 describe('showcases (integration)', () => {
@@ -345,30 +381,6 @@ describe('showcases (integration)', () => {
 
     const workerModule = () => getBuildWorkerModule(inject('appDir'));
 
-    /**
-     * Gets a run's outcome in a form that compares maps by their order too, file contents given as bytes as plain `Uint8Array`s (a build worker
-     * passes a `Buffer` back as one), and each showcase frame's reads sorted (Vite loads a showcase's modules concurrently, so their order varies
-     * from one build to the next, serial or not)
-     * @param result The outcome of buildShowcases()
-     * @returns The outcome, each map as its entries
-     */
-    const _entries = (result: BuildShowcasesResult) =>
-      Object.fromEntries(
-        Object.entries({
-          ...result,
-          frames: new Map(
-            [...result.frames].map(([id, frame]) => [
-              id,
-              {
-                ...frame,
-                reads: [...frame.reads].sort(),
-                files: frame.files.map((file) => (file.content instanceof Uint8Array ? { ...file, content: Uint8Array.from(file.content) } : file)),
-              },
-            ]),
-          ),
-        }).map(([key, value]) => [key, value instanceof Map ? [...value.entries()] : value]),
-      );
-
     for (const name of ['showcase-frames', 'showcase-ts', 'showcase-angular']) {
       it(`Builds the ${name} fixture with two build workers as the serial run does`, { timeout: 180000 }, async () => {
         const serial = await _build(name);
@@ -620,5 +632,150 @@ describe('showcases (integration)', () => {
       }
       expect(await readdir(getCacheFolder())).toEqual([]);
     });
+  });
+  describe('Build cache', () => {
+    // Builds fixtures, and scratch copies of them, twice or more with the build cache on, in a cache folder of this file's own (D1158 in
+    // .workflow/SPEC-S22-build-performance.md), telling hits from builds by its entries' files: a hit rewrites none.
+
+    let cache: Awaited<ReturnType<typeof useOwnCacheFolder>>;
+    beforeAll(async () => {
+      cache = await useOwnCacheFolder();
+    });
+    afterAll(async () => {
+      await cache.restore();
+    });
+
+    /**
+     * Gets the entries of a host repository's build cache in a mode, each with its file's modification time
+     * @param root The host repository's root
+     * @param mode The mode
+     * @returns The modification times, by file name
+     */
+    const times = async (root: string, mode = 'production'): Promise<Record<string, number>> => {
+      const folder = join(getBuildCacheFolder(root), mode);
+      const names = await readdir(folder).catch(() => [] as string[]);
+      return Object.fromEntries(await Promise.all(names.map(async (name) => [name, (await stat(join(folder, name))).mtimeMs] as const)));
+    };
+
+    /**
+     * Waits long enough for a file changed next to be newer than a run started before
+     * @returns Once waited
+     */
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+    it("Builds showcase-ts from the build cache the second time, as the first, with build workers too, and in serve's mode", { timeout: 180000 }, async () => {
+      const root = join(FIXTURES, 'showcase-ts');
+      const first = await _build('showcase-ts', { cache: true });
+      const stored = await times(root);
+      expect(Object.keys(stored)).toHaveLength(first.frames.size);
+      expect(_entries(await _build('showcase-ts', { cache: true }))).toEqual(_entries(first));
+      expect(_entries(await _build('showcase-ts', { cache: true, workers: 2, workerModule: getBuildWorkerModule(inject('appDir')) }))).toEqual(_entries(first));
+      expect(await times(root)).toEqual(stored);
+
+      // serve's mode keeps an entries' generation of its own, its source maps written into each run's folder
+      const scratch = await createScratchFolder();
+      try {
+        const cold = await _build('showcase-ts', { cache: true, mode: 'development', mapsFolder: join(scratch.path, 'a') });
+        const warm = await _build('showcase-ts', { cache: true, mode: 'development', mapsFolder: join(scratch.path, 'b') });
+        expect(await times(root)).toEqual(stored);
+        expect(Object.keys(await times(root, 'development'))).toHaveLength(cold.frames.size);
+        expect(warm.watched).toEqual(cold.watched);
+        expect([...warm.frames.values()].flatMap((frame) => frame.files).filter(isShowcaseFrameDiskFile).length).toBeGreaterThan(0);
+        for (const [id, frame] of warm.frames) {
+          expect(getShowcaseFrameUrl(frame)).toBe(getShowcaseFrameUrl(cold.frames.get(id)!));
+          for (const map of frame.files.filter(isShowcaseFrameDiskFile)) {
+            expect(map.disk.startsWith(join(scratch.path, 'b'))).toBe(true);
+            expect(await readFile(map.disk, 'utf8')).toBe(await readFile(map.disk.replace(join(scratch.path, 'b'), join(scratch.path, 'a')), 'utf8'));
+          }
+        }
+      } finally {
+        await scratch.remove();
+      }
+    });
+
+    it('Builds again only the showcases whose read files changed, and those reading a tsconfig extending one above the root', { timeout: 180000 }, async () => {
+      // The host repository in a folder of a scratch folder, its tsconfig extending one above its root (D1161 in .workflow/SPEC-S22-build-performance.md)
+      const scratch = await createScratchFolder('cache-host-');
+      try {
+        const root = join(scratch.path, 'host');
+        await cp(join(FIXTURES, 'showcase-ts'), root, { recursive: true });
+        const tsconfig = JSON.parse(await readFile(join(root, 'tsconfig.json'), 'utf8')) as Record<string, unknown>;
+        await writeFile(join(scratch.path, 'tsconfig.base.json'), JSON.stringify({ compilerOptions: { strict: true } }));
+        await writeFile(join(root, 'tsconfig.json'), JSON.stringify({ ...tsconfig, extends: '../tsconfig.base.json' }));
+        await settle();
+        const first = await _buildAt(root, { cache: true });
+        const stored = await times(root);
+        expect(Object.keys(stored)).toHaveLength(first.frames.size);
+        const lazy = [...first.frames.values()].filter((frame) => frame.reads.includes('lazy.css')).length;
+        expect(lazy).toBeGreaterThan(0);
+        expect(lazy).toBeLessThan(first.frames.size);
+
+        await appendFile(join(root, 'lazy.css'), '\n.changed { color: red; }\n');
+        await settle();
+        const second = await _buildAt(root, { cache: true });
+        const rebuilt = await times(root);
+        expect(Object.keys(rebuilt).filter((name) => rebuilt[name] !== stored[name])).toHaveLength(lazy);
+        expect(JSON.stringify(_entries(second))).toContain('.changed');
+
+        await writeFile(join(scratch.path, 'tsconfig.base.json'), JSON.stringify({ compilerOptions: { strict: true, noImplicitOverride: true } }));
+        await settle();
+        await _buildAt(root, { cache: true });
+        const third = await times(root);
+        const typeChecked = [...second.frames.values()].filter((frame) => frame.reads.includes('tsconfig.json')).length;
+        expect(typeChecked).toBeGreaterThan(0);
+        expect(Object.keys(third).filter((name) => third[name] !== rebuilt[name])).toHaveLength(typeChecked);
+      } finally {
+        await scratch.remove();
+      }
+    });
+
+    it("Never caches a custom showcase adapter's showcases or recorded ones, nor anything without the option", { timeout: 120000 }, async () => {
+      // Four html showcases, and a custom showcase adapter's
+      await _build('showcase-frames', { cache: true });
+      expect(Object.keys(await times(join(FIXTURES, 'showcase-frames')))).toHaveLength(4);
+      await _build('showcase-recorded', { cache: true });
+      expect(await times(join(FIXTURES, 'showcase-recorded'))).toEqual({});
+      await _build('showcase-jsonschema');
+      expect(await times(join(FIXTURES, 'showcase-jsonschema'))).toEqual({});
+    });
+
+    // D1173: every cacheable showcase adapter's reads are complete. Each file no showcase read is changed so that a build reading it would differ
+    // (a module logging, a rule, a comment in a page); a cached run then rewrites no entry, and equals an uncached one.
+    for (const name of ['showcase-ts', 'showcase-react', 'showcase-angular', 'showcase-frames', 'showcase-jsonschema']) {
+      it(`Reads every file a showcase of ${name} depends on`, { timeout: 240000 }, async () => {
+        const scratch = await copyFixture(name);
+        try {
+          const first = await _buildAt(scratch.path, { cache: true });
+          expect(first.frames.size).toBeGreaterThan(0);
+          const read = new Set([...first.frames.values()].flatMap((frame) => frame.reads));
+          const log = "\nconsole.log('cache probe');\n";
+          const probes: Record<string, string> = {
+            '.ts': log,
+            '.tsx': log,
+            '.jsx': log,
+            '.js': log,
+            '.mjs': log,
+            '.css': '\n.cache-probe { color: red; }\n',
+            '.html': '\n<!-- probe -->\n',
+          };
+          for (const entry of await readdir(scratch.path, { recursive: true, withFileTypes: true })) {
+            const path = join(entry.parentPath, entry.name)
+              .slice(scratch.path.length + 1)
+              .split('\\')
+              .join('/');
+            const probe = probes[extname(entry.name)];
+            if (!entry.isFile() || !probe || path.split('/').includes('node_modules') || path.endsWith('.d.ts') || read.has(path)) continue;
+            await appendFile(join(scratch.path, path), probe);
+          }
+          const stored = await times(scratch.path);
+          await settle();
+          const cached = await _buildAt(scratch.path, { cache: true });
+          expect(await times(scratch.path)).toEqual(stored);
+          expect(_entries(cached)).toEqual(_entries(await _buildAt(scratch.path)));
+        } finally {
+          await scratch.remove();
+        }
+      });
+    }
   });
 });

@@ -18,6 +18,7 @@ import {
   getDocumentationFolder,
   getSourceFileCacheKey,
   getTypeCheckConfiguration,
+  getOutsideRead,
   isDependencyFile,
   loadTypeScript,
   mapDiagnostic,
@@ -314,6 +315,10 @@ export interface AngularCompileResult {
    * compiler read (virtual files as their documentation files) and the tsconfig files, outside every `node_modules` folder
    */
   reads: string[];
+  /**
+   * Absolute paths of the same files read outside the host repository's root (see getOutsideRead())
+   */
+  outsideReads: string[];
 }
 
 /**
@@ -417,12 +422,15 @@ export async function compileAngularShowcase({
   const { ng, ts } = loaded;
   const folder = resolve(root, getDocumentationFolder(showcase.documentation));
   const entry = resolve(root, showcase.entry);
-  const result: AngularCompileResult = { errors: [], typeErrors: [], warnings: [], emitted: new Map(), reads: [] };
+  const result: AngularCompileResult = { errors: [], typeErrors: [], warnings: [], emitted: new Map(), reads: [], outsideReads: [] };
   const reads = new Set<string>();
+  const outsideReads = new Set<string>();
   const read = (fileName: string) => {
     const virtualFile = getVirtualFile(fileName);
     const path = virtualFile ? virtualFile.documentation : isDependencyFile(root, fileName) ? undefined : _relativeToRoot(root, fileName);
     if (path) reads.add(path);
+    const outside = virtualFile ? undefined : getOutsideRead(root, fileName);
+    if (outside) outsideReads.add(outside);
   };
 
   // The configuration and the compiler host: TypeScript's, serving the virtual files, wrapped by Angular's
@@ -471,6 +479,7 @@ export async function compileAngularShowcase({
   } catch (err) {
     result.errors.push({ message: `Angular's compiler failed: ${(err as Error).message}` });
     result.reads = [...reads];
+    result.outsideReads = [...outsideReads];
     return result;
   }
   // Angular's shims (e.g. its type check files) are in its program only, never on disk or virtual (`isShim()` isn't exported before Angular 21)
@@ -548,6 +557,7 @@ export async function compileAngularShowcase({
     }
   }
   result.reads = [...reads];
+  result.outsideReads = [...outsideReads];
   return result;
 }
 

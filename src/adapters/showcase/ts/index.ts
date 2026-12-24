@@ -22,6 +22,7 @@ import {
   checkTypeScript,
   findTypeScript,
   getDocumentationFolder,
+  getOutsideRead,
   loadTypeScript,
   resolveTypeScript,
   typeCheckShowcase,
@@ -421,9 +422,16 @@ export function getCompiledOxcOptions(oxc: InlineConfig['oxc'], compiled: Readon
  * @param virtualFiles The virtual files, by absolute path
  * @param reads POSIX-style paths, relative to the host repository's root, to add the files read to
  * @param generated Absolute paths of the generated modules, which are never recorded
+ * @param outsideReads Absolute paths to add the files read outside the root to, outside every `node_modules` folder (see getOutsideRead())
  * @returns The Vite plugin
  */
-export function createReadsPlugin(root: string, virtualFiles: VirtualFilesByPath, reads: Set<string>, generated: ReadonlySet<string> = new Set()): Plugin {
+export function createReadsPlugin(
+  root: string,
+  virtualFiles: VirtualFilesByPath,
+  reads: Set<string>,
+  generated: ReadonlySet<string> = new Set(),
+  outsideReads: Set<string> = new Set(),
+): Plugin {
   return {
     name: 'showroom-reads',
     enforce: 'pre',
@@ -432,6 +440,8 @@ export function createReadsPlugin(root: string, virtualFiles: VirtualFilesByPath
       const virtualFile = virtualFiles.get(_splitId(id).path);
       const path = virtualFile ? virtualFile.documentation : getHostPath(root, virtualFiles, id);
       if (path) reads.add(path);
+      const outside = virtualFile || id.startsWith('\0') || !isAbsolute(_splitId(id).path) ? undefined : getOutsideRead(root, _splitId(id).path);
+      if (outside) outsideReads.add(outside);
       return null;
     },
   };
@@ -773,10 +783,11 @@ export async function buildTsShowcase({
   jsx = false,
   sourceFiles,
   resolveTypeScript: resolver,
-}: TsShowcaseBuild): Promise<ShowcaseBuildResult> {
+}: TsShowcaseBuild): Promise<ShowcaseBuildResult & { outsideReads: string[] }> {
   const vite = await import('vite');
   const virtualFiles = getVirtualFilesByPath(root, hostVirtualFiles);
   const reads = new Set<string>([showcase.kind === 'code-block' ? showcase.documentation : showcase.entry]);
+  const outside = new Set<string>();
   const unresolved: ShowcaseBuildMessage[] = [];
   const pending: Promise<ShowcaseBuildMessage | undefined>[] = [];
   const place = (errors: ShowcaseBuildMessage[]) => placeGeneratedModuleErrors(root, generated, errors);
@@ -803,7 +814,7 @@ export async function buildTsShowcase({
     ...(oxc === undefined ? {} : { oxc }),
     plugins: [
       createGeneratedModulesPlugin(generated),
-      createReadsPlugin(root, virtualFiles, reads, new Set(generated.keys())),
+      createReadsPlugin(root, virtualFiles, reads, new Set(generated.keys()), outside),
       ...plugins,
       createVirtualFilesPlugin(root, virtualFiles, unresolved),
     ],
@@ -820,13 +831,13 @@ export async function buildTsShowcase({
     const errors = place(
       unresolved.length ? unresolved : placeCompiledModuleErrors(root, virtualFiles, compiled, await getBuildErrors(root, virtualFiles, err)),
     );
-    return { reads: [...reads], issues: [...toBuildIssues('error', errors), ...toBuildIssues('warning', await settle())] };
+    return { reads: [...reads], outsideReads: [...outside], issues: [...toBuildIssues('error', errors), ...toBuildIssues('warning', await settle())] };
   }
   const warnings = toBuildIssues('warning', await settle());
 
   // The page around the bundle's entry chunk, and every chunk and asset next to it
   const entry = output.output.find((item): item is Rolldown.OutputChunk => item.type === 'chunk' && item.isEntry);
-  if (!entry) return { reads: [...reads], issues: [{ severity: 'error', message: 'The build has no entry chunk' }, ...warnings] };
+  if (!entry) return { reads: [...reads], outsideReads: [...outside], issues: [{ severity: 'error', message: 'The build has no entry chunk' }, ...warnings] };
   const files: ShowcaseBuildFile[] = [
     { path: TS_PAGE, content: getTsPage(entry.fileName, [...(entry.viteMetadata?.importedCss ?? [])]) },
     ...output.output.map((item) => ({ path: item.fileName, content: item.type === 'chunk' ? item.code : item.source })),
@@ -847,10 +858,11 @@ export async function buildTsShowcase({
       sourceFiles,
     });
     checked.reads.forEach((path) => reads.add(path));
+    checked.outsideReads.forEach((path) => outside.add(path));
     const issues = [...toBuildIssues('error', checked.errors, TYPE_CHECK), ...warnings];
-    return { page: TS_PAGE, files, reads: [...reads], checks: [TYPE_CHECK], ...(issues.length ? { issues } : {}) };
+    return { page: TS_PAGE, files, reads: [...reads], outsideReads: [...outside], checks: [TYPE_CHECK], ...(issues.length ? { issues } : {}) };
   }
-  return { page: TS_PAGE, files, reads: [...reads], ...(warnings.length ? { issues: warnings } : {}) };
+  return { page: TS_PAGE, files, reads: [...reads], outsideReads: [...outside], ...(warnings.length ? { issues: warnings } : {}) };
 }
 
 // #endregion

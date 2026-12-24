@@ -236,9 +236,10 @@ export class AngularShowcaseAdapter implements ShowcaseAdapter {
     });
     const entry = resolve(root, showcase.entry).split('\\').join('/');
     const reads = new Set([read, ...compiled.reads]);
+    const outsideReads = new Set(compiled.outsideReads);
     if (compiled.errors.length || !compiled.emitted.has(entry)) {
       const errors = compiled.errors.length ? compiled.errors : [{ message: "Angular's compiler emitted nothing for the entry point" }];
-      return { reads: [...reads], issues: toBuildIssues('error', errors) };
+      return { reads: [...reads], outsideReads: [...outsideReads], issues: toBuildIssues('error', errors) };
     }
 
     // The bundle, from the mount module
@@ -255,13 +256,14 @@ export class AngularShowcaseAdapter implements ShowcaseAdapter {
       resolveTypeScript,
     });
     result.reads.forEach((path) => reads.add(path));
-    if (!result.files || !options.typeCheck) return { ...result, reads: [...reads] };
+    result.outsideReads.forEach((path) => outsideReads.add(path));
+    if (!result.files || !options.typeCheck) return { ...result, reads: [...reads], outsideReads: [...outsideReads] };
     const issues = [
       ...toBuildIssues('error', compiled.typeErrors, TYPE_CHECK),
       ...toBuildIssues('warning', compiled.warnings, TYPE_CHECK),
       ...(result.issues ?? []),
     ];
-    return { ...result, reads: [...reads], checks: [TYPE_CHECK], ...(issues.length ? { issues } : {}) };
+    return { ...result, reads: [...reads], outsideReads: [...outsideReads], checks: [TYPE_CHECK], ...(issues.length ? { issues } : {}) };
   }
 }
 

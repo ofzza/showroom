@@ -369,7 +369,7 @@ None (_`D61`_).
 
 ## Build performance
 
-- _`P38`_ Build performance (approved 2026-12-23): _`S22`_ (SPEC-S22-build-performance.md), the Angular compile doing less and sharing its parsed files, build workers (opt-in), the build cache (on by default) and `serve`'s data module without its inline source map; four child segments, _`P38.1`_–_`P38.4`_. [See Build performance](./PLAN-P38-build-performance.md)
+- _`P38`_ Build performance (approved 2026-12-23; implemented 2026-12-24): _`S22`_ (SPEC-S22-build-performance.md), the Angular compile doing less and sharing its parsed files, build workers (opt-in), the build cache (on by default) and `serve`'s data module without its inline source map; four child segments, _`P38.1`_–_`P38.4`_. [See Build performance](./PLAN-P38-build-performance.md)
 
 ## Known open issues
 

@@ -18,6 +18,7 @@ import {
   getDocumentationFolder,
   getSourceFileCacheKey,
   getTypeCheckConfiguration,
+  getOutsideRead,
   isDependencyFile,
   judgeTypeScriptVersion,
   loadTypeScript,
@@ -369,6 +370,17 @@ describe('adapters/showcase/ts/typecheck', () => {
       expect(isDependencyFile(copy, join(copy, 'node_modules', 'a', 'index.d.ts'))).toBe(true);
       expect(isDependencyFile(_ROOT, join(REPOSITORY_ROOT, 'node_modules', 'typescript', 'lib', 'lib.d.ts'))).toBe(true);
       expect(isDependencyFile(_ROOT, join(REPOSITORY_ROOT, 'src', 'index.ts'))).toBe(false);
+    });
+
+    it("Gets the files read outside the root, never a dependency's, also for a root inside node_modules", () => {
+      // D1161, D1177 in .workflow/SPEC-S22-build-performance.md: the build cache checks them
+      expect(getOutsideRead('/a/host', '/a/host/src/a.ts')).toBeUndefined();
+      expect(getOutsideRead('/a/host', '/a/tsconfig.base.json')).toBe(join('/a/tsconfig.base.json'));
+      expect(getOutsideRead('/a/host', '/a/node_modules/x/tsconfig.json')).toBeUndefined();
+      const copy = join(REPOSITORY_ROOT, 'node_modules', '.cache', 'tests', 'scratch', 'host');
+      expect(getOutsideRead(copy, join(copy, '..', 'tsconfig.base.json'))).toBe(join(copy, '..', 'tsconfig.base.json'));
+      expect(getOutsideRead(copy, join(REPOSITORY_ROOT, 'node_modules', 'typescript', 'lib', 'lib.d.ts'))).toBeUndefined();
+      expect(getOutsideRead(copy, join(REPOSITORY_ROOT, 'src', 'index.ts'))).toBe(join(REPOSITORY_ROOT, 'src', 'index.ts'));
     });
   });
 

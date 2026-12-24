@@ -111,7 +111,7 @@ export interface BuildWorkerPort {
 /**
  * Copies a showcase adapter's build result as the main thread's checkBuildResult() reads it, so it can be posted: an object's `page`, `files` (each
  * file's `path`, and its content, bytes copied into a `Uint8Array` of their exact size, as a `Buffer` would otherwise clone its whole pool),
- * `recording`, `reads`, `checks` and `issues`; anything else as it is, for checkBuildResult() to refuse
+ * `recording`, `reads`, `outsideReads`, `checks` and `issues`; anything else as it is, for checkBuildResult() to refuse
  * @param result The build result, as the showcase adapter returned it
  * @returns The copy
  */
@@ -119,7 +119,7 @@ export function copyBuildResult(result: unknown): unknown {
   if (typeof result !== 'object' || result === null || Array.isArray(result)) return result;
   const record = result as Record<string, unknown>;
   const copy: Record<string, unknown> = {};
-  for (const key of ['page', 'recording', 'reads', 'checks', 'issues']) {
+  for (const key of ['page', 'recording', 'reads', 'checks', 'issues', 'outsideReads']) {
     if (record[key] !== undefined) copy[key] = record[key];
   }
   if (record.files !== undefined) {

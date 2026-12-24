@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { check, type CheckOptions } from './check/index.js';
 import { escapeControlCharacters, formatIssues, formatTrustPrompt } from './check/internal/index.js';
+import { clearBuildCache } from '../build-cache/index.js';
 import { isValidEnvironmentName } from '../processes/index.js';
 
 export { check } from './check/index.js';
@@ -25,6 +26,8 @@ Commands:
   serve    Serves the showroom for previewing, reloading it when the
            host repository's documentation changes; stop it with Ctrl+C
   build    Builds the showroom into the output folder, as static files
+  cache clear
+           Empties the build cache (see showroom cache clear --help)
 
 Options:
   --root <dir>     Root of the host repository (default: the current directory)
@@ -48,6 +51,23 @@ Options:
                    memory of its own, overriding showroom.json's workers (serve,
                    build, and check with --showcases; default: 1, building them
                    one after another)
+  --no-cache       Builds every showcase again, neither reading nor writing the
+                   build cache, which otherwise keeps built showcases between runs
+                   (serve, build, and check with --showcases)
+  --help           Shows this help
+`;
+
+/**
+ * Usage text of `showroom cache clear`
+ */
+export const CACHE_USAGE = `Usage: showroom cache clear [options]
+
+Empties the build cache, which keeps built showcases between runs, in the user's
+cache folder: the host repository's, or every host repository's.
+
+Options:
+  --root <dir>     Root of the host repository (default: the current directory)
+  --all            Empties every host repository's build cache
   --help           Shows this help
 `;
 
@@ -116,11 +136,12 @@ export async function main(args: string[], output: CliOutput = _processOutput(),
     return 1;
   }
   const { values, positionals } = parsed;
+  const [command, ...rest] = positionals;
+  if (command === 'cache') return _runCache(rest, values, output);
   if (values.help) {
     output.stdout(USAGE);
     return 0;
   }
-  const [command, ...rest] = positionals;
   if (!(command === 'check' || command === 'serve' || command === 'build') || rest.length) {
     output.stderr(`${command ? `Unknown command: ${[command, ...rest].join(' ')}` : 'No command given'}\n\n${USAGE}`);
     return 1;
@@ -134,6 +155,14 @@ export async function main(args: string[], output: CliOutput = _processOutput(),
   }
   if (values.quiet && command !== 'check') {
     output.stderr(`--quiet only applies to check\n\n${USAGE}`);
+    return 1;
+  }
+  if (values.all) {
+    output.stderr(`--all only applies to cache clear\n\n${USAGE}`);
+    return 1;
+  }
+  if (values['no-cache'] && command === 'check' && !values.showcases) {
+    output.stderr(`--no-cache only applies to serve, build, and check with --showcases\n\n${USAGE}`);
     return 1;
   }
   if (values.trust && values['no-trust']) {
@@ -180,6 +209,42 @@ export async function main(args: string[], output: CliOutput = _processOutput(),
 }
 
 /**
+ * Options of the command line that `showroom cache clear` takes
+ */
+const _CACHE_OPTIONS: readonly string[] = ['root', 'all', 'help'];
+
+/**
+ * Runs `showroom cache clear`: empties the build cache of the host repository `--root` names (the current directory by default), or, with `--all`,
+ * every host repository's; it needs no `showroom.json`
+ * @param rest The positionals after `cache`
+ * @param values Options given
+ * @param output Output streams to write to
+ * @returns Exit code: 0 once emptied, 1 on invalid arguments
+ */
+async function _runCache(rest: string[], values: ReturnType<typeof _parse>['values'], output: CliOutput): Promise<number> {
+  if (values.help) {
+    output.stdout(CACHE_USAGE);
+    return 0;
+  }
+  if (rest.length !== 1 || rest[0] !== 'clear') {
+    output.stderr(`${rest.length ? `Unknown command: cache ${rest.join(' ')}` : 'No cache command given'}\n\n${CACHE_USAGE}`);
+    return 1;
+  }
+  const other = Object.keys(values).find((name) => !_CACHE_OPTIONS.includes(name));
+  if (other !== undefined) {
+    output.stderr(`--${other} doesn't apply to cache clear\n\n${CACHE_USAGE}`);
+    return 1;
+  }
+  if (values.all && values.root !== undefined) {
+    output.stderr(`--root and --all can't be given together\n\n${CACHE_USAGE}`);
+    return 1;
+  }
+  const folder = await clearBuildCache(values.all ? { all: true } : { root: resolve(values.root ?? '.') });
+  output.stdout(`Emptied the build cache: ${escapeControlCharacters(folder, false)}\n`);
+  return 0;
+}
+
+/**
  * Runs a command whose arguments were checked
  * @param command Command to run
  * @param values Options given
@@ -209,7 +274,7 @@ async function _run(
       return 1;
     }
     const { serve } = await import('./serve/index.js');
-    return serve({ root, port, outDir, output, trust, passEnv, workers });
+    return serve({ root, port, outDir, output, trust, passEnv, workers, cache: !values['no-cache'] });
   }
   if (values.port !== undefined) {
     output.stderr(`--port only applies to serve\n\n${USAGE}`);
@@ -219,11 +284,11 @@ async function _run(
   // Build the showroom; Vite is only loaded here
   if (command === 'build') {
     const { build } = await import('./build/index.js');
-    return build({ root, outDir, output, trust, passEnv, workers });
+    return build({ root, outDir, output, trust, passEnv, workers, cache: !values['no-cache'] });
   }
 
   // Run the check
-  const result = await check(root, { outDir, trust, passEnv, ...(values.showcases ? { showcases: true, workers } : {}) });
+  const result = await check(root, { outDir, trust, passEnv, ...(values.showcases ? { showcases: true, workers, cache: !values['no-cache'] } : {}) });
   output.stderr(formatIssues(result.issues));
   if (result.host && !values.quiet) output.stdout(`${JSON.stringify(result.host, null, 2)}\n`);
   return result.passed ? 0 : 1;
@@ -268,6 +333,8 @@ function _parse(args: string[]) {
       'no-trust': { type: 'boolean' },
       'pass-env': { type: 'string', multiple: true },
       workers: { type: 'string' },
+      'no-cache': { type: 'boolean' },
+      all: { type: 'boolean' },
       help: { type: 'boolean' },
     },
   });

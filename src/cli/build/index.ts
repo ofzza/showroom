@@ -166,6 +166,10 @@ export interface BuildOptions {
    * Number of build workers building the showcases (see CheckOptions' `workers`), overriding `showroom.json`'s `workers`
    */
   workers?: number;
+  /**
+   * True to use the build cache (see CheckOptions' `cache`); off if not given
+   */
+  cache?: boolean;
 }
 
 /**
@@ -175,7 +179,17 @@ export interface BuildOptions {
  * @param options Options of the command
  * @returns Exit code: 0 once built, 1 if the check fails, the output folder can't be emptied, a showcase doesn't build, or the build fails
  */
-export async function build({ root, outDir, output, appDir = getAppDir(), mermaidDir, trust = false, passEnv = [], workers }: BuildOptions): Promise<number> {
+export async function build({
+  root,
+  outDir,
+  output,
+  appDir = getAppDir(),
+  mermaidDir,
+  trust = false,
+  passEnv = [],
+  workers,
+  cache,
+}: BuildOptions): Promise<number> {
   // Check the host repository first, deciding trust
   const result = await checkHost(root, { outDir, trust }, 'build');
   output.stderr(formatIssues(result.issues));
@@ -220,6 +234,7 @@ export async function build({ root, outDir, output, appDir = getAppDir(), mermai
       mermaidDir,
       workers,
       workerModule: getBuildWorkerModule(appDir),
+      cache,
     });
   } finally {
     await session.dispose();

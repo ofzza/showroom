@@ -20,6 +20,7 @@ import type {
   ShowcaseRecording,
 } from '../adapters/showcase/index.js';
 import { findTsConfig } from '../adapters/showcase/ts/typecheck/index.js';
+import { CACHED_SHOWCASE_ADAPTERS, createBuildCache, type BuildCache, type BuildCacheLookup, type CachedBuildResult } from '../build-cache/index.js';
 import {
   createShowcaseAdapter,
   getShowcaseAdapterEnvironmentNames,
@@ -393,6 +394,7 @@ type _CheckedResult =
       files?: ShowcaseBuildFile[];
       recording?: ShowcaseRecording;
       reads: string[];
+      outsideReads?: string[];
       checks: string[];
       issues: ShowcaseBuildIssue[];
       warnings: string[];
@@ -503,7 +505,7 @@ function _isBuildIssue(value: unknown): value is ShowcaseBuildIssue {
 }
 
 /**
- * Checks a showcase adapter's build result: its checks, distinct non-empty names, never `runtime`; its issues, each with a severity, a message, and
+ * Checks a showcase adapter's build result: its reads; its outside reads, absolute paths; its checks, distinct non-empty names, never `runtime`; its issues, each with a severity, a message, and
  * a check among the checks, if it names one; its files, or its recording from a recorded showcase adapter, left out exactly when an error names no
  * check. Files have valid, unique (case-insensitively) paths, string or byte content, and a page among them that is an `.html` or `.htm` file; a
  * recording has its shape (see checkRecording()). A recorded showcase adapter's files, and another's recording, are left out, with a warning.
@@ -513,8 +515,12 @@ function _isBuildIssue(value: unknown): value is ShowcaseBuildIssue {
  */
 export function checkBuildResult(result: unknown, recorded = false): _CheckedResult {
   if (typeof result !== 'object' || result === null) return { problem: 'it is not an object' };
-  const { page, files, recording, reads = [], checks = [], issues = [] } = result as Record<string, unknown>;
+  const { page, files, recording, reads = [], outsideReads = [], checks = [], issues = [] } = result as Record<string, unknown>;
   if (!Array.isArray(reads) || !reads.every((path) => typeof path === 'string')) return { problem: '"reads" must be a list of paths' };
+  if (!Array.isArray(outsideReads) || !outsideReads.every((path) => typeof path === 'string' && isAbsolute(path))) {
+    return { problem: '"outsideReads" must be a list of absolute paths' };
+  }
+  const outside = outsideReads.length ? { outsideReads } : {};
   if (!_isNameList(checks)) return { problem: '"checks" must be a list of distinct, non-empty names' };
   if (checks.includes(RUNTIME_CHECK)) return { problem: `"checks" can't list "${RUNTIME_CHECK}", which showroom adds for a recording` };
   if (!Array.isArray(issues) || !issues.every(_isBuildIssue)) {
@@ -529,12 +535,12 @@ export function checkBuildResult(result: unknown, recorded = false): _CheckedRes
   if (issues.some((issue) => issue.severity === 'error' && issue.check === undefined)) {
     if (files !== undefined || page !== undefined) return { problem: 'an error naming no check means there are no files: leave out "page" and "files"' };
     if (recording !== undefined) return { problem: 'an error naming no check means there is no recording: leave out "recording"' };
-    return { reads, checks, issues, warnings: [] };
+    return { reads, ...outside, checks, issues, warnings: [] };
   }
   if (recorded) {
     if (recording === undefined) return { problem: 'a recorded showcase adapter must return a "recording", unless an error names no check' };
     const warnings = files !== undefined || page !== undefined ? ['a recorded showcase adapter\'s "page" and "files" are left out'] : [];
-    return { recording: recording as ShowcaseRecording, reads, checks, issues, warnings };
+    return { recording: recording as ShowcaseRecording, reads, ...outside, checks, issues, warnings };
   }
   const warnings = recording === undefined ? [] : ['the "recording" of a showcase adapter that isn\'t recorded is left out'];
   if (!Array.isArray(files)) return { problem: '"files" must be a list of files, unless an error names no check' };
@@ -554,7 +560,7 @@ export function checkBuildResult(result: unknown, recorded = false): _CheckedRes
   const decoded = (files as ShowcaseBuildFile[]).map((file) =>
     file.path === page && typeof file.content !== 'string' ? { path: file.path, content: new TextDecoder().decode(file.content) } : file,
   );
-  return { page, files: decoded, reads, checks, issues, warnings };
+  return { page, files: decoded, reads, ...outside, checks, issues, warnings };
 }
 
 // #endregion
@@ -891,6 +897,12 @@ export interface BuildShowcasesOptions {
    * getBuildWorkerModule())
    */
   workerModule?: URL;
+  /**
+   * True to use the build cache (see createBuildCache()), unless the configuration's `cache` is `false`; off if not given. Only built-in showcase
+   * adapters' showcases that aren't recorded are cached (see CACHED_SHOWCASE_ADAPTERS), and only with trust; after a run that looked each of them
+   * up (not aborted), the mode's entries it didn't use are removed
+   */
+  cache?: boolean;
 }
 
 /**
@@ -970,7 +982,7 @@ interface _Job {
  * Represents how a showcase's build came out: a build worker's outcome (its result, the error it threw, or why its result couldn't be passed back),
  * or why it couldn't be built at all
  */
-type _Outcome = BuildWorkerOutcome | { failure: string };
+type _Outcome = BuildWorkerOutcome | { failure: string } | { cached: CachedBuildResult };
 
 /**
  * Builds every showcase of a host repository with its showcase adapter, each with a scratch folder of its own inside one temporary folder per run
@@ -986,7 +998,8 @@ type _Outcome = BuildWorkerOutcome | { failure: string };
  * showcase frame that uses the shared Mermaid bundle gets its import map right after the frame script, the bundle's entry point's hash read once per
  * run. Given a folder for them, the showcase frames' source maps are written there as each showcase is finished, and only their paths kept. Given a
  * signal, an aborted run stops before the next showcase's build (the ones in progress run to their end), cleans up, and rejects with the signal's
- * reason.
+ * reason. With the build cache, each cacheable showcase is looked up first, on the main thread, and only built on a miss; what follows a cached
+ * build is done as for a fresh one, and a fresh build without errors is stored.
  * @param options What to build
  * @returns The showcase frames and recordings of the showcases that built, the errors and warnings of each (placed, and as shown), the checks each
  * ran, and the run's own issues; rejects once its signal is aborted
@@ -1004,6 +1017,7 @@ export async function buildShowcases({
   signal,
   workers = configuration.workers ?? 1,
   workerModule = getBuildWorkerModule(),
+  cache = false,
 }: BuildShowcasesOptions): Promise<BuildShowcasesResult> {
   signal?.throwIfAborted();
   const issues: CheckIssue[] = [];
@@ -1048,6 +1062,10 @@ export async function buildShowcases({
   const project = getShowcaseProject(configuration, stack, host.project);
   // The errors of closing the showcase adapters, reported once per showcase adapter, whether it closed on the main thread or in a build worker
   const closeErrors = new Map<string, string>();
+  // The build cache, and each cacheable showcase's lookup, by its index
+  const buildCache: BuildCache | undefined =
+    cache && configuration.cache !== false ? createBuildCache({ root: absoluteRoot, mode, virtualFiles: host.virtualFiles }) : undefined;
+  const lookups = new Map<number, BuildCacheLookup>();
   try {
     // The host copy, synced before any build, when a showcase adapter with showcases to build uses it
     const contents = [...new Set(host.showcases.flatMap((showcase) => adapters.get(showcase.adapter)?.hostCopy ?? []))];
@@ -1102,6 +1120,18 @@ export async function buildShowcases({
     };
 
     /**
+     * Looks a showcase up in the build cache, when it is cacheable: a built-in showcase adapter's that isn't recorded
+     * @param job The showcase's job
+     * @returns Its cached build result on a hit
+     */
+    const lookUp = async ({ index, showcase, request }: _Job): Promise<{ cached: CachedBuildResult } | undefined> => {
+      if (!buildCache || !CACHED_SHOWCASE_ADAPTERS.includes(showcase.adapter) || custom.adapters.has(showcase.adapter)) return undefined;
+      const lookup = await buildCache.lookup(request);
+      lookups.set(index, lookup);
+      return lookup.result ? { cached: lookup.result } : undefined;
+    };
+
+    /**
      * Builds a showcase on the main thread, giving it the host copy and its own folder where its showcase adapter uses them
      * @param job The showcase's job
      * @returns How its build came out
@@ -1147,8 +1177,15 @@ export async function buildShowcases({
       if ('failure' in outcome) return fail(outcome.failure);
       if ('error' in outcome) return fail(`Showcase adapter "${showcase.adapter}" failed to build the showcase: ${outcome.error}`);
       if ('problem' in outcome) return fail(`Showcase adapter "${showcase.adapter}" returned an invalid build result: ${outcome.problem}`);
-      const checked = checkBuildResult(outcome.result, adapters.get(showcase.adapter)?.recorded === true);
+      const checked: _CheckedResult =
+        'cached' in outcome ? outcome.cached : checkBuildResult(outcome.result, adapters.get(showcase.adapter)?.recorded === true);
       if (checked.problem !== undefined) return fail(`Showcase adapter "${showcase.adapter}" returned an invalid build result: ${checked.problem}`);
+      // A fresh build looked up and missed is stored, unless it has an error
+      const lookup = lookups.get(index);
+      if (buildCache && lookup && 'result' in outcome && checked.page !== undefined && checked.files !== undefined && checked.recording === undefined) {
+        const { page, files, reads, checks: ran, issues: found, warnings: left } = checked;
+        await buildCache.store(lookup, { page, files, reads, checks: ran, issues: found, warnings: left }, checked.outsideReads);
+      }
       checked.reads.forEach((path) => watched.add(path));
       checks.set(showcase.id, checked.checks);
       checked.warnings.forEach((message) => add({ severity: 'warning', message: `Showcase adapter "${showcase.adapter}": ${message}` }));
@@ -1182,7 +1219,7 @@ export async function buildShowcases({
         // An aborted run builds no further showcase
         signal?.throwIfAborted();
         const job = prepare(index, showcase);
-        await finish(index, 'failure' in job ? job : await buildOnMain(job));
+        await finish(index, 'failure' in job ? job : ((await lookUp(job)) ?? (await buildOnMain(job))));
       }
     } else {
       // Every showcase ready first; the outcomes, as they come, finished strictly in the showcases' order
@@ -1201,8 +1238,13 @@ export async function buildShowcases({
       };
       const onMain: _Job[] = [];
       const inWorkers: _Job[] = [];
+      // The build cache's lookups first, so only the misses are built
+      const hits = await Promise.all(prepared.map((job) => ('failure' in job ? undefined : lookUp(job))));
+      signal?.throwIfAborted();
       for (const [index, job] of prepared.entries()) {
+        const hit = hits[index];
         if ('failure' in job) deliver(index, job);
+        else if (hit) deliver(index, hit);
         else if (job.adapter.hostCopy || job.adapter.recorded) onMain.push(job);
         else inWorkers.push(job);
       }
@@ -1249,6 +1291,8 @@ export async function buildShowcases({
     }
     // Even when the showcase it aborted during was the last one, an aborted run rejects
     signal?.throwIfAborted();
+    // Every cacheable showcase was looked up: the mode's entries the run didn't use go
+    await buildCache?.prune();
   } finally {
     // Let every showcase adapter clean up
     for (const [name, adapter] of adapters) {

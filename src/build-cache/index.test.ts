@@ -1,0 +1,331 @@
+/**
+ * Tests of the build cache
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdir, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ShowcaseBuildRequest } from '../adapters/showcase/index.js';
+import type { Showcase, VirtualFile } from '../host/index.js';
+import { getCacheFolder } from '../processes/index.js';
+import { createScratchFolder, createTestProject, type ScratchFolder } from '../testing/index.js';
+import {
+  BUILD_CACHE_FOLDER,
+  CACHED_SHOWCASE_ADAPTERS,
+  clearBuildCache,
+  createBuildCache,
+  getBuildCacheFolder,
+  getBuildCacheRequest,
+  getBuildCacheRoot,
+  getOwnToolVersions,
+  getShowroomBuildHash,
+  getShowroomVersion,
+  getToolVersions,
+  stableStringify,
+  type CachedBuildResult,
+} from './index.js';
+
+/**
+ * Waits long enough for a file written before to be older than a build cache created after
+ * @returns Once waited
+ */
+function _settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 30));
+}
+
+/**
+ * Gets a showcase of the scratch host repository
+ * @param overrides What differs from a linked `html` showcase of `docs/README.md`
+ * @returns The showcase
+ */
+function _showcase(overrides: Partial<Showcase> = {}): Showcase {
+  return {
+    id: 'docs/README.md#1',
+    documentation: 'docs/README.md',
+    line: 3,
+    offset: 10,
+    kind: 'link',
+    display: 'block',
+    adapter: 'html',
+    entry: 'docs/page.html',
+    include: [],
+    tabs: [],
+    views: [{ name: 'demo' }],
+    ...overrides,
+  } as Showcase;
+}
+
+/**
+ * Gets a build request of a showcase
+ * @param root Absolute path of the host repository's root
+ * @param showcase The showcase
+ * @param virtualFiles Every virtual file of the host repository
+ * @returns The request
+ */
+function _request(root: string, showcase: Showcase = _showcase(), virtualFiles: VirtualFile[] = []): Omit<ShowcaseBuildRequest, 'hostCopy' | 'showcaseFolder'> {
+  return {
+    root,
+    showcase,
+    options: undefined,
+    virtualFiles: virtualFiles.filter((file) => file.path.startsWith('docs/')),
+    hostVirtualFiles: virtualFiles,
+    mode: 'production',
+    scratchFolder: join(root, 'scratch'),
+    project: createTestProject(),
+    stack: 'typescript',
+  };
+}
+
+/**
+ * Gets a build result to cache
+ * @param overrides What differs from a page reading `docs/page.html`
+ * @returns The result
+ */
+function _result(overrides: Partial<CachedBuildResult> = {}): CachedBuildResult {
+  return {
+    page: 'index.html',
+    files: [
+      { path: 'index.html', content: '<p>page</p>' },
+      { path: 'a.bin', content: new Uint8Array([1, 2, 3]) },
+    ],
+    reads: ['docs/page.html'],
+    checks: [],
+    issues: [],
+    warnings: [],
+    ...overrides,
+  };
+}
+
+describe('build-cache', () => {
+  // Tests the build cache's folders, its key and the build cache itself, on scratch host repositories and scratch cache folders (each test's own,
+  // given as `cacheFolder`), with hand-written build requests and results.
+
+  let scratch: ScratchFolder;
+  let root: string;
+  let cacheFolder: string;
+
+  beforeEach(async () => {
+    scratch = await createScratchFolder('build-cache-');
+    root = join(scratch.path, 'host');
+    cacheFolder = join(scratch.path, 'cache', 'showroom');
+    await mkdir(join(root, 'docs'), { recursive: true });
+    await writeFile(join(root, 'docs', 'README.md'), '# Docs\n');
+    await writeFile(join(root, 'docs', 'page.html'), '<p>page</p>');
+  });
+
+  afterEach(async () => {
+    await scratch.remove();
+  });
+
+  describe('Folders', () => {
+    // Where the build cache lives, by platform and by host repository (D1146, D1166 in .workflow/SPEC-S22-build-performance.md).
+
+    it("Keeps each host repository's build cache in the user's cache folder, by its root's path, on every platform", () => {
+      // getCacheFolder() picks the user's cache folder by platform; the build cache is always inside it
+      const folders = (['linux', 'darwin', 'win32'] as const).map((platform) => getCacheFolder({}, platform, '/home/me'));
+      expect(new Set(folders).size).toBe(3);
+      for (const folder of folders) {
+        expect(getBuildCacheRoot(folder)).toBe(join(folder, BUILD_CACHE_FOLDER));
+        expect(getBuildCacheFolder('/a/host', folder)).toMatch(
+          new RegExp(`^${getBuildCacheRoot(folder).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}[\\\\/][0-9a-f]{16}$`),
+        );
+      }
+      expect(getBuildCacheFolder('/a/host', cacheFolder)).toBe(getBuildCacheFolder('/a/host/', cacheFolder));
+      expect(getBuildCacheFolder('/a/host', cacheFolder)).not.toBe(getBuildCacheFolder('/a/copy', cacheFolder));
+    });
+
+    it("Clears a host repository's build cache, or every one's", async () => {
+      const [a, b] = [getBuildCacheFolder('/a', cacheFolder), getBuildCacheFolder('/b', cacheFolder)];
+      for (const folder of [a, b]) await mkdir(join(folder, 'production'), { recursive: true });
+      expect(await clearBuildCache({ root: '/a', cacheFolder })).toBe(a);
+      expect(await readdir(getBuildCacheRoot(cacheFolder))).toEqual([b.slice(getBuildCacheRoot(cacheFolder).length + 1)]);
+      expect(await clearBuildCache({ all: true, cacheFolder })).toBe(getBuildCacheRoot(cacheFolder));
+      expect(await readdir(cacheFolder)).toEqual([]);
+    });
+  });
+
+  describe('Key', () => {
+    // What the key holds of a build request (D1160 in .workflow/SPEC-S22-build-performance.md), and of the environment.
+
+    it('Holds what a build uses of its request, and nothing else', () => {
+      const own: VirtualFile = { path: 'docs/README.showcase-1.ts', named: false, content: 'x', documentation: 'docs/README.md', line: 4, offset: 20 };
+      const other: VirtualFile = { path: 'other/README.showcase-1.ts', named: true, content: 'y', documentation: 'other/README.md', line: 2, offset: 5 };
+      const projection = getBuildCacheRequest(_request(root, _showcase({ options: { a: 1 }, include: ['docs/a.css'] }), [other, own]));
+      expect(projection).toEqual({
+        adapter: 'html',
+        id: 'docs/README.md#1',
+        kind: 'link',
+        entry: 'docs/page.html',
+        documentation: 'docs/README.md',
+        options: null,
+        include: ['docs/a.css'],
+        virtualFiles: [{ path: own.path, content: 'x', named: false }],
+        hostVirtualFiles: [own.path, other.path],
+        mode: 'production',
+        project: createTestProject(),
+        stack: 'typescript',
+      });
+      // Lines, offsets, views, tabs, `overlay`, the scratch folder and the root's path are left out
+      const moved = getBuildCacheRequest({
+        ..._request('/elsewhere', _showcase({ line: 9, offset: 99, views: [], tabs: [], overlay: 'all', include: ['docs/a.css'] }), [
+          { ...other, content: 'changed', line: 7 },
+          { ...own, line: 8, offset: 30 },
+        ]),
+        scratchFolder: '/tmp/x',
+      });
+      expect(stableStringify(moved)).toBe(stableStringify({ ...(projection as object) }));
+    });
+
+    it('Turns equal values into equal text, whatever their keys order', () => {
+      expect(stableStringify({ b: 1, a: { d: [2, { f: 1, e: 0 }], c: null } })).toBe(stableStringify({ a: { c: null, d: [2, { e: 0, f: 1 }] }, b: 1 }));
+    });
+
+    it("Gets showroom's version, build hash and tool versions", async () => {
+      expect(getShowroomVersion()).toMatch(/^\d+\.\d+\.\d+/);
+      const hash = await getShowroomBuildHash();
+      expect(hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(await getShowroomBuildHash()).toBe(hash);
+      expect(getOwnToolVersions()).toEqual({ vite: expect.stringMatching(/^8\./), rolldown: expect.any(String), '@ofzza/tsschema': '0.1.0-alpha.7' });
+      expect(getToolVersions('ts', root)).toEqual({ typescript: expect.stringMatching(/^\d/) });
+      expect(Object.keys(getToolVersions('react', root))).toEqual(['typescript', 'react', 'react-dom']);
+      expect(getToolVersions('angular', root)).toMatchObject({ '@angular/core': expect.stringMatching(/^\d/), typescript: expect.stringMatching(/^\d/) });
+      expect(getToolVersions('html', root)).toEqual({});
+      expect(CACHED_SHOWCASE_ADAPTERS).toEqual(['ts', 'react', 'angular', 'html', 'jsonschema']);
+    });
+  });
+
+  describe('Lookups and entries', () => {
+    // A run's build cache storing, looking up and pruning entries; each case makes a fresh one per run, as buildShowcases() does.
+
+    /**
+     * Creates a run's build cache in the test's cache folder
+     */
+    const create = async (mode: 'development' | 'production' = 'production', virtualFiles: VirtualFile[] = []) => {
+      await _settle();
+      return createBuildCache({ root, mode, virtualFiles, cacheFolder });
+    };
+
+    it('Misses, stores, then hits with the same result, its bytes a plain Uint8Array', async () => {
+      const first = await create();
+      const miss = await first.lookup(_request(root));
+      expect(miss.result).toBeUndefined();
+      await first.store(miss, _result());
+      const hit = await (await create()).lookup(_request(root));
+      expect(hit.key).toBe(miss.key);
+      expect(hit.result).toEqual(_result());
+      expect(Object.getPrototypeOf(hit.result!.files[1].content)).toBe(Uint8Array.prototype);
+    });
+
+    it('Misses once a file the build read changes, goes missing or appears', async () => {
+      await writeFile(join(root, 'docs', 'gone.ts'), 'a');
+      const run = await create();
+      await run.store(await run.lookup(_request(root)), _result({ reads: ['docs/page.html', 'docs/gone.ts', 'docs/new.ts'] }));
+      expect((await (await create()).lookup(_request(root))).result).toBeDefined();
+      await writeFile(join(root, 'docs', 'new.ts'), 'b');
+      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      await rm(join(root, 'docs', 'new.ts'));
+      expect((await (await create()).lookup(_request(root))).result).toBeDefined();
+      await rm(join(root, 'docs', 'gone.ts'));
+      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+    });
+
+    it('Checks a read naming a virtual file by its documentation file, and a read outside the root by its absolute path', async () => {
+      const virtual: VirtualFile = { path: 'docs/README.showcase-1.ts', named: false, content: 'x', documentation: 'docs/README.md', line: 1, offset: 0 };
+      const outside = join(scratch.path, 'base.json');
+      await writeFile(outside, '{}');
+      const run = await create('production', [virtual]);
+      await run.store(await run.lookup(_request(root, undefined, [virtual])), _result({ reads: [virtual.path] }), [outside]);
+      expect((await (await create('production', [virtual])).lookup(_request(root, undefined, [virtual]))).result).toBeDefined();
+      await writeFile(join(root, 'docs', 'README.md'), '# Changed prose\n');
+      const again = await create('production', [virtual]);
+      const miss = await again.lookup(_request(root, undefined, [virtual]));
+      expect(miss.result).toBeUndefined();
+      await again.store(miss, _result({ reads: [virtual.path] }), [outside]);
+      await writeFile(outside, '{"extends":"x"}');
+      expect((await (await create('production', [virtual])).lookup(_request(root, undefined, [virtual]))).result).toBeUndefined();
+    });
+
+    it("Misses on a new lockfile in the documentation file's folder, and on a changed request", async () => {
+      const run = await create();
+      await run.store(await run.lookup(_request(root)), _result());
+      expect((await (await create()).lookup({ ..._request(root), options: { other: true } })).result).toBeUndefined();
+      await writeFile(join(root, 'docs', 'package-lock.json'), '{}');
+      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+    });
+
+    it('Reads the nearest tsconfig of a ts showcase, missing once a nearer one appears', async () => {
+      // D1178 in .workflow/SPEC-S22-build-performance.md: Vite reads it even without the type check
+      await writeFile(join(root, 'tsconfig.json'), '{}');
+      const showcase = _showcase({ adapter: 'ts', entry: 'docs/a.ts' });
+      const run = await create();
+      const miss = await run.lookup(_request(root, showcase));
+      expect(miss.implicitReads).toEqual([join(root, 'tsconfig.json')]);
+      await run.store(miss, _result({ reads: ['docs/README.md'] }));
+      expect((await (await create()).lookup(_request(root, showcase))).result).toBeDefined();
+      await writeFile(join(root, 'tsconfig.json'), '{"compilerOptions":{"jsx":"react-jsx"}}');
+      const again = await create();
+      const changed = await again.lookup(_request(root, showcase));
+      expect(changed.result).toBeUndefined();
+      await again.store(changed, _result({ reads: ['docs/README.md'] }));
+      await writeFile(join(root, 'docs', 'tsconfig.json'), '{}');
+      expect((await (await create()).lookup(_request(root, showcase))).result).toBeUndefined();
+    });
+
+    it('Never stores a result with an error, and stores one with warnings', async () => {
+      const run = await create();
+      const lookup = await run.lookup(_request(root));
+      await run.store(lookup, _result({ checks: ['type check'], issues: [{ severity: 'error', message: 'TS1', check: 'type check' }] }));
+      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      const warned = _result({ issues: [{ severity: 'warning', message: 'careful' }], warnings: ['left out'] });
+      await run.store(lookup, warned);
+      expect((await (await create()).lookup(_request(root))).result).toEqual(warned);
+    });
+
+    it('Never stores a result one of whose read files changed after the run started', async () => {
+      // D1179: the build may have read it before it changed
+      const run = await create();
+      const lookup = await run.lookup(_request(root));
+      await _settle();
+      const later = new Date(Date.now() + 1000);
+      await utimes(join(root, 'docs', 'page.html'), later, later);
+      await run.store(lookup, _result());
+      expect(await readdir(getBuildCacheFolder(root, cacheFolder)).catch(() => [])).toEqual([]);
+    });
+
+    it('Misses when another run removed the entry, or its file holds something else', async () => {
+      const run = await create();
+      const lookup = await run.lookup(_request(root));
+      await run.store(lookup, _result());
+      const folder = join(getBuildCacheFolder(root, cacheFolder), 'production');
+      const [name] = await readdir(folder);
+      await writeFile(join(folder, name), 'not an entry');
+      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      await rm(folder, { recursive: true });
+      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+    });
+
+    it("Prunes the mode's entries a run didn't use, never another mode's, and old temporary files", async () => {
+      // D1157: one generation per mode
+      const other = _showcase({ id: 'docs/README.md#2' });
+      for (const mode of ['production', 'development'] as const) {
+        const run = await create(mode);
+        for (const showcase of [_showcase(), other]) await run.store(await run.lookup({ ..._request(root, showcase), mode }), _result());
+      }
+      const production = join(getBuildCacheFolder(root, cacheFolder), 'production');
+      const old = join(production, 'x.entry.1.ab.tmp');
+      const fresh = join(production, 'y.entry.1.cd.tmp');
+      await writeFile(old, '');
+      await writeFile(fresh, '');
+      const past = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      await utimes(old, past, past);
+      const run = await create();
+      expect((await run.lookup(_request(root))).result).toBeDefined();
+      await run.prune();
+      expect((await readdir(production)).sort()).toEqual([(await readdir(production)).find((name) => name.endsWith('.entry'))!, 'y.entry.1.cd.tmp'].sort());
+      expect(await readdir(production)).toHaveLength(2);
+      expect(await readdir(join(getBuildCacheFolder(root, cacheFolder), 'development'))).toHaveLength(2);
+      expect((await (await create()).lookup(_request(root))).result).toBeDefined();
+      expect((await (await create()).lookup(_request(root, other))).result).toBeUndefined();
+    });
+  });
+});

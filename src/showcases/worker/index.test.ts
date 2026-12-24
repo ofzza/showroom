@@ -27,6 +27,7 @@ describe('showcases/worker', () => {
           { path: 'a.bin', content: bytes },
         ],
         reads: ['a.txt'],
+        outsideReads: ['/b.json'],
         checks: ['type check'],
         issues: [{ severity: 'warning', message: 'Careful' }],
         other: () => 1,
@@ -38,6 +39,7 @@ describe('showcases/worker', () => {
           { path: 'a.bin', content: new Uint8Array([2, 3]) },
         ],
         reads: ['a.txt'],
+        outsideReads: ['/b.json'],
         checks: ['type check'],
         issues: [{ severity: 'warning', message: 'Careful' }],
       });
