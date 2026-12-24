@@ -117,4 +117,4 @@ Steps:
 
 Open points:
 
-- [ ] _`O158`_ From the build matrix of 2026-12-24 (`./.temp/bench-p38/`): `showroom` leaves its temporary folders behind when its process is killed or crashes (`serve`'s Vite cache folder with its source maps, up to 2.4 GB on blox, and `buildShowcases()`' `showroom-showcases-*`): 45 had piled up in `/tmp` since 2026-12-19, 12 GB, in memory, as `/tmp` is a tmpfs there. To plan: removing stale ones at start (of a process no longer alive), keeping them out of a memory-backed `/tmp` (e.g. in the user's cache folder), or both.
+- [ ] _`O158`_ (taken by _`P39`_ (PLAN-P39-temporary-folders-and-serve-memory.md)) From the build matrix of 2026-12-24 (`./.temp/bench-p38/`): `showroom` leaves its temporary folders behind when its process is killed or crashes (`serve`'s Vite cache folder with its source maps, up to 2.4 GB on blox, and `buildShowcases()`' `showroom-showcases-*`): 45 had piled up in `/tmp` since 2026-12-19, 12 GB, in memory, as `/tmp` is a tmpfs there. To plan: removing stale ones at start (of a process no longer alive), keeping them out of a memory-backed `/tmp` (e.g. in the user's cache folder), or both.
