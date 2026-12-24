@@ -3,7 +3,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ShowcaseBuildRequest } from '../adapters/showcase/index.js';
 import type { Showcase, VirtualFile } from '../host/index.js';
@@ -205,28 +205,53 @@ describe('build-cache', () => {
       return createBuildCache({ root, mode, virtualFiles, cacheFolder });
     };
 
-    it('Misses, stores, then hits with the same result, its bytes a plain Uint8Array', async () => {
+    it('Misses, stores, then hits, loading the same result, its bytes a plain Uint8Array', async () => {
       const first = await create();
       const miss = await first.lookup(_request(root));
-      expect(miss.result).toBeUndefined();
+      expect(miss.hit).toBe(false);
+      expect(await first.load(miss)).toBeUndefined();
       await first.store(miss, _result());
-      const hit = await (await create()).lookup(_request(root));
-      expect(hit.key).toBe(miss.key);
-      expect(hit.result).toEqual(_result());
-      expect(Object.getPrototypeOf(hit.result!.files[1].content)).toBe(Uint8Array.prototype);
+      const run = await create();
+      const hit = await run.lookup(_request(root));
+      expect([hit.key, hit.hit]).toEqual([miss.key, true]);
+      const loaded = await run.load(hit);
+      expect(loaded).toEqual(_result());
+      expect(Object.getPrototypeOf(loaded!.files[1].content)).toBe(Uint8Array.prototype);
+    });
+
+    it("Looks up by an entry's head alone, loading its result only when asked, and none from an entry removed since", async () => {
+      // A run with build workers looks every showcase up first: holding every hit's result then (blox's source maps, 4 GB in development mode) ran
+      // out of heap, so a lookup reads only the head before the result in the entry's file
+      const run = await create();
+      await run.store(await run.lookup(_request(root)), _result({ files: [{ path: 'page.html', content: 'x'.repeat(100000) }] }));
+      const folder = join(getBuildCacheFolder(root, cacheFolder), 'production');
+      const [name] = await readdir(folder);
+      const content = await readFile(join(folder, name));
+      const head = content.readUInt32BE(0);
+      expect(head).toBeLessThan(content.length / 10);
+      // Its result cut off: still a hit, as the head is whole
+      await writeFile(join(folder, name), content.subarray(0, 4 + head));
+      const again = await create();
+      const hit = await again.lookup(_request(root));
+      expect(hit.hit).toBe(true);
+      expect(await again.load(hit)).toBeUndefined();
+      await writeFile(join(folder, name), content);
+      expect(await again.load(hit)).toEqual(_result({ files: [{ path: 'page.html', content: 'x'.repeat(100000) }] }));
+      await rm(join(folder, name));
+      expect(await again.load(hit)).toBeUndefined();
     });
 
     it('Misses once a file the build read changes, goes missing or appears', async () => {
       await writeFile(join(root, 'docs', 'gone.ts'), 'a');
       const run = await create();
       await run.store(await run.lookup(_request(root)), _result({ reads: ['docs/page.html', 'docs/gone.ts', 'docs/new.ts'] }));
-      expect((await (await create()).lookup(_request(root))).result).toBeDefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(true);
       await writeFile(join(root, 'docs', 'new.ts'), 'b');
-      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(false);
       await rm(join(root, 'docs', 'new.ts'));
-      expect((await (await create()).lookup(_request(root))).result).toBeDefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(true);
       await rm(join(root, 'docs', 'gone.ts'));
-      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(false);
     });
 
     it('Checks a read naming a virtual file by its documentation file, and a read outside the root by its absolute path', async () => {
@@ -235,22 +260,22 @@ describe('build-cache', () => {
       await writeFile(outside, '{}');
       const run = await create('production', [virtual]);
       await run.store(await run.lookup(_request(root, undefined, [virtual])), _result({ reads: [virtual.path] }), [outside]);
-      expect((await (await create('production', [virtual])).lookup(_request(root, undefined, [virtual]))).result).toBeDefined();
+      expect((await (await create('production', [virtual])).lookup(_request(root, undefined, [virtual]))).hit).toBe(true);
       await writeFile(join(root, 'docs', 'README.md'), '# Changed prose\n');
       const again = await create('production', [virtual]);
       const miss = await again.lookup(_request(root, undefined, [virtual]));
-      expect(miss.result).toBeUndefined();
+      expect(miss.hit).toBe(false);
       await again.store(miss, _result({ reads: [virtual.path] }), [outside]);
       await writeFile(outside, '{"extends":"x"}');
-      expect((await (await create('production', [virtual])).lookup(_request(root, undefined, [virtual]))).result).toBeUndefined();
+      expect((await (await create('production', [virtual])).lookup(_request(root, undefined, [virtual]))).hit).toBe(false);
     });
 
     it("Misses on a new lockfile in the documentation file's folder, and on a changed request", async () => {
       const run = await create();
       await run.store(await run.lookup(_request(root)), _result());
-      expect((await (await create()).lookup({ ..._request(root), options: { other: true } })).result).toBeUndefined();
+      expect((await (await create()).lookup({ ..._request(root), options: { other: true } })).hit).toBe(false);
       await writeFile(join(root, 'docs', 'package-lock.json'), '{}');
-      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(false);
     });
 
     it('Reads the nearest tsconfig of a ts showcase, missing once a nearer one appears', async () => {
@@ -261,24 +286,25 @@ describe('build-cache', () => {
       const miss = await run.lookup(_request(root, showcase));
       expect(miss.implicitReads).toEqual([join(root, 'tsconfig.json')]);
       await run.store(miss, _result({ reads: ['docs/README.md'] }));
-      expect((await (await create()).lookup(_request(root, showcase))).result).toBeDefined();
+      expect((await (await create()).lookup(_request(root, showcase))).hit).toBe(true);
       await writeFile(join(root, 'tsconfig.json'), '{"compilerOptions":{"jsx":"react-jsx"}}');
       const again = await create();
       const changed = await again.lookup(_request(root, showcase));
-      expect(changed.result).toBeUndefined();
+      expect(changed.hit).toBe(false);
       await again.store(changed, _result({ reads: ['docs/README.md'] }));
       await writeFile(join(root, 'docs', 'tsconfig.json'), '{}');
-      expect((await (await create()).lookup(_request(root, showcase))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root, showcase))).hit).toBe(false);
     });
 
     it('Never stores a result with an error, and stores one with warnings', async () => {
       const run = await create();
       const lookup = await run.lookup(_request(root));
       await run.store(lookup, _result({ checks: ['type check'], issues: [{ severity: 'error', message: 'TS1', check: 'type check' }] }));
-      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(false);
       const warned = _result({ issues: [{ severity: 'warning', message: 'careful' }], warnings: ['left out'] });
       await run.store(lookup, warned);
-      expect((await (await create()).lookup(_request(root))).result).toEqual(warned);
+      const next = await create();
+      expect(await next.load(await next.lookup(_request(root)))).toEqual(warned);
     });
 
     it('Never stores a result one of whose read files changed after the run started', async () => {
@@ -299,9 +325,9 @@ describe('build-cache', () => {
       const folder = join(getBuildCacheFolder(root, cacheFolder), 'production');
       const [name] = await readdir(folder);
       await writeFile(join(folder, name), 'not an entry');
-      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(false);
       await rm(folder, { recursive: true });
-      expect((await (await create()).lookup(_request(root))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(false);
     });
 
     it("Prunes the mode's entries a run didn't use, never another mode's, and old temporary files", async () => {
@@ -319,13 +345,13 @@ describe('build-cache', () => {
       const past = new Date(Date.now() - 2 * 60 * 60 * 1000);
       await utimes(old, past, past);
       const run = await create();
-      expect((await run.lookup(_request(root))).result).toBeDefined();
+      expect((await run.lookup(_request(root))).hit).toBe(true);
       await run.prune();
       expect((await readdir(production)).sort()).toEqual([(await readdir(production)).find((name) => name.endsWith('.entry'))!, 'y.entry.1.cd.tmp'].sort());
       expect(await readdir(production)).toHaveLength(2);
       expect(await readdir(join(getBuildCacheFolder(root, cacheFolder), 'development'))).toHaveLength(2);
-      expect((await (await create()).lookup(_request(root))).result).toBeDefined();
-      expect((await (await create()).lookup(_request(root, other))).result).toBeUndefined();
+      expect((await (await create()).lookup(_request(root))).hit).toBe(true);
+      expect((await (await create()).lookup(_request(root, other))).hit).toBe(false);
     });
   });
 });

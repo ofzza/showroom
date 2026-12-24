@@ -1124,11 +1124,22 @@ export async function buildShowcases({
      * @param job The showcase's job
      * @returns Its cached build result on a hit
      */
-    const lookUp = async ({ index, showcase, request }: _Job): Promise<{ cached: CachedBuildResult } | undefined> => {
-      if (!buildCache || !CACHED_SHOWCASE_ADAPTERS.includes(showcase.adapter) || custom.adapters.has(showcase.adapter)) return undefined;
+    const lookUp = async ({ index, showcase, request }: _Job): Promise<boolean> => {
+      if (!buildCache || !CACHED_SHOWCASE_ADAPTERS.includes(showcase.adapter) || custom.adapters.has(showcase.adapter)) return false;
       const lookup = await buildCache.lookup(request);
       lookups.set(index, lookup);
-      return lookup.result ? { cached: lookup.result } : undefined;
+      return lookup.hit;
+    };
+
+    /**
+     * Reads a hit's cached build result, when its turn comes, so the run holds one hit's result at a time; builds the showcase on the main thread
+     * when its entry can't be read any more (another run removed it)
+     * @param job The showcase's job, a hit
+     * @returns How its build came out
+     */
+    const loadHit = async (job: _Job): Promise<_Outcome> => {
+      const cached = await buildCache?.load(lookups.get(job.index)!);
+      return cached ? { cached } : buildOnMain(job);
     };
 
     /**
@@ -1219,32 +1230,32 @@ export async function buildShowcases({
         // An aborted run builds no further showcase
         signal?.throwIfAborted();
         const job = prepare(index, showcase);
-        await finish(index, 'failure' in job ? job : ((await lookUp(job)) ?? (await buildOnMain(job))));
+        await finish(index, 'failure' in job ? job : (await lookUp(job)) ? await loadHit(job) : await buildOnMain(job));
       }
     } else {
       // Every showcase ready first; the outcomes, as they come, finished strictly in the showcases' order
       const prepared = host.showcases.map((showcase, index) => prepare(index, showcase));
-      const outcomes = new Map<number, _Outcome>();
+      // A hit is delivered as its job, its cached build result read only when its turn comes
+      const outcomes = new Map<number, _Outcome | { hit: _Job }>();
       let next = 0;
       let finishing = Promise.resolve();
-      const deliver = (index: number, outcome: _Outcome) => {
+      const deliver = (index: number, outcome: _Outcome | { hit: _Job }) => {
         outcomes.set(index, outcome);
         finishing = finishing.then(async () => {
           for (let ready = outcomes.get(next); ready; ready = outcomes.get(next)) {
             outcomes.delete(next);
-            await finish(next++, ready);
+            await finish(next++, 'hit' in ready ? await loadHit(ready.hit) : ready);
           }
         });
       };
       const onMain: _Job[] = [];
       const inWorkers: _Job[] = [];
       // The build cache's lookups first, so only the misses are built
-      const hits = await Promise.all(prepared.map((job) => ('failure' in job ? undefined : lookUp(job))));
+      const hits = await Promise.all(prepared.map((job) => ('failure' in job ? false : lookUp(job))));
       signal?.throwIfAborted();
       for (const [index, job] of prepared.entries()) {
-        const hit = hits[index];
         if ('failure' in job) deliver(index, job);
-        else if (hit) deliver(index, hit);
+        else if (hits[index]) deliver(index, { hit: job });
         else if (job.adapter.hostCopy || job.adapter.recorded) onMain.push(job);
         else inWorkers.push(job);
       }

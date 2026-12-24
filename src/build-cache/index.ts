@@ -5,7 +5,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
@@ -83,7 +83,7 @@ export interface CachedBuildResult {
 /**
  * Version of the entries' format, in every key, so a `showroom` writing them differently never reads an older one
  */
-const _FORMAT = 1;
+const _FORMAT = 2;
 
 /**
  * Names of the lockfiles in the key, in every folder from a documentation file's up to the file system's root
@@ -241,9 +241,11 @@ export function getOwnToolVersions(): Record<string, string | null> {
 // #region The cache
 
 /**
- * Represents an entry of the build cache, as stored
+ * Represents the head of an entry of the build cache, as stored: an entry's file holds its length (4 bytes, big-endian), the head, then the checked
+ * build result, each serialized with `node:v8`, so a lookup reads the head alone, and the result (with its source maps, in development mode) is read
+ * only when it is used
  */
-interface _Entry {
+interface _EntryHead {
   /**
    * The key it was stored under, whole
    */
@@ -252,10 +254,24 @@ interface _Entry {
    * The files the build read, each with the hash of its content then (null for a missing one): relative to the root, POSIX-style, or absolute
    */
   reads: [string, string | null][];
-  /**
-   * The checked build result
-   */
-  result: CachedBuildResult;
+}
+
+/**
+ * Reads an entry's head
+ * @param path Path of the entry's file
+ * @returns Its head
+ */
+async function _readEntryHead(path: string): Promise<_EntryHead> {
+  const file = await open(path, 'r');
+  try {
+    const length = Buffer.alloc(4);
+    if ((await file.read(length, 0, 4, 0)).bytesRead !== 4) throw new Error('An entry too short');
+    const head = Buffer.alloc(length.readUInt32BE(0));
+    if ((await file.read(head, 0, head.length, 4)).bytesRead !== head.length) throw new Error('An entry too short');
+    return deserialize(head) as _EntryHead;
+  } finally {
+    await file.close();
+  }
 }
 
 /**
@@ -281,8 +297,8 @@ export interface BuildCacheOptions {
 }
 
 /**
- * Represents a showcase looked up in the build cache: its key, the files its build reads that its result can't name, and its cached build result
- * on a hit
+ * Represents a showcase looked up in the build cache: its key, the files its build reads that its result can't name, and whether it is a hit (its
+ * cached build result read by `load()`, when it is used)
  */
 export interface BuildCacheLookup {
   /**
@@ -294,9 +310,9 @@ export interface BuildCacheLookup {
    */
   implicitReads: string[];
   /**
-   * Its cached build result, on a hit
+   * True when its entry's key and every file its build read are unchanged
    */
-  result?: CachedBuildResult;
+  hit: boolean;
 }
 
 /**
@@ -304,12 +320,18 @@ export interface BuildCacheLookup {
  */
 export interface BuildCache {
   /**
-   * Looks a showcase up: its key, and its build result while its key and every file its build read are unchanged; a miss when anything can't be
-   * read (an entry another run removed, or one written in another format)
+   * Looks a showcase up: its key, and a hit while its key and every file its build read are unchanged, reading only its entry's head; a miss when
+   * anything can't be read (an entry another run removed, or one written in another format)
    * @param request The showcase's build request
-   * @returns Its key, with its result on a hit
+   * @returns Its key, and whether it is a hit, its entry's result left unread
    */
   lookup(request: Omit<ShowcaseBuildRequest, 'hostCopy' | 'showcaseFolder'>): Promise<BuildCacheLookup>;
+  /**
+   * Reads a hit's cached build result, its bytes as plain `Uint8Array`s; read only when it is used, so a run never holds every hit's result at once
+   * @param lookup The showcase's lookup
+   * @returns Its cached build result, or undefined for a miss, or an entry that can't be read any more (another run removed it)
+   */
+  load(lookup: BuildCacheLookup): Promise<CachedBuildResult | undefined>;
   /**
    * Stores a showcase's checked build result under its key, unless it has an error, or a file it read changed since the run started; an entry
    * is written to a temporary file and renamed into place, and failing to write it fails nothing
@@ -432,23 +454,36 @@ export function createBuildCache({ root, mode, virtualFiles, cacheFolder }: Buil
       const environment = await getEnvironment(showcase.adapter, getFolder(showcase.documentation));
       const key = `${environment}\n${stableStringify(getBuildCacheRequest(request))}`;
       const implicitReads = getImplicitReads(showcase.adapter, showcase.documentation);
-      const miss = { key, implicitReads };
+      const miss = { key, implicitReads, hit: false };
       const path = getEntryPath(key);
       try {
-        const entry = deserialize(await readFile(path)) as _Entry;
+        const entry = await _readEntryHead(path);
         if (entry.key !== key) return miss;
         // A nearer tsconfig made since is a file the entry never read
         if (!implicitReads.every((read) => entry.reads.some(([path]) => path === read))) return miss;
         const current = await hashReads(entry.reads.map(([read]) => read));
         if (current.some(([, hash], index) => hash !== entry.reads[index][1])) return miss;
         used.add(path);
-        const files = entry.result.files.map(({ path: filePath, content }) => ({
-          path: filePath,
-          content: typeof content === 'string' ? content : new Uint8Array(content.buffer, content.byteOffset, content.byteLength),
-        }));
-        return { ...miss, result: { ...entry.result, files } };
+        return { ...miss, hit: true };
       } catch (_err) {
         return miss;
+      }
+    },
+
+    async load({ key, hit }) {
+      if (!hit) return undefined;
+      try {
+        const content = await readFile(getEntryPath(key));
+        const length = content.readUInt32BE(0);
+        if ((deserialize(content.subarray(4, 4 + length)) as _EntryHead).key !== key) return undefined;
+        const result = deserialize(content.subarray(4 + length)) as CachedBuildResult;
+        const files = result.files.map(({ path: filePath, content: fileContent }) => ({
+          path: filePath,
+          content: typeof fileContent === 'string' ? fileContent : new Uint8Array(fileContent.buffer, fileContent.byteOffset, fileContent.byteLength),
+        }));
+        return { ...result, files };
+      } catch (_err) {
+        return undefined;
       }
     },
 
@@ -465,10 +500,12 @@ export function createBuildCache({ root, mode, virtualFiles, cacheFolder }: Buil
           );
           if (changed) return;
         }
-        const entry: _Entry = { key, reads: await hashReads(paths), result };
+        const head = serialize({ key, reads: await hashReads(paths) } satisfies _EntryHead);
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(head.length, 0);
         await mkdir(folder, { recursive: true });
         const temporary = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-        await writeFile(temporary, serialize(entry));
+        await writeFile(temporary, Buffer.concat([length, head, serialize(result)]));
         try {
           await rename(temporary, path);
         } catch (err) {
