@@ -42,6 +42,7 @@ import { getFrameScript } from '../frame/index.js';
 import type { HostInformation, Showcase, VirtualFile } from '../host/index.js';
 import { createRunSession, removeStaleRunFolders, type HostCopy, type RunSession } from '../host-copy/index.js';
 import { getFolder } from '../markdown/index.js';
+import { buildGroup } from './worker/index.js';
 import type { BuildWorkerCloseError, BuildWorkerData, BuildWorkerJob, BuildWorkerMessage, BuildWorkerOutcome, BuildWorkerRequest } from './worker/index.js';
 
 // #region Showcase frames
@@ -693,6 +694,58 @@ export function getLiveBuildWorkerCount(): number {
 }
 
 /**
+ * Represents what _runGroupsOnMain() needs
+ */
+interface _GroupsOnMainOptions {
+  /**
+   * The groups, in the order to build them (see getBuildGroups())
+   */
+  groups: readonly BuildGroup[];
+  /**
+   * Every showcase's job, by its index
+   */
+  jobs: ReadonlyMap<number, _Job>;
+  /**
+   * The custom showcase adapters loaded on the main thread, each one object for the run
+   */
+  custom: ReadonlyMap<string, ShowcaseAdapter>;
+  /**
+   * Stops the groups before the next build once aborted
+   */
+  signal: AbortSignal | undefined;
+  /**
+   * Hands a showcase's outcome on, as it comes
+   */
+  deliver: (index: number, outcome: BuildWorkerOutcome) => void;
+}
+
+/**
+ * Builds the groups on the main thread, one after another, as a build worker would (D1223, D1224): a built-in showcase adapter created for each group
+ * and closed at its end, so its parsed source files go with it, a custom one the run's own; each outcome delivered as it is, never copied
+ * @param options The groups, their jobs, and where their outcomes go
+ * @returns The errors of closing the built-in showcase adapters
+ */
+async function _runGroupsOnMain({ groups, jobs, custom, signal, deliver }: _GroupsOnMainOptions): Promise<BuildWorkerCloseError[]> {
+  const closeErrors: BuildWorkerCloseError[] = [];
+  for (const group of groups) {
+    if (signal?.aborted) break;
+    const own = custom.get(group.adapter);
+    closeErrors.push(
+      ...(await buildGroup({
+        name: group.adapter,
+        adapter: own ?? createShowcaseAdapter(group.adapter) ?? `Showcase adapter "${group.adapter}" is not available`,
+        close: own === undefined,
+        jobs: group.indices.map((index) => jobs.get(index)!),
+        isAborted: () => signal?.aborted === true,
+        build: (adapter, { request }) => adapter.build(request),
+        post: deliver,
+      })),
+    );
+  }
+  return closeErrors;
+}
+
+/**
  * Represents what _runBuildWorkers() needs
  */
 interface _BuildWorkersOptions {
@@ -999,10 +1052,10 @@ type _Settled =
 
 /**
  * Builds every showcase of a host repository with its showcase adapter, each with a scratch folder of its own inside one temporary folder per run
- * (removed afterwards), and adds the frame script to each showcase frame page. With one build worker (the default), every showcase is built on the
- * main thread, one at a time; with more, the showcases of showcase adapters declaring neither `hostCopy` nor `recorded` are built in build workers, by
- * whole groups (see getBuildGroupKey(), getBuildGroups()), the others on the main thread meanwhile, and what follows each build is done on the main
- * thread, in the showcases' order, so the outcome is the same. Custom showcase adapters are loaded again, so the run gets fresh showcase adapter
+ * (removed afterwards), and adds the frame script to each showcase frame page. The showcases of showcase adapters declaring neither `hostCopy` nor
+ * `recorded` are built by whole groups (see getBuildGroupKey(), getBuildGroups()), each built-in showcase adapter created for its group and closed
+ * at its end: with one build worker (the default), on the main thread, one group after another, then the others; with more, in build workers, the
+ * others on the main thread meanwhile. What follows each build is done on the main thread, in the showcases' order, so the outcome is the same. Custom showcase adapters are loaded again, so the run gets fresh showcase adapter
  * objects, each closed at its end (on the main thread, and in each build worker building their showcases). When a showcase adapter with showcases
  * to build uses the host copy, the host copy is synced first, before any build. A recording's failure is an error of its `runtime` check. A showcase
  * that doesn't build never stops the others. The files to watch are the custom showcase adapter modules, every showcase's included files (an
@@ -1262,87 +1315,89 @@ export async function buildShowcases({
       }
     };
 
-    if (workers <= 1) {
-      // One after another, on the main thread
-      for (const [index, showcase] of host.showcases.entries()) {
-        // An aborted run builds no further showcase
-        signal?.throwIfAborted();
-        const job = prepare(index, showcase);
-        finish(index, await settle(index, 'failure' in job ? job : (await lookUp(job)) ? await loadHit(job) : await buildOnMain(job)));
-      }
-    } else {
-      // Every showcase ready first; the outcomes, as they come, finished strictly in the showcases' order
-      const prepared = host.showcases.map((showcase, index) => prepare(index, showcase));
-      // A build is settled as soon as it is delivered; a hit is delivered as its job, its cached build result read only when its turn comes
-      const settled = new Map<number, Promise<_Settled | { hit: _Job }>>();
-      let next = 0;
-      let finishing = Promise.resolve();
-      const deliver = (index: number, outcome: _Outcome | { hit: _Job }) => {
-        const settling = 'hit' in outcome ? Promise.resolve(outcome) : settle(index, outcome);
-        // Its rejection is the finishing's, once its turn comes
-        settling.catch(() => undefined);
-        settled.set(index, settling);
-        finishing = finishing.then(async () => {
-          for (let ready = settled.get(next); ready; ready = settled.get(next)) {
-            settled.delete(next);
-            const index = next++;
-            const value = await ready;
-            finish(index, 'hit' in value ? await settle(index, await loadHit(value.hit)) : value);
-          }
-        });
-      };
-      const onMain: _Job[] = [];
-      const inWorkers: _Job[] = [];
-      // The build cache's lookups first, so only the misses are built
-      const hits = await Promise.all(prepared.map((job) => ('failure' in job ? false : lookUp(job))));
-      signal?.throwIfAborted();
-      for (const [index, job] of prepared.entries()) {
-        if ('failure' in job) deliver(index, job);
-        else if (hits[index]) deliver(index, { hit: job });
-        else if (job.adapter.hostCopy || job.adapter.recorded) onMain.push(job);
-        else inWorkers.push(job);
-      }
-
-      // The build workers' groups, their scratch folders made here, as on the main thread
-      const groups = getBuildGroups(
-        inWorkers.map(({ index, showcase }) => ({ index, adapter: showcase.adapter, key: getBuildGroupKey(absoluteRoot, showcase) })),
-      );
-      await Promise.all(inWorkers.map(({ request }) => mkdir(request.scratchFolder)));
-      const building = _runBuildWorkers({
-        count: workers,
-        groups,
-        jobs: new Map(
-          inWorkers.map(({ index, request: { root: _root, mode: _mode, project: _project, stack: _stack, hostVirtualFiles: _host, ...request } }) => [
-            index,
-            { index, request },
-          ]),
-        ),
-        module: workerModule,
-        data: {
-          root: absoluteRoot,
-          mode,
-          project,
-          stack: stack.name,
-          hostVirtualFiles: host.virtualFiles,
-          customShowcaseAdapters: Object.fromEntries([...custom.adapters.keys()].map((name) => [name, listed[name]])),
-        },
-        signal,
-        deliver,
-      });
-      // The main thread's own showcases meanwhile, one after another, stopping as the serial run does; the build workers are always waited for
-      const ownBuilds = (async () => {
-        for (const job of onMain) {
-          signal?.throwIfAborted();
-          deliver(job.index, await buildOnMain(job));
+    // Every showcase ready first; the outcomes, as they come, finished strictly in the showcases' order
+    const prepared = host.showcases.map((showcase, index) => prepare(index, showcase));
+    // A build is settled as soon as it is delivered; a hit is delivered as its job, its cached build result read only when its turn comes
+    const settled = new Map<number, Promise<_Settled | { hit: _Job }>>();
+    let next = 0;
+    let finishing = Promise.resolve();
+    const deliver = (index: number, outcome: _Outcome | { hit: _Job }) => {
+      const settling = 'hit' in outcome ? Promise.resolve(outcome) : settle(index, outcome);
+      // Its rejection is the finishing's, once its turn comes
+      settling.catch(() => undefined);
+      settled.set(index, settling);
+      finishing = finishing.then(async () => {
+        for (let ready = settled.get(next); ready; ready = settled.get(next)) {
+          settled.delete(next);
+          const index = next++;
+          const value = await ready;
+          finish(index, 'hit' in value ? await settle(index, await loadHit(value.hit)) : value);
         }
-      })();
-      const [own, built] = await Promise.allSettled([ownBuilds, building]);
-      // Every outcome is delivered by now
-      const [finished] = await Promise.allSettled([finishing]);
-      if (built.status === 'fulfilled') for (const { name, message } of built.value) if (!closeErrors.has(name)) closeErrors.set(name, message);
-      signal?.throwIfAborted();
-      for (const settled of [own, built, finished]) if (settled.status === 'rejected') throw settled.reason;
+      });
+    };
+    const onMain: _Job[] = [];
+    const inWorkers: _Job[] = [];
+    // The build cache's lookups first, so only the misses are built
+    const hits = await Promise.all(prepared.map((job) => ('failure' in job ? false : lookUp(job))));
+    signal?.throwIfAborted();
+    for (const [index, job] of prepared.entries()) {
+      if ('failure' in job) deliver(index, job);
+      else if (hits[index]) deliver(index, { hit: job });
+      else if (job.adapter.hostCopy || job.adapter.recorded) onMain.push(job);
+      else inWorkers.push(job);
     }
+
+    // The build workers' groups, their scratch folders made here, as on the main thread
+    const groups = getBuildGroups(
+      inWorkers.map(({ index, showcase }) => ({ index, adapter: showcase.adapter, key: getBuildGroupKey(absoluteRoot, showcase) })),
+    );
+    await Promise.all(inWorkers.map(({ request }) => mkdir(request.scratchFolder)));
+    // With one build worker, the groups are built on the main thread, each built-in showcase adapter for its group alone (D1223, D1224)
+    const building: Promise<BuildWorkerCloseError[]> =
+      workers <= 1
+        ? _runGroupsOnMain({
+            groups,
+            jobs: new Map(inWorkers.map((job) => [job.index, job])),
+            custom: custom.adapters,
+            signal,
+            deliver,
+          })
+        : _runBuildWorkers({
+            count: workers,
+            groups,
+            jobs: new Map(
+              inWorkers.map(({ index, request: { root: _root, mode: _mode, project: _project, stack: _stack, hostVirtualFiles: _host, ...request } }) => [
+                index,
+                { index, request },
+              ]),
+            ),
+            module: workerModule,
+            data: {
+              root: absoluteRoot,
+              mode,
+              project,
+              stack: stack.name,
+              hostVirtualFiles: host.virtualFiles,
+              customShowcaseAdapters: Object.fromEntries([...custom.adapters.keys()].map((name) => [name, listed[name]])),
+            },
+            signal,
+            deliver,
+          });
+    // The main thread's own showcases meanwhile (after the groups, with one build worker), one after another, stopping before each build; the
+    // build workers are always waited for
+    const ownBuilds = (async () => {
+      if (workers <= 1) await building.catch(() => undefined);
+      for (const job of onMain) {
+        signal?.throwIfAborted();
+        deliver(job.index, await buildOnMain(job));
+      }
+    })();
+    const [own, built] = await Promise.allSettled([ownBuilds, building]);
+    // Every outcome is delivered by now
+    const [finished] = await Promise.allSettled([finishing]);
+    if (built.status === 'fulfilled') for (const { name, message } of built.value) if (!closeErrors.has(name)) closeErrors.set(name, message);
+    signal?.throwIfAborted();
+    for (const settled of [own, built, finished]) if (settled.status === 'rejected') throw settled.reason;
     // Even when the showcase it aborted during was the last one, an aborted run rejects
     signal?.throwIfAborted();
     // Every cacheable showcase was looked up: the mode's entries the run didn't use go

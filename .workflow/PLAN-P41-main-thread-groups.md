@@ -1,8 +1,8 @@
 # _`P41`_ The main thread's builds by group
 
-approved 2026-12-25 (option chosen: "Approve and commit (Rec.)"), with _`S22`_'s re-approval, without a zero-context review
+implemented 2026-12-25 (option chosen: "Approve and commit (Rec.)"); approved 2026-12-25 (option chosen: "Approve and commit (Rec.)"), with _`S22`_'s re-approval, without a zero-context review
 
-Fulfils the heap spike after _`P40`_ (2026-12-25, `./.temp/spike-heap-floor/FINDINGS.md`), option 1 (the user: "1: Release per group on main (Rec.)").
+Fulfils the heap spike after _`P40`_ (2026-12-25, `./.temp/spike-heap-floor/FINDINGS.md`, deleted 2026-12-25 once recorded here), option 1 (the user: "1: Release per group on main (Rec.)").
 
 Background:
 
@@ -14,6 +14,7 @@ Decisions:
 - _`D1223`_ (`live`; changes _`D1141`_ (SPEC-S22-build-performance.md): "with `1`, every showcase is built on the main thread, one after another, as before", _`D1151`_ and _`D1169`_ (PLAN-P38-build-performance.md): the main thread's run-long sharing; P41 Q1, option chosen: "As build workers would (Rec.)"): **With 1 build worker, the main thread builds the showcases a build worker would take group by group** (`getBuildGroups()`, largest first, as the build workers' queue), each built-in showcase adapter created for its group and closed at its end, so a group's parsed source files go with it; a custom showcase adapter keeps its one object for the run, as in each build worker. The showcases whose showcase adapter declares `hostCopy` or `recorded` are built on the main thread as today (_`D1165`_ (SPEC-S22-build-performance.md)), after the groups, in document order. What follows a build is still finished in the showcases' order, so a run's outcome is unchanged. Rejected: grouping only the `ts`, `react` and `angular` showcase adapters (a schedule split three ways); always building in a build worker (changes _`D1141`_ further, and every test building on the main thread with something injected).
 - _`D1224`_ (`live`; refines _`D1223`_; P41 Q2, option chosen: "One scheduler for both (Rec.)"): **`workers: 1` goes through the build workers' path**: the build cache's lookups first, the outcomes delivered and finished in the showcases' order (`deliver()`, `finishing`), and the groups run in-process on the main thread by a group runner mirroring `runBuildWorker()` (a built-in showcase adapter per group, closed at its end, its close error once), posting nothing and copying nothing (`copyBuildResult()` is only for a structured clone). The serial loop goes. An aborted run stops before each build, as now (_`D1009`_ (PLAN-P31-serve-runs.md), _`D1172`_ (PLAN-P38-build-performance.md)). Rejected: keeping the serial loop, walking the showcases in group order (the in-order finishing done twice).
 - _`D1225`_ (`live`; refines _`D1223`_; P41 Q3, option chosen: "Live peak + 1.5 GB run (Rec.)"): **Proof on the spike's copy of blox**: a cold `serve` with 1 build worker under the default heap limit, its live heap's highest (expected about the largest group's files, against 2128 MB); one under 1.5 GB, which must get through; and one `build`, its output compared file by file with `c73390b`'s (`./.temp/spike-heap-floor/baseline-c73390b/`).
+  - Evidence, 2026-12-25 (the spike's folder, deleted 2026-12-25 with the user's yes, `p41.sh`; the same blox copy and runs as the spike, this segment's code): a cold `serve` with 1 build worker served after 515 s, its live heap at most 345 MB (2128 MB before), its peak heap 1385 MB (2456 MB), its peak RSS 2105 MB (3478 MB); under 1.5 GB it served (it ran out of heap before), its peak heap 891 MB, its live heap at most 463 MB; a cold `build` took 357 s, its live heap at most 368 MB (1985 MB), its peak heap 1537 MB (3021 MB), its peak RSS 2367 MB (5020 MB), its output identical to `c73390b`'s, file by file.
 
 Steps:
 
@@ -24,4 +25,6 @@ Steps:
 
 Open points:
 
-- None yet.
+- None.
+
+Implementation notes (2026-12-25): `buildGroup()` (`src/showcases/worker/`) is the per-group build both the build workers and the main thread's `_runGroupsOnMain()` use; no existing test asserted the serial order, so none changed. A built-in showcase adapter's object per group is tested on `buildGroup()` with a fake showcase adapter, and the order on the main thread with a scratch host's custom showcase adapters (`integration`).

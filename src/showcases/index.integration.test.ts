@@ -379,14 +379,15 @@ describe('showcases (integration)', () => {
 
   describe('Build workers', () => {
     // Builds fixtures with two build workers, running the compiled build worker module from the compiled showroom (`inject('appDir')`, D1168 in
-    // .workflow/PLAN-P38-build-performance.md), against the serial run's outcome; and scratch host repositories whose custom showcase adapters
+    // .workflow/PLAN-P38-build-performance.md), against the outcome with one, built by group on the main thread (D1223, D1224 in
+    // .workflow/PLAN-P41-main-thread-groups.md); and scratch host repositories whose custom showcase adapters
     // report the thread they build in, return a result that can't be cloned, fail to close, or hold a build until a file exists (as a build worker
     // shares no `globalThis` with the test), so an abort lands at a known point.
 
     const workerModule = () => getBuildWorkerModule(inject('appDir'));
 
     for (const name of ['showcase-frames', 'showcase-ts', 'showcase-angular']) {
-      it(`Builds the ${name} fixture with two build workers as the serial run does`, { timeout: 180000 }, async () => {
+      it(`Builds the ${name} fixture with two build workers as with one`, { timeout: 180000 }, async () => {
         const serial = await _build(name);
         const parallel = await _build(name, { workers: 2, workerModule: workerModule() });
         expect(_entries(parallel)).toEqual(_entries(serial));
@@ -464,6 +465,55 @@ describe('showcases (integration)', () => {
         // Its factory ran on the main thread and in the build worker, and both failed to close
         expect(issues).toEqual([{ severity: 'error', message: 'Showcase adapter "thread" failed to close: nope' }]);
         expect(getLiveBuildWorkerCount()).toBe(0);
+      } finally {
+        await scratch.remove();
+      }
+    });
+
+    it("Builds by group on the main thread with one build worker, largest first, finishing in the showcases' order", async () => {
+      // D1223, D1224 (.workflow/PLAN-P41-main-thread-groups.md): the groups of a build worker, built in-process; a custom showcase adapter is one
+      // object for the run, closed at its end. Each records what happens to it in a log at the root.
+      const scratch = await createScratchFolder('groups-');
+      try {
+        const adapter = (name: string) =>
+          [
+            "import { appendFileSync } from 'node:fs';",
+            "import { join } from 'node:path';",
+            "import { threadId } from 'node:worker_threads';",
+            `const log = (root, line) => appendFileSync(join(root, 'log.txt'), line + '\\n');`,
+            'export default () => {',
+            '  let root;',
+            '  return {',
+            '    validate: () => ({ options: {}, errors: [] }),',
+            '    build: async (request) => {',
+            '      root = request.root;',
+            `      log(root, '${name} ' + request.showcase.entry);`,
+            "      return { page: 'index.html', files: [{ path: 'index.html', content: String(threadId) }], reads: [request.showcase.entry] };",
+            '    },',
+            `    close: () => root && log(root, 'close ${name}'),`,
+            '  };',
+            '};',
+          ].join('\n');
+        const options = await _scratchHost(
+          scratch.path,
+          "# Groups\n\n[1](b1.txt 'showcase=beta')\n\n[2](a1.txt 'showcase=alpha')\n\n[3](b2.txt 'showcase=beta')\n\n[4](a2.txt 'showcase=alpha')\n\n[5](a3.txt 'showcase=alpha')\n",
+          { alpha: adapter('alpha'), beta: adapter('beta') },
+          { 'a1.txt': '', 'a2.txt': '', 'a3.txt': '', 'b1.txt': '', 'b2.txt': '' },
+        );
+        const { frames, errors } = await buildShowcases({ ...options, workers: 1 });
+        expect(errors.size).toBe(0);
+        expect((await readFile(join(scratch.path, 'log.txt'), 'utf8')).split('\n').filter(Boolean)).toEqual([
+          'alpha a1.txt',
+          'alpha a2.txt',
+          'alpha a3.txt',
+          'beta b1.txt',
+          'beta b2.txt',
+          'close alpha',
+          'close beta',
+        ]);
+        expect([...frames.keys()]).toEqual(['README.md#1', 'README.md#2', 'README.md#3', 'README.md#4', 'README.md#5']);
+        // Built on the main thread
+        expect((frames.get('README.md#1')!.files.at(-1)!.content as string).endsWith(`</script>${threadId}`)).toBe(true);
       } finally {
         await scratch.remove();
       }

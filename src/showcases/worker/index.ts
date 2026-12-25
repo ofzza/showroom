@@ -136,6 +136,86 @@ export function copyBuildResult(result: unknown): unknown {
 
 // #endregion
 
+// #region Groups
+
+/**
+ * Represents the options of buildGroup()
+ */
+export interface BuildGroupOptions<TJob extends { index: number }> {
+  /**
+   * Name of the group's showcase adapter
+   */
+  name: string;
+  /**
+   * The showcase adapter, or why it isn't available (each showcase then fails with it)
+   */
+  adapter: ShowcaseAdapter | string;
+  /**
+   * True to close the showcase adapter at the group's end: a built-in one, created for the group, so its parsed source files go with it (D1169,
+   * D1223); a custom one lives for the run
+   */
+  close: boolean;
+  /**
+   * The group's showcases, in order
+   */
+  jobs: readonly TJob[];
+  /**
+   * Checks if the run is aborted, before each showcase's build
+   */
+  isAborted: () => boolean;
+  /**
+   * Builds one showcase with the showcase adapter
+   */
+  build: (adapter: ShowcaseAdapter, job: TJob) => Promise<unknown>;
+  /**
+   * Hands a showcase's outcome on
+   */
+  post: (index: number, outcome: { result: unknown } | { error: string }) => void;
+}
+
+/**
+ * Builds a group's showcases with one showcase adapter, one after another, stopping before the next once the run is aborted, and closes a built-in
+ * showcase adapter at the end, whatever happened: a build worker's way, and the main thread's with one build worker (D1224)
+ * @param options The group, its showcase adapter, and how to build and hand on
+ * @returns The error of closing the showcase adapter, if any
+ */
+export async function buildGroup<TJob extends { index: number }>({
+  name,
+  adapter,
+  close,
+  jobs,
+  isAborted,
+  build,
+  post,
+}: BuildGroupOptions<TJob>): Promise<BuildWorkerCloseError[]> {
+  const closeErrors: BuildWorkerCloseError[] = [];
+  try {
+    for (const job of jobs) {
+      if (isAborted()) break;
+      if (typeof adapter === 'string') {
+        post(job.index, { error: adapter });
+        continue;
+      }
+      try {
+        post(job.index, { result: await build(adapter, job) });
+      } catch (err) {
+        post(job.index, { error: (err as Error)?.message ?? String(err) });
+      }
+    }
+  } finally {
+    if (close && typeof adapter !== 'string') {
+      try {
+        await adapter.close?.();
+      } catch (err) {
+        closeErrors.push({ name, message: (err as Error)?.message ?? String(err) });
+      }
+    }
+  }
+  return closeErrors;
+}
+
+// #endregion
+
 // #region Build worker
 
 /**
@@ -185,33 +265,20 @@ export function runBuildWorker(port: BuildWorkerPort, data: BuildWorkerData): vo
    * @param jobs The showcases
    */
   const build = async (name: string, jobs: BuildWorkerJob[]): Promise<void> => {
-    const closeErrors: BuildWorkerCloseError[] = [];
     const isCustom = name in data.customShowcaseAdapters;
-    const adapter = isCustom ? await getCustom(name) : (createShowcaseAdapter(name) ?? `Showcase adapter "${name}" is not available`);
-    try {
-      for (const { index, request } of jobs) {
-        if (aborted) break;
-        if (typeof adapter === 'string') {
-          post(index, { error: adapter });
-          continue;
-        }
-        try {
-          const { root, mode, project, stack, hostVirtualFiles } = data;
-          post(index, { result: copyBuildResult(await adapter.build({ ...request, root, mode, project, stack, hostVirtualFiles: [...hostVirtualFiles] })) });
-        } catch (err) {
-          post(index, { error: (err as Error)?.message ?? String(err) });
-        }
-      }
-    } finally {
-      if (!isCustom && typeof adapter !== 'string') {
-        try {
-          await adapter.close?.();
-        } catch (err) {
-          closeErrors.push({ name, message: (err as Error)?.message ?? String(err) });
-        }
-      }
-      port.postMessage({ type: 'group-done', closeErrors });
-    }
+    const closeErrors = await buildGroup({
+      name,
+      adapter: isCustom ? await getCustom(name) : (createShowcaseAdapter(name) ?? `Showcase adapter "${name}" is not available`),
+      close: !isCustom,
+      jobs,
+      isAborted: () => aborted,
+      build: async (adapter, { request }) => {
+        const { root, mode, project, stack, hostVirtualFiles } = data;
+        return copyBuildResult(await adapter.build({ ...request, root, mode, project, stack, hostVirtualFiles: [...hostVirtualFiles] }));
+      },
+      post,
+    });
+    port.postMessage({ type: 'group-done', closeErrors });
   };
 
   /**

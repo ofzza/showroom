@@ -1,13 +1,13 @@
 /**
- * Tests of the build worker: copying build results so they can be posted, and runBuildWorker() run in-process with a fake port, on a scratch host
- * repository's custom showcase adapters
+ * Tests of the build worker: copying build results so they can be posted, building a group with one showcase adapter (shared with the main thread),
+ * and runBuildWorker() run in-process with a fake port, on a scratch host repository's custom showcase adapters
  */
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createScratchFolder, createTestProject, type ScratchFolder } from '../../testing/index.js';
-import { copyBuildResult, runBuildWorker, type BuildWorkerJob, type BuildWorkerMessage, type BuildWorkerRequest } from './index.js';
+import { buildGroup, copyBuildResult, runBuildWorker, type BuildWorkerJob, type BuildWorkerMessage, type BuildWorkerRequest } from './index.js';
 
 describe('showcases/worker', () => {
   // copyBuildResult() on hand-written results; runBuildWorker() given a fake port, whose postMessage() clones as a real one does (structuredClone()),
@@ -51,6 +51,80 @@ describe('showcases/worker', () => {
       for (const result of [undefined, null, 'page', 3, ['index.html']]) expect(copyBuildResult(result)).toEqual(result);
       expect(copyBuildResult({ files: 'index.html' })).toEqual({ files: 'index.html' });
       expect(copyBuildResult({ files: [null, 'a'] })).toEqual({ files: [null, 'a'] });
+    });
+  });
+
+  describe('buildGroup()', () => {
+    // A group built with one showcase adapter, as a build worker and the main thread with one build worker do (D1223, D1224 in
+    // .workflow/PLAN-P41-main-thread-groups.md), with a fake showcase adapter recording what happens to it, in order.
+
+    /**
+     * Makes a fake showcase adapter recording its builds and its closing
+     * @param events Where it records them
+     * @param fail Index of a showcase whose build throws
+     * @returns The showcase adapter
+     */
+    const fake = (events: string[], fail?: number) => ({
+      name: 'fake',
+      validate: () => ({ errors: [], warnings: [] }),
+      build: async ({ index }: { index: number }) => {
+        events.push(`build ${index}`);
+        if (index === fail) throw new Error(`fails ${index}`);
+        return { index };
+      },
+      close: async () => void events.push('close'),
+    });
+
+    /**
+     * Builds a group with a fake showcase adapter
+     * @param options What differs from the defaults: closing it, the aborting, the showcase adapter or why there is none
+     * @returns What happened, in order, and the close errors
+     */
+    const run = async ({ close = true, abortAfter, adapter }: { close?: boolean; abortAfter?: number; adapter?: (events: string[]) => unknown } = {}) => {
+      const events: string[] = [];
+      const closeErrors = await buildGroup({
+        name: 'fake',
+        adapter: (adapter?.(events) ?? fake(events, 1)) as never,
+        close,
+        jobs: [{ index: 0 }, { index: 1 }, { index: 2 }],
+        isAborted: () => abortAfter !== undefined && events.filter((event) => event.startsWith('post')).length > abortAfter,
+        build: (built, job) => built.build(job as never),
+        post: (index, outcome) => void events.push(`post ${index} ${'error' in outcome ? outcome.error : JSON.stringify(outcome.result)}`),
+      });
+      return { events, closeErrors };
+    };
+
+    it('Builds the showcases in order, posting each outcome, and closes the showcase adapter after the last', async () => {
+      expect(await run()).toEqual({
+        events: ['build 0', 'post 0 {"index":0}', 'build 1', 'post 1 fails 1', 'build 2', 'post 2 {"index":2}', 'close'],
+        closeErrors: [],
+      });
+    });
+
+    it('Leaves a custom showcase adapter open, as it lives for the run', async () => {
+      expect((await run({ close: false })).events).not.toContain('close');
+    });
+
+    it('Stops before the next showcase once aborted, closing the showcase adapter still', async () => {
+      expect((await run({ abortAfter: 0 })).events).toEqual(['build 0', 'post 0 {"index":0}', 'close']);
+    });
+
+    it('Returns the error of closing the showcase adapter', async () => {
+      const failing = (events: string[]) => ({
+        ...fake(events),
+        close: async () => {
+          throw new Error('cannot close');
+        },
+      });
+      expect((await run({ adapter: failing })).closeErrors).toEqual([{ name: 'fake', message: 'cannot close' }]);
+    });
+
+    it('Fails every showcase with why there is no showcase adapter', async () => {
+      expect((await run({ adapter: () => 'Showcase adapter "fake" is not available' })).events).toEqual([
+        'post 0 Showcase adapter "fake" is not available',
+        'post 1 Showcase adapter "fake" is not available',
+        'post 2 Showcase adapter "fake" is not available',
+      ]);
     });
   });
 

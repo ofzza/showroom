@@ -381,7 +381,7 @@ None (_`D61`_).
 
 ## The main thread's builds by group
 
-- _`P41`_ The main thread's builds by group (approved 2026-12-25): with 1 build worker, the main thread builds the showcases group by group, each built-in showcase adapter closed at its group's end, so its parsed source files go (the heap spike after _`P40`_). [See The main thread's builds by group](./PLAN-P41-main-thread-groups.md)
+- _`P41`_ The main thread's builds by group (implemented 2026-12-25): with 1 build worker, the main thread builds the showcases group by group, each built-in showcase adapter closed at its group's end, so its parsed source files go (the heap spike after _`P40`_). [See The main thread's builds by group](./PLAN-P41-main-thread-groups.md)
 
 ## Known open issues
 
