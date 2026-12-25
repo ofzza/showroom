@@ -3,8 +3,8 @@
 ## Next session: start here
 
 - **Current:** _`P41`_ (the main thread's builds by group) implemented and committed 2026-12-25, after _`P40`_ and the heap spike. **Next:** nothing planned; the earlier next steps below still stand.
-- **Stage:** implementation of _`P39`_ (Temporary folders and `serve`'s memory, [PLAN-P39-temporary-folders-and-serve-memory.md](./PLAN-P39-temporary-folders-and-serve-memory.md)), approved 2026-12-24 after its zero-context review (`./.workflow/.temp/review-p39/REVIEW.md`), with _`S15`_ and _`S22`_ re-approved. Before it: _`P38`_ (build performance) implemented 2026-12-24 (`2fb27ae`, pushed; the fix `a8e2f4f`, not pushed); its build matrix and heap investigation are in `./.workflow/.temp/bench-p38/` and `./.workflow/.temp/spike-serve-heap/FINDINGS.md`.
-- **Next free:** _`D1226`_, _`S23`_, _`P42`_, _`O161`_, _`L27`_, _`R88`_, _`H1`_, _`K36`_
+- **Stage:** implementation; _`P39`_, _`P40`_ and _`P41`_ (temporary folders, `serve`'s and `build`'s memory) implemented and committed 2026-12-24 to 2026-12-25 (_`P39`_ pushed; `ac75062`, `c73390b`, `88e4cf7`, `06b9ef2` not pushed). Sharing parsed source files across groups dropped (_`D1226`_ in PLAN-P41-main-thread-groups.md).
+- **Next free:** _`D1227`_, _`S23`_, _`P42`_, _`O161`_, _`L27`_, _`R88`_, _`H1`_, _`K36`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -15,9 +15,6 @@
 
 ## Waiting on me
 
-- The working-files folders listed below (`spike-angular-compile/`, `bench-blox/`), and `bench-p38/`, `bench-p39/`, `spike-serve-heap/`, were found missing from `./.workflow/.temp/` on 2026-12-25, not deleted by this session; the user to say whether that was deliberate.
-- `./.workflow/.temp/spike-angular-compile/`: the performance spikes (2026-12-23) and _`P38`_'s measurements (its baseline output, `dist-p38.4`, `run-p38.4.sh`), kept for a re-run of _`P38.4`_'s cold builds on a quiet machine; ask before deleting it.
-- `./.workflow/.temp/bench-blox/`: the blox benchmark (2026-12-23; its script, logs and a 1.1 GB copy of `../blox`), for the user's performance discussion; ask before deleting it.
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 
@@ -596,3 +593,6 @@
 - 2026-12-25: Heap fix chosen (option chosen: "1: Release per group on main (Rec.)"); _`P41`_ drafted, Q1–Q3 settled as recommended ("As build workers would (Rec.)", "One scheduler for both (Rec.)", "Live peak + 1.5 GB run (Rec.)"): _`D1223`_–_`D1225`_; _`S22`_ revised (_`R87`_).
 - 2026-12-25: _`P41`_ approved and _`S22`_ re-approved (option chosen: "Approve and commit (Rec.)"), without a zero-context review.
 - 2026-12-25: _`P41`_ implemented and committed (option chosen: "Approve and commit (Rec.)"): `npm run ci` green; on blox with 1 build worker, `serve`'s live heap 345 MB (from 2128 MB), `build`'s 368 MB (from 1985 MB), output identical. `./.workflow/.temp/spike-heap-floor/` deleted with the user's yes ("Delete it all (Rec.)").
+- 2026-12-25: Stop and report: the session state still listed `spike-angular-compile/` and `bench-blox/` as kept, and this session reported the seven working folders as found missing; the previous session had deleted them at 08:40 UTC with the user's yes ("Psmush and delete the proposed working directories", after it listed `bench-p38/`, `bench-blox/`, `spike-serve-heap/`, `spike-angular-compile/`, `review-p39/`, `bench-p39/`, `scratch/`) without updating the session state. Nothing else changed. The user chose "Fix STATE.md, resume (Rec.)".
+- 2026-12-25: Sharing parsed source files across groups (the heap spike's option 3) discussed: estimated under 100–200 MB and a few percent of a cold run after _`P41`_; go-ahead for a CPU profile spike first (option chosen: "Profile first (Rec.)").
+- 2026-12-25: CPU profile spike run on a copy of blox (a cold `build`, 350 s: parsing and binding 4.8 %, repeated parses 4.0 s); sharing parsed source files across groups dropped (option chosen: "Drop it, with evidence (Rec.)"): _`D1226`_; `./.workflow/.temp/spike-cpu-profile/` deleted once recorded.
