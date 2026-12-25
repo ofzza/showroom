@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { check, type CheckOptions } from './check/index.js';
 import { escapeControlCharacters, formatIssues, formatTrustPrompt } from './check/internal/index.js';
-import { clearBuildCache } from '../build-cache/index.js';
+import { clearCache } from '../build-cache/index.js';
 import { isValidEnvironmentName } from '../processes/index.js';
 
 export { check } from './check/index.js';
@@ -62,12 +62,17 @@ Options:
  */
 export const CACHE_USAGE = `Usage: showroom cache clear [options]
 
-Empties the build cache, which keeps built showcases between runs, in the user's
-cache folder: the host repository's, or every host repository's.
+Empties the build cache, which keeps built showcases between runs, in showroom's
+cache folder (SHOWROOM_CACHE_DIR, or the user's cache folder): the host
+repository's, or every host repository's. Also removes the run folders that
+killed or crashed processes left, and the build caches of deleted host
+repositories.
 
 Options:
   --root <dir>     Root of the host repository (default: the current directory)
-  --all            Empties every host repository's build cache
+  --all            Empties every host repository's build cache, and also removes
+                   every run folder not known to be in use and the temporary
+                   folders earlier versions left in the OS temp folder
   --help           Shows this help
 `;
 
@@ -215,7 +220,8 @@ const _CACHE_OPTIONS: readonly string[] = ['root', 'all', 'help'];
 
 /**
  * Runs `showroom cache clear`: empties the build cache of the host repository `--root` names (the current directory by default), or, with `--all`,
- * every host repository's; it needs no `showroom.json`
+ * every host repository's, and removes stale run folders and deleted host repositories' build caches, with `--all` more (see clearCache()); it needs
+ * no `showroom.json`
  * @param rest The positionals after `cache`
  * @param values Options given
  * @param output Output streams to write to
@@ -239,8 +245,8 @@ async function _runCache(rest: string[], values: ReturnType<typeof _parse>['valu
     output.stderr(`--root and --all can't be given together\n\n${CACHE_USAGE}`);
     return 1;
   }
-  const folder = await clearBuildCache(values.all ? { all: true } : { root: resolve(values.root ?? '.') });
-  output.stdout(`Emptied the build cache: ${escapeControlCharacters(folder, false)}\n`);
+  const lines = await clearCache(values.all ? { all: true } : { root: resolve(values.root ?? '.') });
+  output.stdout(lines.map((line) => `${escapeControlCharacters(line, false)}\n`).join(''));
   return 0;
 }
 

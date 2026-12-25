@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type { ShowcaseBuildRequest } from '../adapters/showcase/index.js';
 import type { Showcase, VirtualFile } from '../host/index.js';
@@ -13,6 +14,10 @@ import {
   BUILD_CACHE_FOLDER,
   CACHED_SHOWCASE_ADAPTERS,
   clearBuildCache,
+  clearCache,
+  removeDeletedRootCaches,
+  ROOT_FILE,
+  writeBuildCacheRoot,
   createBuildCache,
   getBuildCacheFolder,
   getBuildCacheRequest,
@@ -141,6 +146,61 @@ describe('build-cache', () => {
       expect(await readdir(getBuildCacheRoot(cacheFolder))).toEqual([b.slice(getBuildCacheRoot(cacheFolder).length + 1)]);
       expect(await clearBuildCache({ all: true, cacheFolder })).toBe(getBuildCacheRoot(cacheFolder));
       expect(await readdir(cacheFolder)).toEqual([]);
+    });
+
+    it("Records a host repository's root and machine before its first entry, and keeps the first record", async () => {
+      // D1199, D1206 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md)
+      await _settle();
+      const run = createBuildCache({ root, mode: 'production', virtualFiles: [], cacheFolder });
+      await run.store(await run.lookup(_request(root)), _result());
+      const folder = getBuildCacheFolder(root, cacheFolder);
+      expect((await readdir(folder)).sort()).toEqual(['production', ROOT_FILE]);
+      expect(JSON.parse(await readFile(join(folder, ROOT_FILE), 'utf8'))).toEqual({ root, host: hostname() });
+      await writeFile(join(folder, ROOT_FILE), '{"root":"/kept","host":"kept"}');
+      await writeBuildCacheRoot(root, cacheFolder);
+      expect(await readFile(join(folder, ROOT_FILE), 'utf8')).toBe('{"root":"/kept","host":"kept"}');
+    });
+
+    it("Removes the build caches of this machine's deleted host repositories, and keeps every other", async () => {
+      const record = async (name: string, recorded: object | null) => {
+        const folder = join(getBuildCacheRoot(cacheFolder), name);
+        await mkdir(join(folder, 'production'), { recursive: true });
+        if (recorded) await writeFile(join(folder, ROOT_FILE), JSON.stringify(recorded));
+        return folder;
+      };
+      await writeFile(join(scratch.path, 'file'), '');
+      const gone = await record('gone', { root: join(scratch.path, 'gone'), host: 'here' });
+      const file = await record('file', { root: join(scratch.path, 'file'), host: 'here' });
+      const under = await record('under', { root: join(scratch.path, 'file', 'below'), host: 'here' });
+      await record('alive', { root, host: 'here' });
+      await record('other', { root: join(scratch.path, 'gone'), host: 'there' });
+      await record('unrecorded', null);
+      expect((await removeDeletedRootCaches({ cacheFolder, host: 'here' })).sort()).toEqual([file, gone, under].sort());
+      expect((await readdir(getBuildCacheRoot(cacheFolder))).sort()).toEqual(['alive', 'other', 'unrecorded']);
+      expect(await removeDeletedRootCaches({ cacheFolder: join(scratch.path, 'missing'), host: 'here' })).toEqual([]);
+    });
+
+    it('Clears the cache folder: a line for the build cache emptied, and one for each kind of thing removed', async () => {
+      const identity = { pid: 1, start: null, host: 'here', boot: null };
+      const judge = { identity, isAlive: () => false, getStart: () => null };
+      await mkdir(join(getBuildCacheRoot(cacheFolder), 'gone'), { recursive: true });
+      await writeFile(join(getBuildCacheRoot(cacheFolder), 'gone', ROOT_FILE), JSON.stringify({ root: join(scratch.path, 'gone'), host: 'here' }));
+      await mkdir(join(cacheFolder, 'run-abc123'));
+      await writeFile(join(cacheFolder, 'run-abc123', 'owner.json'), JSON.stringify({ ...identity, pid: 7 }));
+      expect(await clearCache({ root, cacheFolder, ...judge })).toEqual([
+        `Emptied the build cache: ${getBuildCacheFolder(root, cacheFolder)}`,
+        'Removed the build caches of 1 deleted host repository',
+        `Removed 1 stale run folder from ${cacheFolder}`,
+      ]);
+      expect(await clearCache({ root, cacheFolder, ...judge })).toEqual([`Emptied the build cache: ${getBuildCacheFolder(root, cacheFolder)}`]);
+      const leftovers = join(scratch.path, 'tmp');
+      await mkdir(join(leftovers, 'showroom-abc123'), { recursive: true });
+      await mkdir(join(cacheFolder, 'run-noown1'));
+      expect(await clearCache({ all: true, cacheFolder, ...judge, leftovers: { tmpFolder: leftovers, platform: 'win32' } })).toEqual([
+        `Emptied the build cache: ${getBuildCacheRoot(cacheFolder)}`,
+        `Removed 1 stale run folder from ${cacheFolder}`,
+        `Removed 1 temporary folder of earlier versions from ${leftovers}`,
+      ]);
     });
   });
 

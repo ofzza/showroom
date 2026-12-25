@@ -3,9 +3,10 @@
  * lines, recording output under its caps, and running Node.js scripts under the limits
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { hostname } from 'node:os';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createScratchFolder, type ScratchFolder } from '../testing/index.js';
@@ -14,6 +15,11 @@ import {
   cleanUpSync,
   createPathReplacer,
   getCacheFolder,
+  getCacheFolderProblem,
+  getProcessIdentity,
+  getProcessStart,
+  isProcessAlive,
+  OWNER_FILE,
   getLiveProcessCount,
   getRunEnvironment,
   isValidCommandName,
@@ -45,7 +51,12 @@ describe('processes', () => {
   // scripts given with `-e`, under short time limits.
 
   describe('Cache folder', () => {
-    // Tests where the user's cache folder is, by platform, on given environments and home folders.
+    // Tests where `showroom`'s cache folder is, by platform and SHOWROOM_CACHE_DIR, on given environments and home folders; its refusal inside a
+    // host repository and the process identity owner files record, in a scratch folder and on hand-written `/proc` files.
+
+    let scratch: ScratchFolder;
+    beforeEach(async () => (scratch = await createScratchFolder('cache-folder-')));
+    afterEach(() => scratch.remove());
 
     it("Uses XDG_CACHE_HOME, else each platform's own cache folder", () => {
       expect(getCacheFolder({ XDG_CACHE_HOME: '/x/cache' }, 'linux', '/home/u')).toBe(join('/x/cache', 'showroom'));
@@ -53,6 +64,44 @@ describe('processes', () => {
       expect(getCacheFolder({}, 'linux', '/home/u')).toBe(join('/home/u', '.cache', 'showroom'));
       expect(getCacheFolder({}, 'darwin', '/Users/u')).toBe(join('/Users/u', 'Library', 'Caches', 'showroom'));
       expect(getCacheFolder({ LOCALAPPDATA: '/c/local' }, 'win32', '/c/u')).toBe(join('/c/local', 'showroom'));
+    });
+
+    it('Uses SHOWROOM_CACHE_DIR over all of them, absolute or relative to the working folder when first read', () => {
+      // D1191, D1201 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md); the environments are given, so a developer's own setting never counts
+      expect(getCacheFolder({ SHOWROOM_CACHE_DIR: '/s/cache', XDG_CACHE_HOME: '/x/cache' }, 'linux', '/home/u')).toBe(resolve('/s/cache'));
+      const relative = getCacheFolder({ SHOWROOM_CACHE_DIR: 'my-cache' }, 'linux', '/home/u');
+      expect(relative).toBe(resolve('my-cache'));
+      // Resolved once: the same value gives the same folder after the working folder changes
+      const previous = process.cwd();
+      process.chdir(scratch.path);
+      try {
+        expect(getCacheFolder({ SHOWROOM_CACHE_DIR: 'my-cache' }, 'linux', '/home/u')).toBe(relative);
+      } finally {
+        process.chdir(previous);
+      }
+    });
+
+    it('Refuses a SHOWROOM_CACHE_DIR inside the host repository, by real path, and nothing else', async () => {
+      const root = join(scratch.path, 'host');
+      await mkdir(join(root, 'docs'), { recursive: true });
+      await symlink(join(root, 'docs'), join(scratch.path, 'link'));
+      expect(await getCacheFolderProblem(root, {})).toBeUndefined();
+      expect(await getCacheFolderProblem(root, { SHOWROOM_CACHE_DIR: join(scratch.path, 'cache') })).toBeUndefined();
+      expect(await getCacheFolderProblem(root, { SHOWROOM_CACHE_DIR: `${root}-cache` })).toBeUndefined();
+      for (const inside of [root, join(root, 'not', 'yet'), join(scratch.path, 'link', 'cache')]) {
+        expect(await getCacheFolderProblem(root, { SHOWROOM_CACHE_DIR: inside })).toMatch(/\(SHOWROOM_CACHE_DIR\) is inside the host repository/);
+      }
+    });
+
+    it("Gives this process's identity, and a process's start time read after its command's closing parenthesis", () => {
+      const stat = (command: string) => `4242 (${command}) S ${Array.from({ length: 18 }, (_, index) => index + 1).join(' ')} 987654 rest`;
+      const read = (path: string) => (path === '/proc/self/stat' ? stat('node) (x') : path === '/proc/sys/kernel/random/boot_id' ? 'boot-1\n' : undefined);
+      expect(getProcessStart('self', read)).toBe('987654');
+      expect(getProcessStart(1, read)).toBeNull();
+      expect(getProcessIdentity(read)).toEqual({ pid: process.pid, start: '987654', host: hostname(), boot: 'boot-1' });
+      expect(getProcessIdentity(() => undefined)).toMatchObject({ start: null, boot: null });
+      expect(isProcessAlive(process.pid)).toBe(true);
+      expect(isProcessAlive(2147483646)).toBe(false);
     });
   });
 
@@ -270,9 +319,15 @@ describe('processes', () => {
       expect(getRegisteredRunFolders()).toContain(folder);
       const other = runProcess({ executable: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: scratch.path, env: {}, timeLimit: 30000 });
       await new Promise((resolve) => setTimeout(resolve, 200));
+      // A run folder registered with its owner file to keep is emptied but for it (D1200, D1214)
+      const owned = join(scratch.path, 'owned-folder');
+      await mkdir(join(owned, 'vite'), { recursive: true });
+      await writeFile(join(owned, OWNER_FILE), '{}');
+      registerRunFolder(owned, OWNER_FILE);
       cleanUpSync();
       expect((await other).recording.signal).toBe('SIGKILL');
       expect(existsSync(folder)).toBe(false);
+      expect(readdirSync(owned)).toEqual([OWNER_FILE]);
       expect(getRegisteredRunFolders()).not.toContain(folder);
       expect(getLiveProcessCount()).toBe(0);
     });

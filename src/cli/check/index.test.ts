@@ -34,6 +34,28 @@ describe('cli/check', () => {
     expect(BUILT_IN_DOCUMENTATION).not.toContain('LICENSE');
   });
 
+  describe('Cache folder', () => {
+    // A SHOWROOM_CACHE_DIR inside the host repository is refused before anything is read or made (D1201, D1215 in
+    // .workflow/PLAN-P39-temporary-folders-and-serve-memory.md), on the minimal fixture with the variable set for the test.
+
+    it('Fails with an error when SHOWROOM_CACHE_DIR is inside the host repository, and passes when it is outside', async () => {
+      const previous = process.env.SHOWROOM_CACHE_DIR;
+      const root = _fixture('minimal');
+      try {
+        process.env.SHOWROOM_CACHE_DIR = join(root, '.cache');
+        const refused = await check(root);
+        expect(refused.passed).toBe(false);
+        expect(refused.host).toBeUndefined();
+        expect(refused.issues).toEqual([{ severity: 'error', message: expect.stringContaining('(SHOWROOM_CACHE_DIR) is inside the host repository') }]);
+        process.env.SHOWROOM_CACHE_DIR = join(dirname(root), 'outside-cache');
+        expect((await check(root)).passed).toBe(true);
+      } finally {
+        if (previous === undefined) delete process.env.SHOWROOM_CACHE_DIR;
+        else process.env.SHOWROOM_CACHE_DIR = previous;
+      }
+    });
+  });
+
   describe('Defaults', () => {
     // The minimal fixture, configured with nothing but the stack.
 

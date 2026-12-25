@@ -7,7 +7,6 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Ignore } from 'ignore';
 import { createServer, type ViteDevServer } from 'vite';
@@ -17,13 +16,13 @@ import type { CliOutput } from '../index.js';
 import type { ShownHostInformation, ShownShowcase } from '../../app/host/index.js';
 import { readConfiguration } from '../../configuration/index.js';
 import { createRunSession, type RunSession } from '../../host-copy/index.js';
-import { registerRunFolder, unregisterRunFolder } from '../../processes/index.js';
 import type { HostInformation } from '../../host/index.js';
 import {
   buildShowcases,
   getBuildShowcasesIssues,
   getBuildWorkerModule,
   isShowcaseFrameDiskFile,
+  sweepCacheFolder,
   type BuildShowcasesOptions,
   type BuildShowcasesResult,
   type ShowcaseFrame,
@@ -532,12 +531,12 @@ export function createReadyHandler(
 }
 
 /**
- * Gets the folders of source maps (see BuildShowcasesOptions' `mapsFolder`) that no showcase frame served refers to, which can be removed
+ * Gets the folders of showcase frames' files (see BuildShowcasesOptions' `framesFolder`) that no showcase frame served refers to, which can be removed
  * @param folders Absolute paths of the folders made so far, and not removed
  * @param frames The showcase frames served
  * @returns The folders no file of theirs is kept in
  */
-export function getUnusedMapsFolders(folders: Iterable<string>, frames: ReadonlyMap<string, ShowcaseFrame>): string[] {
+export function getUnusedFramesFolders(folders: Iterable<string>, frames: ReadonlyMap<string, ShowcaseFrame>): string[] {
   const disk = [...frames.values()].flatMap(({ files }) => files.filter(isShowcaseFrameDiskFile).map((file) => file.disk));
   return [...folders].filter((folder) => !disk.some((path) => path.startsWith(`${folder}${sep}`)));
 }
@@ -732,33 +731,30 @@ export async function serve({
     if (trusted) output.stderr(getTrustNotices(loaded, await _getLoadedModules(root)));
     return asked ? result : { ...result, issues: [...result.issues, ...getRestartWarnings(result)] };
   };
-  // One run session for the whole session, keeping the host copy and the showcases' own folders across runs
+  // The cache folder's stale run folders and deleted host repositories' build caches go, in the background (D1209)
+  void sweepCacheFolder();
+  // One run session for the whole session, keeping the host copy and the showcases' own folders across runs, and holding Vite's cache and each
+  // run's showcase frames, removed on exit, also by the command line's clean-up, as Vite's own `SIGTERM` listener may exit the process before the
+  // `finally` below removes it (D1182)
   const session = createRunSession({ passEnv });
-  // Vite's cache and each run's source maps live in a fresh folder of its own, removed on exit, also by the command line's clean-up, as Vite's own
-  // `SIGTERM` listener may exit the process before the `finally` below removes it
-  const cacheDir = await mkdtemp(join(tmpdir(), 'showroom-'));
-  registerRunFolder(cacheDir);
-  const removeCacheDir = async () => {
-    await rm(cacheDir, { recursive: true, force: true });
-    unregisterRunFolder(cacheDir);
-  };
-  // Each run's source maps go into a folder of its own, removed once no showcase frame served refers to it
-  const mapsFolders = new Set<string>();
+  const cacheDir = await session.getOwnFolder('vite');
+  // Each run's showcase frames go into a folder of their own, removed once no showcase frame served refers to it (D1187)
+  const framesFolders = new Set<string>();
   const settle = (frames: ReadonlyMap<string, ShowcaseFrame>) => {
-    for (const folder of getUnusedMapsFolders(mapsFolders, frames)) {
-      mapsFolders.delete(folder);
-      void rm(folder, { recursive: true, force: true });
+    for (const folder of getUnusedFramesFolders(framesFolders, frames)) {
+      framesFolders.delete(folder);
+      void rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     }
   };
   const build = async (host: HostInformation, signal?: AbortSignal) => {
-    // An aborted run makes nothing; a maps folder made is registered before anything throws, so the run's settling removes it
+    // An aborted run makes nothing; a frames folder made is registered before anything throws, so the run's settling removes it
     signal?.throwIfAborted();
-    const mapsFolder = await mkdtemp(join(cacheDir, 'maps-'));
-    mapsFolders.add(mapsFolder);
+    const framesFolder = await mkdtemp(join(await session.getOwnFolder('frames'), 'run-'));
+    framesFolders.add(framesFolder);
     return _buildShowcases(root, host, {
       trust: trusted,
       session,
-      mapsFolder,
+      framesFolder,
       outDir,
       mermaidDir,
       signal,
@@ -772,7 +768,6 @@ export async function serve({
     built = await runBuild(first.host, build, new Map());
     settle(built.frames);
   } catch (err) {
-    await removeCacheDir();
     await session.dispose();
     throw err;
   }
@@ -869,7 +864,6 @@ export async function serve({
   } finally {
     await watcher?.close();
     await server?.close();
-    await removeCacheDir();
     await session.dispose();
   }
 }

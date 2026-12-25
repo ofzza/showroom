@@ -14,7 +14,9 @@ import { findAngular } from '../adapters/showcase/angular/compile/index.js';
 import { findTsConfig, findTypeScript, readPackageJson, resolvePackage } from '../adapters/showcase/ts/typecheck/index.js';
 import type { VirtualFile } from '../host/index.js';
 import { getFolder } from '../markdown/index.js';
-import { getCacheFolder } from '../processes/index.js';
+import { removeStaleRunFolders, removeTemporaryLeftovers, type RemoveStaleRunFoldersOptions } from '../host-copy/index.js';
+import { getCacheFolder, getShowroomVersion as getOwnVersion } from '../processes/index.js';
+import { hostname } from 'node:os';
 
 // #region Folders
 
@@ -41,6 +43,96 @@ export function getBuildCacheRoot(cacheFolder: string = getCacheFolder()): strin
  */
 export function getBuildCacheFolder(root: string, cacheFolder: string = getCacheFolder()): string {
   return join(getBuildCacheRoot(cacheFolder), createHash('sha256').update(resolve(root)).digest('hex').slice(0, 16));
+}
+
+/**
+ * Name of the file in a host repository's build cache folder recording its root and the machine (D1199), written before its first entry
+ */
+export const ROOT_FILE = 'root.json';
+
+/**
+ * Writes a host repository's build cache folder's root file, if it has none yet
+ * @param root Absolute path of the host repository's root
+ * @param cacheFolder `showroom`'s cache folder (see getCacheFolder())
+ */
+export async function writeBuildCacheRoot(root: string, cacheFolder: string = getCacheFolder()): Promise<void> {
+  const folder = getBuildCacheFolder(root, cacheFolder);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, ROOT_FILE), JSON.stringify({ root: resolve(root), host: hostname() }), { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EEXIST') throw err;
+  });
+}
+
+/**
+ * Removes the build caches of deleted host repositories (D1199, D1206): each host repository's folder whose root file names this machine and a root
+ * that is gone (`ENOENT`, `ENOTDIR`) or isn't a folder; any other error, a folder without a root file, or another machine's, is kept
+ * @param options `showroom`'s cache folder, and this machine's host name
+ * @returns The absolute paths of the folders removed
+ */
+export async function removeDeletedRootCaches({ cacheFolder = getCacheFolder(), host = hostname() }: { cacheFolder?: string; host?: string } = {}): Promise<
+  string[]
+> {
+  const removed: string[] = [];
+  const builds = getBuildCacheRoot(cacheFolder);
+  for (const name of await readdir(builds).catch(() => [] as string[])) {
+    const folder = join(builds, name);
+    let recorded: { root?: unknown; host?: unknown };
+    try {
+      recorded = JSON.parse(await readFile(join(folder, ROOT_FILE), 'utf8')) as typeof recorded;
+    } catch (_err) {
+      continue;
+    }
+    if (typeof recorded.root !== 'string' || recorded.host !== host) continue;
+    const gone = await stat(recorded.root).then(
+      (stats) => !stats.isDirectory(),
+      (err: NodeJS.ErrnoException) => err.code === 'ENOENT' || err.code === 'ENOTDIR',
+    );
+    if (!gone) continue;
+    try {
+      await rm(folder, { recursive: true, force: true, maxRetries: 3 });
+      removed.push(folder);
+    } catch (_err) {
+      // Left for the next sweep
+    }
+  }
+  return removed;
+}
+
+/**
+ * Represents the options of clearing `showroom`'s cache folder (`showroom cache clear`)
+ */
+export type ClearCacheOptions = ({ root: string; all?: false } | { all: true }) &
+  Omit<RemoveStaleRunFoldersOptions, 'all' | 'cacheFolder'> & {
+    /**
+     * `showroom`'s cache folder; the current one if not given (see getCacheFolder())
+     */
+    cacheFolder?: string;
+    /**
+     * The OS temp folder, the user's id and the platform, for the leftovers of earlier versions (see removeTemporaryLeftovers())
+     */
+    leftovers?: Parameters<typeof removeTemporaryLeftovers>[0];
+  };
+
+/**
+ * Clears `showroom`'s cache folder: empties the build cache of a host repository, or with `all` every host repository's; removes the stale run
+ * folders (see removeStaleRunFolders()), and the build caches of deleted host repositories (see removeDeletedRootCaches()); with `all`, also every
+ * run folder not known to be alive and the OS temp folder's leftovers of earlier versions (see removeTemporaryLeftovers())
+ * @param options What to clear, and where
+ * @returns A line for each kind of thing removed
+ */
+export async function clearCache(options: ClearCacheOptions): Promise<string[]> {
+  const { cacheFolder = getCacheFolder(), leftovers, ...judge } = options;
+  const lines = [`Emptied the build cache: ${await clearBuildCache(options.all ? { all: true, cacheFolder } : { root: options.root, cacheFolder })}`];
+  const deleted = options.all ? [] : await removeDeletedRootCaches({ cacheFolder, ...(judge.identity ? { host: judge.identity.host } : {}) });
+  if (deleted.length) lines.push(`Removed the build caches of ${deleted.length} deleted host ${deleted.length === 1 ? 'repository' : 'repositories'}`);
+  const runs = await removeStaleRunFolders({ ...judge, cacheFolder, all: options.all === true });
+  if (runs.length) lines.push(`Removed ${runs.length} stale run ${runs.length === 1 ? 'folder' : 'folders'} from ${cacheFolder}`);
+  if (options.all) {
+    const removed = await removeTemporaryLeftovers(leftovers);
+    if (removed.length)
+      lines.push(`Removed ${removed.length} temporary ${removed.length === 1 ? 'folder' : 'folders'} of earlier versions from ${dirname(removed[0])}`);
+  }
+  return lines;
 }
 
 /**
@@ -183,8 +275,7 @@ export function getShowroomBuildHash(): Promise<string> {
  * @returns The version, or an empty string if it can't be read
  */
 export function getShowroomVersion(): string {
-  const version = readPackageJson(fileURLToPath(new URL('../../', import.meta.url)))?.version;
-  return typeof version === 'string' ? version : '';
+  return getOwnVersion();
 }
 
 /**
@@ -363,6 +454,8 @@ const _ENTRY_EXTENSION = '.entry';
  */
 export function createBuildCache({ root, mode, virtualFiles, cacheFolder }: BuildCacheOptions): BuildCache {
   const folder = join(getBuildCacheFolder(root, cacheFolder), mode);
+  let rootWritten: Promise<void> | undefined;
+  const writeRoot = () => (rootWritten ??= writeBuildCacheRoot(root, cacheFolder));
   const started = Date.now();
   const used = new Set<string>();
   const hashes = new Map<string, Promise<string | null>>();
@@ -504,6 +597,7 @@ export function createBuildCache({ root, mode, virtualFiles, cacheFolder }: Buil
         const length = Buffer.alloc(4);
         length.writeUInt32BE(head.length, 0);
         await mkdir(folder, { recursive: true });
+        await writeRoot();
         const temporary = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
         await writeFile(temporary, Buffer.concat([length, head, serialize(result)]));
         try {

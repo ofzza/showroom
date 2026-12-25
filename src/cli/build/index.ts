@@ -3,8 +3,8 @@
  * by main() with a dynamic `import()`, so library users and `showroom check` never load Vite, and not re-exported.
  */
 
-import { lstat, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
+
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { build as viteBuild, type InlineConfig } from 'vite';
 import { checkHost, type CheckOptions } from '../check/index.js';
@@ -12,7 +12,7 @@ import { escapeControlCharacters, formatIssues, resolveOutputFolder, SILENCED_WA
 import type { CliOutput } from '../index.js';
 import { readConfiguration } from '../../configuration/index.js';
 import { createRunSession } from '../../host-copy/index.js';
-import { buildShowcases, getBuildShowcasesIssues, getBuildWorkerModule } from '../../showcases/index.js';
+import { buildShowcases, getBuildShowcasesIssues, getBuildWorkerModule, sweepCacheFolder } from '../../showcases/index.js';
 import {
   getAppDir,
   getShownHostInformation,
@@ -220,11 +220,12 @@ export async function build({
     return 1;
   }
 
-  // Build every showcase, leaving the output folder untouched if any fails; build warnings are written, and fail nothing
+  // Build every showcase, leaving the output folder untouched if any fails; build warnings are written, and fail nothing. The run session holds
+  // Vite's cache too, so it is disposed of last, once Vite's build is done (D1204); the cache folder is swept meanwhile (D1209)
+  void sweepCacheFolder();
   const session = createRunSession({ passEnv });
-  let showcases: Awaited<ReturnType<typeof buildShowcases>>;
   try {
-    showcases = await buildShowcases({
+    const showcases = await buildShowcases({
       root,
       host: result.host,
       configuration,
@@ -236,43 +237,41 @@ export async function build({
       workerModule: getBuildWorkerModule(appDir),
       cache,
     });
+    const issues = getBuildShowcasesIssues(showcases);
+    output.stderr(formatIssues(issues));
+    if (issues.some((issue) => issue.severity === 'error')) {
+      return 1;
+    }
+    const host = getShownHostInformation(result.host, { ...showcases, trusted: result.trusted }, await getTabFileHashes(root, result.host));
+    // Only the showcase frames a view loads are emitted: a showcase shown by its markdown or source alone was built and checked, and that's all
+    const loaded = new Set(result.host.showcases.filter(({ views }) => loadsShowcaseFrame(views)).map(({ id }) => id));
+    const frames = new Map([...showcases.frames].filter(([id]) => loaded.has(id)));
+
+    // Build, with Vite's cache in the run folder
+    try {
+      const cacheDir = await session.getOwnFolder('vite');
+      const onMermaidMissing = (message: string) => output.stderr(formatIssues([{ severity: 'warning', message }]));
+      await viteBuild(
+        getBuildConfiguration({
+          appDir,
+          mermaidDir,
+          onMermaidMissing,
+          cacheDir,
+          hostRoot: root,
+          getHost: () => host,
+          getFrames: () => frames,
+          outDir: outputFolder.path,
+        }),
+      );
+      await writeFile(join(outputFolder.path, OUTPUT_FOLDER_MARKER), OUTPUT_FOLDER_MARKER_CONTENT);
+      output.stdout(`Built the showroom of ${escapeControlCharacters(host.project.name, false)} into ${escapeControlCharacters(outputFolder.path, false)}\n`);
+      return 0;
+    } catch (err) {
+      output.stderr(`error: ${escapeControlCharacters((err as Error).message, true)}\n`);
+      return 1;
+    }
   } finally {
     await session.dispose();
-  }
-  const issues = getBuildShowcasesIssues(showcases);
-  output.stderr(formatIssues(issues));
-  if (issues.some((issue) => issue.severity === 'error')) {
-    return 1;
-  }
-  const host = getShownHostInformation(result.host, { ...showcases, trusted: result.trusted }, await getTabFileHashes(root, result.host));
-  // Only the showcase frames a view loads are emitted: a showcase shown by its markdown or source alone was built and checked, and that's all
-  const loaded = new Set(result.host.showcases.filter(({ views }) => loadsShowcaseFrame(views)).map(({ id }) => id));
-  const frames = new Map([...showcases.frames].filter(([id]) => loaded.has(id)));
-
-  // Build, with Vite's cache in a fresh folder of its own, removed afterwards
-  const cacheDir = await mkdtemp(join(tmpdir(), 'showroom-'));
-  try {
-    const onMermaidMissing = (message: string) => output.stderr(formatIssues([{ severity: 'warning', message }]));
-    await viteBuild(
-      getBuildConfiguration({
-        appDir,
-        mermaidDir,
-        onMermaidMissing,
-        cacheDir,
-        hostRoot: root,
-        getHost: () => host,
-        getFrames: () => frames,
-        outDir: outputFolder.path,
-      }),
-    );
-    await writeFile(join(outputFolder.path, OUTPUT_FOLDER_MARKER), OUTPUT_FOLDER_MARKER_CONTENT);
-    output.stdout(`Built the showroom of ${escapeControlCharacters(host.project.name, false)} into ${escapeControlCharacters(outputFolder.path, false)}\n`);
-    return 0;
-  } catch (err) {
-    output.stderr(`error: ${escapeControlCharacters((err as Error).message, true)}\n`);
-    return 1;
-  } finally {
-    await rm(cacheDir, { recursive: true, force: true });
   }
 }
 

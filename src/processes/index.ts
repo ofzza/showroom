@@ -6,9 +6,10 @@
  */
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { accessSync, constants, realpathSync, rmSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { accessSync, constants, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
+import { homedir, hostname } from 'node:os';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { pathToFileURL } from 'node:url';
 import type { ShowcaseConsoleLine, ShowcaseRecording, ShowcaseRun } from '../adapters/showcase/index.js';
@@ -47,19 +48,152 @@ const _OUTPUT_END_WAIT = 1000;
 const _CACHE_NAME = 'showroom';
 
 /**
- * Gets `showroom`'s folder in the user's cache folder, which only the user can write to: `$XDG_CACHE_HOME/showroom` when set, else
- * `~/.cache/showroom` on Linux, `~/Library/Caches/showroom` on macOS, `%LOCALAPPDATA%\showroom` on Windows
+ * Name of the environment variable overriding `showroom`'s cache folder (D1191): absolute, or relative to the working folder when first read
+ */
+export const CACHE_FOLDER_VARIABLE = 'SHOWROOM_CACHE_DIR';
+
+/**
+ * The value of CACHE_FOLDER_VARIABLE last read, and the absolute path it was resolved to then, so a later change of the working folder never moves
+ * the cache folder
+ */
+let _override: { value: string; path: string } | undefined;
+
+/**
+ * Gets `showroom`'s cache folder: `$SHOWROOM_CACHE_DIR` when set (see CACHE_FOLDER_VARIABLE), else its folder in the user's cache folder, which only
+ * the user can write to: `$XDG_CACHE_HOME/showroom` when set, else `~/.cache/showroom` on Linux, `~/Library/Caches/showroom` on macOS,
+ * `%LOCALAPPDATA%\showroom` on Windows
  * @param env The environment variables
  * @param platform The platform
  * @param home The user's home folder
  * @returns The absolute path of the folder (which may not exist yet)
  */
 export function getCacheFolder(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): string {
+  const value = env[CACHE_FOLDER_VARIABLE];
+  if (value) {
+    if (_override?.value !== value) _override = { value, path: resolve(value) };
+    return _override.path;
+  }
   const xdg = env.XDG_CACHE_HOME;
   if (xdg && isAbsolute(xdg)) return join(xdg, _CACHE_NAME);
   if (platform === 'darwin') return join(home, 'Library', 'Caches', _CACHE_NAME);
   if (platform === 'win32') return join(env.LOCALAPPDATA && isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : join(home, 'AppData', 'Local'), _CACHE_NAME);
   return join(home, '.cache', _CACHE_NAME);
+}
+
+/**
+ * Gets the real path of a path that may not exist yet: its nearest existing folder's real path, with the rest of it appended
+ * @param path An absolute path
+ * @returns The real path
+ */
+async function _getRealPath(path: string): Promise<string> {
+  const rest: string[] = [];
+  for (let current = path; ; current = dirname(current)) {
+    try {
+      return join(await realpath(current), ...rest.reverse());
+    } catch (_err) {
+      if (dirname(current) === current) return path;
+      rest.push(basename(current));
+    }
+  }
+}
+
+/**
+ * Checks the cache folder `SHOWROOM_CACHE_DIR` sets against a host repository (D1201): one inside it, by real path, is refused, as `serve` would
+ * see its own writes as changes and the host copy would copy itself
+ * @param root Absolute path of the host repository's root
+ * @param env The environment variables
+ * @returns The problem, if any
+ */
+export async function getCacheFolderProblem(root: string, env: NodeJS.ProcessEnv = process.env): Promise<string | undefined> {
+  if (!env[CACHE_FOLDER_VARIABLE]) return undefined;
+  const folder = await _getRealPath(getCacheFolder(env));
+  const realRoot = await _getRealPath(resolve(root));
+  if (folder !== realRoot && !folder.startsWith(realRoot.endsWith(sep) ? realRoot : realRoot + sep)) return undefined;
+  return `The cache folder ${folder} (${CACHE_FOLDER_VARIABLE}) is inside the host repository: set it to a folder outside it`;
+}
+
+/**
+ * Name of the owner file at the root of every run folder (D1183)
+ */
+export const OWNER_FILE = 'owner.json';
+
+/**
+ * Represents a process as an owner file records it: its PID, its start time (Linux only), the machine's host name and boot id (Linux only)
+ */
+export interface ProcessIdentity {
+  pid: number;
+  /**
+   * The process's start, in clock ticks since boot, as `/proc/<pid>/stat` gives it; null where there is no `/proc`
+   */
+  start: string | null;
+  host: string;
+  /**
+   * The machine's boot id; null where there is no `/proc`
+   */
+  boot: string | null;
+}
+
+/**
+ * Reads a file of `/proc`, on Linux only
+ * @param path Absolute path of the file
+ * @returns Its text, or undefined where there is no `/proc` or it can't be read
+ */
+export function readProcFile(path: string): string | undefined {
+  if (process.platform !== 'linux') return undefined;
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (_err) {
+    return undefined;
+  }
+}
+
+/**
+ * Gets a process's start time from `/proc/<pid>/stat`: its 22nd field, in clock ticks since boot, read after the command's closing parenthesis (the
+ * command may hold spaces and parentheses)
+ * @param pid The process's PID, or `self`
+ * @param read Reads a file of `/proc` (see readProcFile())
+ * @returns The start time, or null if it can't be read
+ */
+export function getProcessStart(pid: number | 'self', read: (path: string) => string | undefined = readProcFile): string | null {
+  const stat = read(`/proc/${pid}/stat`);
+  if (stat === undefined) return null;
+  return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+}
+
+/**
+ * Gets this process's identity, as its run folders' owner files record it
+ * @param read Reads a file of `/proc` (see readProcFile())
+ * @returns The identity
+ */
+export function getProcessIdentity(read: (path: string) => string | undefined = readProcFile): ProcessIdentity {
+  return { pid: process.pid, start: getProcessStart('self', read), host: hostname(), boot: read('/proc/sys/kernel/random/boot_id')?.trim() || null };
+}
+
+/**
+ * Gets `showroom`'s own version, from its `package.json`
+ * @returns The version, or an empty string if it can't be read
+ */
+export function getShowroomVersion(): string {
+  try {
+    const version = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version;
+    return typeof version === 'string' ? version : '';
+  } catch (_err) {
+    return '';
+  }
+}
+
+/**
+ * Checks if a process is alive: signalling it with 0 succeeds, or fails only for want of permission
+ * @param pid The process's PID
+ * @returns True if it is alive
+ */
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 // #endregion
@@ -509,7 +643,7 @@ const _live = new Set<ChildProcess>();
 /**
  * The folders to remove when the command line is stopped or exits: run folders, and `serve`'s cache folder (see registerRunFolder())
  */
-const _folders = new Set<string>();
+const _folders = new Map<string, string | undefined>();
 
 /**
  * Kills a process's whole process group, at once, ignoring a group that is gone: on POSIX, by its group (the process leads it); on Windows, with
@@ -552,12 +686,35 @@ export function getLiveProcessCount(): number {
 }
 
 /**
- * Registers a folder to remove when the command line is stopped or exits (see cleanUpSync()): a run folder, or any other temporary folder the
- * command line must not leave behind, as `serve`'s cache folder, which a dev server's own `SIGTERM` listener may exit before `serve` removes
+ * Registers a folder to remove when the command line is stopped or exits (see cleanUpSync()): a run folder, which a dev server's own `SIGTERM`
+ * listener may exit before `serve` removes it
  * @param folder Absolute path of the folder
+ * @param keep Name of a file in it to keep, with the folder (a run folder's owner file, while Vite may still write into it, D1200, D1214)
  */
-export function registerRunFolder(folder: string): void {
-  _folders.add(folder);
+export function registerRunFolder(folder: string, keep?: string): void {
+  _folders.set(folder, keep);
+}
+
+/**
+ * Empties a folder but for one file, synchronously, leaving what can't be removed
+ * @param folder Absolute path of the folder
+ * @param keep Name of the file to keep
+ */
+function _emptyFolderSync(folder: string, keep: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch (_err) {
+    return;
+  }
+  for (const name of names) {
+    if (name === keep) continue;
+    try {
+      rmSync(join(folder, name), { recursive: true, force: true, maxRetries: 3 });
+    } catch (_err) {
+      // Left for the next sweep
+    }
+  }
 }
 
 /**
@@ -565,7 +722,7 @@ export function registerRunFolder(folder: string): void {
  * @returns Their absolute paths
  */
 export function getRegisteredRunFolders(): string[] {
-  return [..._folders];
+  return [..._folders.keys()];
 }
 
 /**
@@ -582,11 +739,15 @@ export function unregisterRunFolder(folder: string): void {
  */
 export function cleanUpSync(): void {
   killProcessGroups();
-  for (const folder of _folders) {
+  for (const [folder, keep] of _folders) {
+    if (keep !== undefined) {
+      _emptyFolderSync(folder, keep);
+      continue;
+    }
     try {
-      rmSync(folder, { recursive: true, force: true });
+      rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
     } catch (_err) {
-      // Left behind, as a crash would leave it
+      // Left behind, as a crash would leave it, for the next sweep
     }
   }
   _folders.clear();

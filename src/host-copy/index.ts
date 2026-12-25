@@ -8,15 +8,21 @@
 import ignore, { type Ignore } from 'ignore';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ShowcaseHostCopy, ShowcaseHostCopyContent, ShowcaseRun, ShowcaseRunOptions } from '../adapters/showcase/index.js';
 import {
   BUILD_TIME_LIMIT,
   createPathReplacer,
   getCacheFolder,
+  getProcessIdentity,
+  getProcessStart,
   getRunEnvironment,
+  getShowroomVersion,
+  isProcessAlive,
+  OWNER_FILE,
+  type ProcessIdentity,
   registerRunFolder,
   resolveCommand,
   RUN_TIME_LIMIT,
@@ -365,9 +371,16 @@ export interface ShowcaseRunContext extends RunContext {
 }
 
 /**
- * Represents a run session: the run folder of one command, made when first needed, in the user's cache folder (`copy/`, the host copy; `tmp/`, the
- * processes' `TMPDIR`; `data/`, their `XDG_DATA_HOME`; `showcases/`, a folder of each showcase's own), kept across `serve`'s runs, and removed by
- * dispose()
+ * Names of the run folder's folders of `showroom`'s own (D1210): Vite's cache folder (`vite`), `buildShowcases()`' scratch folders (`scratch`), and
+ * `serve`'s showcase frames (`frames`)
+ */
+export type RunFolderName = 'vite' | 'scratch' | 'frames';
+
+/**
+ * Represents a run session: the run folder of one command, made when first needed, in `showroom`'s cache folder (see getCacheFolder()), holding
+ * its owner file (see OWNER_FILE) and the stop files, and, each made when first needed, `copy/`, the host copy; `tmp/`, the processes' `TMPDIR`;
+ * `data/`, their `XDG_DATA_HOME`; `showcases/`, a folder of each showcase's own; and the folders of `showroom`'s own (see RunFolderName); kept
+ * across `serve`'s runs, and removed by dispose()
  */
 export interface RunSession {
   /**
@@ -375,6 +388,13 @@ export interface RunSession {
    * @returns Its absolute path
    */
   getFolder(): Promise<string>;
+  /**
+   * Gets one of the run folder's folders of `showroom`'s own, made if it isn't yet; once Vite's (`vite`) is handed out, dispose() and the command
+   * line's clean-up leave the run folder's owner file, as Vite may still write into it after it is closed (D1200, D1214)
+   * @param name The folder's name
+   * @returns Its absolute path
+   */
+  getOwnFolder(name: RunFolderName): Promise<string>;
   /**
    * Gets a showcase's own folder, made if it isn't yet, kept across `serve`'s runs
    * @param id The showcase's id
@@ -404,7 +424,8 @@ export interface RunSession {
    */
   run(command: string, args: readonly string[], options: ShowcaseRunOptions, context: Omit<RunContext, 'folder'>): Promise<ShowcaseRun>;
   /**
-   * Removes the run folder, with everything in it
+   * Removes the run folder, with everything in it, but its owner file once Vite's folder was handed out (see getOwnFolder()), which goes with the
+   * run folder at the next sweep (see removeStaleRunFolders())
    * @returns Resolves once removed
    */
   dispose(): Promise<void>;
@@ -436,16 +457,24 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
   let folder: Promise<string> | undefined;
   let copy: Promise<HostCopy> | undefined;
   const showcaseFolders = new Map<string, Promise<string>>();
+  // True once Vite's folder is handed out: the owner file then stays when the run folder is removed
+  let keepOwner = false;
 
   const getFolder = (): Promise<string> =>
     (folder ??= (async () => {
       await mkdir(cacheFolder, { recursive: true, mode: 0o700 });
-      const made = await mkdtemp(join(cacheFolder, 'run-'));
+      const made = await mkdtemp(join(cacheFolder, RUN_FOLDER_PREFIX));
       registerRunFolder(made);
+      // The owner file first, so the folder is never judged by its age (D1183)
+      await writeFile(join(made, OWNER_FILE), JSON.stringify({ ...getProcessIdentity(), version: getShowroomVersion() }));
       for (const [name, content] of Object.entries(STOP_FILES)) await writeFile(join(made, name), content);
-      for (const name of ['copy', 'tmp', 'data', 'showcases']) await mkdir(join(made, name));
       return made;
     })());
+  const getSubfolder = async (name: string): Promise<string> => {
+    const path = join(await getFolder(), name);
+    await mkdir(path, { recursive: true });
+    return path;
+  };
 
   /**
    * Runs a command, resolved from the `PATH` outside the root and the host copy, in a folder, under its phase's limits
@@ -475,6 +504,7 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
     if (stop?.aborted) throw new Error('run(): the run was stopped');
     const made = await getFolder();
     const copyRoot = join(made, 'copy');
+    for (const name of ['tmp', 'data']) await mkdir(join(made, name), { recursive: true });
     const executable =
       command === 'node'
         ? process.execPath
@@ -503,6 +533,14 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
 
   return {
     getFolder,
+    getOwnFolder: async (name) => {
+      const path = await getSubfolder(name);
+      if (name === 'vite' && !keepOwner) {
+        keepOwner = true;
+        registerRunFolder(dirname(path), OWNER_FILE);
+      }
+      return path;
+    },
     getShowcaseFolder: (id) => {
       if (!showcaseFolders.has(id)) {
         const name = createHash('sha256').update(id).digest('hex').slice(0, 16);
@@ -517,7 +555,7 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
       }
       return showcaseFolders.get(id)!;
     },
-    getHostCopy: (root) => (copy ??= getFolder().then((made) => new HostCopy(root, join(made, 'copy')))),
+    getHostCopy: (root) => (copy ??= getSubfolder('copy').then((path) => new HostCopy(root, path))),
     createShowcaseHostCopy: (hostCopy, { root, folder: documentationFolder, names, signal }) => ({
       root: hostCopy.folder,
       run: async (command, args, options) => {
@@ -536,11 +574,149 @@ export function createRunSession({ cacheFolder = getCacheFolder(), passEnv = [] 
       folder = undefined;
       copy = undefined;
       showcaseFolders.clear();
+      const keep = keepOwner;
+      keepOwner = false;
       if (made === undefined) return;
-      await rm(made, { recursive: true, force: true });
+      await (keep ? _emptyFolder(made, OWNER_FILE) : _remove(made));
       unregisterRunFolder(made);
     },
   };
+}
+
+/**
+ * Prefix of the run folders' names in `showroom`'s cache folder, followed by `mkdtemp`'s six characters
+ */
+export const RUN_FOLDER_PREFIX = 'run-';
+
+/**
+ * Removes a folder, with everything in it, retrying while something writes into it meanwhile; one that can't be removed is left for the next sweep
+ * (D1206)
+ * @param path Absolute path of the folder
+ * @returns True if it is gone
+ */
+async function _remove(path: string): Promise<boolean> {
+  try {
+    await rm(path, { recursive: true, force: true, maxRetries: 3 });
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
+/**
+ * Empties a folder but for one file, leaving what can't be removed
+ * @param folder Absolute path of the folder
+ * @param keep Name of the file to keep
+ */
+async function _emptyFolder(folder: string, keep: string): Promise<void> {
+  const names = await readdir(folder).catch(() => [] as string[]);
+  for (const name of names) if (name !== keep) await _remove(join(folder, name));
+}
+
+/**
+ * Reads a run folder's owner file
+ * @param folder Absolute path of the run folder
+ * @returns The owner it records, or undefined if it has none, or it isn't valid
+ */
+async function _readOwner(folder: string): Promise<ProcessIdentity | undefined> {
+  try {
+    const value = JSON.parse(await readFile(join(folder, OWNER_FILE), 'utf8')) as Record<string, unknown>;
+    const { pid, start, host, boot } = value;
+    if (!Number.isInteger(pid) || (pid as number) <= 0 || typeof host !== 'string') return undefined;
+    if ((start !== null && typeof start !== 'string') || (boot !== null && typeof boot !== 'string')) return undefined;
+    return { pid: pid as number, start, host, boot };
+  } catch (_err) {
+    return undefined;
+  }
+}
+
+/**
+ * Matches the names of the temporary folders earlier versions made in the OS temp folder (D1184, D1196, D1211): `showroom-`, `showroom-showcases-`,
+ * `showroom-run-`, and before the rename `tsshowcase-`, each followed by `mkdtemp`'s six characters
+ */
+export const TEMPORARY_LEFTOVER_PATTERN = /^(showroom|tsshowcase)-(showcases-|run-)?[A-Za-z0-9]{6}$/;
+
+/**
+ * Removes the temporary folders earlier versions left in the OS temp folder (`showroom cache clear --all`, D1184): folders named as they named them
+ * (see TEMPORARY_LEFTOVER_PATTERN), the user's own (but on Windows, where a folder has no owner's id, D1211), never followed through a link
+ * @param options The temporary folder, the user's id, and the platform
+ * @returns The absolute paths of the folders removed
+ */
+export async function removeTemporaryLeftovers({
+  tmpFolder = tmpdir(),
+  uid = process.getuid?.(),
+  platform = process.platform,
+}: { tmpFolder?: string; uid?: number; platform?: NodeJS.Platform } = {}): Promise<string[]> {
+  const removed: string[] = [];
+  for (const name of await readdir(tmpFolder).catch(() => [] as string[])) {
+    if (!TEMPORARY_LEFTOVER_PATTERN.test(name)) continue;
+    const path = join(tmpFolder, name);
+    const stats = await lstat(path).catch(() => undefined);
+    if (!stats?.isDirectory() || (platform !== 'win32' && stats.uid !== uid)) continue;
+    if (await _remove(path)) removed.push(path);
+  }
+  return removed;
+}
+
+/**
+ * Represents the options of removing stale run folders
+ */
+export interface RemoveStaleRunFoldersOptions {
+  /**
+   * Absolute path of `showroom`'s cache folder; the current one if not given (see getCacheFolder())
+   */
+  cacheFolder?: string;
+  /**
+   * Also removes the run folders without a valid owner file, and those of another machine (`showroom cache clear --all`)
+   */
+  all?: boolean;
+  /**
+   * This process's identity (see getProcessIdentity())
+   */
+  identity?: ProcessIdentity;
+  /**
+   * Checks if a process is alive (see isProcessAlive())
+   */
+  isAlive?: (pid: number) => boolean;
+  /**
+   * Gets a process's start time (see getProcessStart())
+   */
+  getStart?: (pid: number) => string | null;
+}
+
+/**
+ * Removes the stale run folders of `showroom`'s cache folder (D1183, D1192, D1193, D1200, D1205): those of this machine (its host name and boot id)
+ * whose process is gone, or whose PID now belongs to a process started at another time; with `all`, also those of another machine and those without
+ * a valid owner file. A run folder whose process is alive, where its start time can't be told apart, is always kept. Anything else in the cache
+ * folder is never touched, nor followed through a link.
+ * @param options The cache folder, `all`, and what judges a process
+ * @returns The absolute paths of the run folders removed
+ */
+export async function removeStaleRunFolders({
+  cacheFolder = getCacheFolder(),
+  all = false,
+  identity = getProcessIdentity(),
+  isAlive = isProcessAlive,
+  getStart = (pid) => getProcessStart(pid),
+}: RemoveStaleRunFoldersOptions = {}): Promise<string[]> {
+  const removed: string[] = [];
+  const names = await readdir(cacheFolder).catch(() => [] as string[]);
+  for (const name of names) {
+    if (!name.startsWith(RUN_FOLDER_PREFIX)) continue;
+    const path = join(cacheFolder, name);
+    const stats = await lstat(path).catch(() => undefined);
+    if (!stats?.isDirectory()) continue;
+    const owner = await _readOwner(path);
+    let stale: boolean;
+    if (!owner || owner.host !== identity.host || owner.boot !== identity.boot) stale = all;
+    else if (!isAlive(owner.pid)) stale = true;
+    else {
+      const start = owner.start === null ? null : getStart(owner.pid);
+      stale = start !== null && start !== owner.start;
+    }
+    if (stale && (await _remove(path))) removed.push(path);
+  }
+  return removed;
 }
 
 // #endregion

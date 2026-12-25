@@ -19,7 +19,7 @@ import {
   SHOWCASES_EVENT,
   createHostWatcher,
   createReadyHandler,
-  getUnusedMapsFolders,
+  getUnusedFramesFolders,
   createIgnored,
   getWatchTargets,
   getRestartWarnings,
@@ -425,20 +425,20 @@ describe('cli/serve', () => {
     });
   });
 
-  describe('getUnusedMapsFolders', () => {
-    // Which of serve's per-run source map folders no served showcase frame refers to (D956 in .workflow/PLAN-P30-serve-memory.md), on hand-written
-    // frames.
+  describe('getUnusedFramesFolders', () => {
+    // Which of serve's per-run showcase frames folders no served showcase frame refers to (D956 in .workflow/PLAN-P30-serve-memory.md, D1187 in
+    // .workflow/PLAN-P39-temporary-folders-and-serve-memory.md), on hand-written frames.
 
     it('Keeps the folders a served showcase frame keeps a file in, and gives the others', () => {
-      const run1 = join('/cache', 'maps-1');
-      const run2 = join('/cache', 'maps-10');
+      const run1 = join('/cache', 'run-1');
+      const run2 = join('/cache', 'run-10');
       const frames = new Map<string, ShowcaseFrame>([
         ['README.md#1', { folder: 'showcases/README.md/1', page: 'index.html', files: [{ path: 'index.html', content: '' }], reads: [] }],
         ['README.md#2', { folder: 'showcases/README.md/2', page: 'index.html', files: [{ path: 'a.js.map', disk: join(run2, 'a.js.map') }], reads: [] }],
       ]);
       // A folder whose name starts another's is still told apart
-      expect(getUnusedMapsFolders([run1, run2], frames)).toEqual([run1]);
-      expect(getUnusedMapsFolders([run1, run2], new Map())).toEqual([run1, run2]);
+      expect(getUnusedFramesFolders([run1, run2], frames)).toEqual([run1]);
+      expect(getUnusedFramesFolders([run1, run2], new Map())).toEqual([run1, run2]);
     });
   });
 
@@ -725,11 +725,11 @@ describe('cli/serve', () => {
       watcher.notify();
       expect(signals[0].aborted).toBe(true);
       await running;
-      // Nothing written, sent or swapped; settled with the frames still served, so a maps folder only the aborted run used is unused
+      // Nothing written, sent or swapped; settled with the frames still served, so a frames folder only the aborted run used is unused
       expect(record).toMatchObject({ reloads: 0, events: [], stderr: '' });
       expect(watcher.getHost().documentation[0].content).toBe('first');
       expect(settled).toEqual([initial.frames]);
-      expect(getUnusedMapsFolders(['/cache/maps-aborted'], settled[0])).toEqual(['/cache/maps-aborted']);
+      expect(getUnusedFramesFolders(['/cache/run-aborted'], settled[0])).toEqual(['/cache/run-aborted']);
       // The next run, after the delay, completes
       await vi.waitFor(() => expect(signals).toHaveLength(2));
       expect(record.checks).toBe(2);

@@ -6,14 +6,26 @@ import { afterEach, describe, expect, inject, it } from 'vitest';
 import { copyFixture, createCanaryHost, type ScratchFolder } from '../../testing/index.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { ShownShowcase } from '../../app/host/index.js';
 import type { CheckOptions } from '../check/index.js';
 import { getViewName } from '../../markdown/index.js';
-import { getCacheFolder, getRegisteredRunFolders } from '../../processes/index.js';
+import { getCacheFolder, getRegisteredRunFolders, OWNER_FILE } from '../../processes/index.js';
 import { getLiveBuildWorkerCount } from '../../showcases/index.js';
 import { serve } from './index.js';
+
+/**
+ * Gets the run folders of the tier's cache folder still in use: holding more than their owner file, which a stopped `serve` leaves (D1200), and
+ * Vite's folder, which its dependency optimizer may write to after it is closed (O147)
+ * @returns Their names
+ */
+async function _usedRunFolders(): Promise<string[]> {
+  const names = (await readdir(getCacheFolder()).catch(() => [] as string[])).filter((name) => name.startsWith('run-'));
+  const used: string[] = [];
+  for (const name of names)
+    if ((await readdir(join(getCacheFolder(), name)).catch(() => [])).some((entry) => entry !== OWNER_FILE && entry !== 'vite')) used.push(name);
+  return used;
+}
 
 /**
  * Time to wait for the dev server to listen, in milliseconds, unless a test gives its own (D1128)
@@ -273,9 +285,9 @@ describe('cli/serve (serve)', () => {
     expect(failing.issues).toEqual([
       { severity: 'error', message: 'The recording failed: it exited with code 3', check: 'runtime', path: 'errors/failing.showcase-2.mjs' },
     ]);
-    expect(await readdir(getCacheFolder())).toHaveLength(1);
+    expect(await _usedRunFolders()).toHaveLength(1);
     expect(await served.stop()).toBe(0);
-    expect(await readdir(getCacheFolder())).toEqual([]);
+    expect(await _usedRunFolders()).toEqual([]);
   });
 
   it('Ships cs showcases with their recordings, built with the .NET SDK', async () => {
@@ -293,7 +305,7 @@ describe('cli/serve (serve)', () => {
       { severity: 'warning', message: "CS0219: The variable 'unused' is assigned but its value is never used", path: 'hello.cs', line: 1 },
     ]);
     expect(await served.stop()).toBe(0);
-    expect(await readdir(getCacheFolder())).toEqual([]);
+    expect(await _usedRunFolders()).toEqual([]);
   }, 180_000);
 
   it('Serves ts showcase frames, built in development mode, with their files', async () => {
@@ -339,19 +351,22 @@ describe('cli/serve (serve)', () => {
     expect(getLiveBuildWorkerCount()).toBe(0);
   });
 
-  it('Keeps its cache folder, with the source maps, registered for the command line to remove, and removes it once stopped', async () => {
-    // D952, D957 (.workflow/PLAN-P30-serve-memory.md): Vite's own SIGTERM listener may exit before serve's finally, so the command line removes it
+  it("Keeps Vite's cache and each run's showcase frames in its run folder, registered for the command line, and leaves only its owner file once stopped", async () => {
+    // D952, D957 (.workflow/PLAN-P30-serve-memory.md): Vite's own SIGTERM listener may exit before serve's finally, so the command line cleans up;
+    // D1182, D1200, D1214 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): in its run folder, whose owner file stays, so Vite's late
+    // optimizer output (O147) goes with the folder at the next sweep
     const before = getRegisteredRunFolders();
     const served = await start('showcase-ts');
-    // Its folder is the one it registered, never another serve()'s (O152); a test stopping serve soon after it starts may leave Vite's late
-    // optimizer output behind (O147)
-    const folder = getRegisteredRunFolders().find((path) => !before.includes(path) && dirname(path) === tmpdir() && basename(path).startsWith('showroom-'));
+    // Its folder is the one it registered, never another serve()'s (O152)
+    const folder = getRegisteredRunFolders().find((path) => !before.includes(path) && dirname(path) === getCacheFolder() && basename(path).startsWith('run-'));
     expect(folder).toBeDefined();
-    // One run's source maps folder, the first run's
-    expect((await readdir(folder!)).filter((name) => name.startsWith('maps-'))).toHaveLength(1);
+    expect(await readdir(folder!)).toEqual(expect.arrayContaining([OWNER_FILE, 'vite', 'frames']));
+    // One run's showcase frames folder, the first run's, every file of a frame in it
+    expect(await readdir(join(folder!, 'frames'))).toHaveLength(1);
     expect(await served.stop()).toBe(0);
     expect(getRegisteredRunFolders()).not.toContain(folder);
-    expect(await readdir(tmpdir())).not.toContain(basename(folder!));
+    // Vite's late optimizer output may come back meanwhile (O147), never anything else
+    expect((await readdir(folder!)).filter((name) => name !== OWNER_FILE && name !== 'vite')).toEqual([]);
   });
 
   it('Serves jsonschema showcase frames, and the shared Mermaid bundle their import maps reach', async () => {

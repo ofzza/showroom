@@ -416,7 +416,7 @@ export function createShowcaseFramesMiddleware(getFrames: () => ReadonlyMap<stri
 }
 
 /**
- * Creates the Vite plugin of the showcase frames: in `serve`, its middleware hands them out from memory, ahead of Vite's own; in `build`, it emits
+ * Creates the Vite plugin of the showcase frames: in `serve`, its middleware hands them out (from disk, or from memory), ahead of Vite's own; in `build`, it emits
  * their files into the build, each in its showcase frame's folder, so that the build's `emptyOutDir` and its marker cover them
  * @param getFrames Gets the showcase frames to serve or emit, by showcase id
  * @returns The Vite plugin

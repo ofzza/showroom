@@ -47,7 +47,8 @@ import {
 } from '../../markdown/index.js';
 import { createRunSession } from '../../host-copy/index.js';
 import { resolveNavigation } from '../../navigation/index.js';
-import { buildShowcases, getBuildShowcasesIssues } from '../../showcases/index.js';
+import { getCacheFolderProblem } from '../../processes/index.js';
+import { buildShowcases, getBuildShowcasesIssues, sweepCacheFolder } from '../../showcases/index.js';
 import { DEFAULT_OVERLAY, createIgnoreMatcher, getCustomShowcaseAdapterModules, resolveOutputFolder } from './internal/index.js';
 
 // #region Types
@@ -229,6 +230,13 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
   let trusted = options.trust === true;
   const fail = (): CheckResult => ({ passed: false, issues, trusted });
 
+  // A cache folder set inside the host repository is refused before anything is made there (D1201, D1215)
+  const cacheProblem = await getCacheFolderProblem(root);
+  if (cacheProblem) {
+    issues.push({ severity: 'error', message: cacheProblem });
+    return fail();
+  }
+
   // Read the configuration
   const { configuration, errors } = await readConfiguration(root);
   if (!configuration) {
@@ -374,6 +382,8 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
 
   // Build every showcase, if asked to, throwing the showcase frames and recordings away; build warnings fail nothing
   if (options.showcases) {
+    // With trust, the cache folder's stale run folders and deleted host repositories' build caches go, in the background (D1208, D1209)
+    if (trusted) void sweepCacheFolder();
     const session = createRunSession({ passEnv: options.passEnv });
     try {
       issues.push(

@@ -373,7 +373,7 @@ None (_`D61`_).
 
 ## Temporary folders and `serve`'s memory
 
-- _`P39`_ Temporary folders and `serve`'s memory (approved 2026-12-24): `showroom`'s temporary folders in the run folder, on disk, with an owner file, stale ones removed; `serve`'s showcase frames kept on disk; _`O158`_ (PLAN-P38-build-performance.md), _`L23`_, _`L24`_. [See Temporary folders and `serve`'s memory](./PLAN-P39-temporary-folders-and-serve-memory.md)
+- _`P39`_ Temporary folders and `serve`'s memory (implemented 2026-12-25): `showroom`'s temporary folders in the run folder, on disk, with an owner file, stale ones removed; `serve`'s showcase frames kept on disk; _`O158`_ (PLAN-P38-build-performance.md), _`L23`_, _`L24`_. [See Temporary folders and `serve`'s memory](./PLAN-P39-temporary-folders-and-serve-memory.md)
 
 ## Known open issues
 

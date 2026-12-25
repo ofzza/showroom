@@ -639,7 +639,7 @@ export function getTsBuildConfiguration({
       copyPublicDir: false,
       reportCompressedSize: false,
       minify: !development,
-      // Separate files, never inline, so `serve` can keep them on disk rather than in memory (see buildShowcases()'s `mapsFolder`)
+      // Separate files, never inline, so `serve` can keep them on disk rather than in memory (see buildShowcases()'s `framesFolder`)
       sourcemap: development,
       modulePreload: { polyfill: false },
       rolldownOptions: {

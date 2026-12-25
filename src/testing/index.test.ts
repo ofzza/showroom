@@ -4,7 +4,7 @@
 
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MINIMUM_ANGULAR_VERSION } from '../adapters/showcase/angular/index.js';
 import { MINIMUM_REACT_VERSION } from '../adapters/showcase/react/index.js';
@@ -13,6 +13,7 @@ import {
   createCliInput,
   createScratchFolder,
   useOwnCacheFolder,
+  getTestCacheFolder,
   CURRENT_MAJORS,
   FIXTURES,
   getInstalledFixturePath,
@@ -49,12 +50,17 @@ describe('testing', () => {
   });
 
   it("Gives a test file a cache folder of its own, then restores the tier's", async () => {
-    const previous = process.env.XDG_CACHE_HOME;
+    const previous = [process.env.XDG_CACHE_HOME, process.env.SHOWROOM_CACHE_DIR];
     const cache = await useOwnCacheFolder();
     expect(process.env.XDG_CACHE_HOME).toBe(cache.path);
+    // In the project's own folder of the tests' cache folders, outside this repository, so check() on it never refuses it (D1201, D1216)
+    expect(dirname(cache.path)).toBe(getTestCacheFolder());
+    expect(relative(REPOSITORY_ROOT, cache.path).startsWith('..')).toBe(true);
+    // SHOWROOM_CACHE_DIR wins over XDG_CACHE_HOME, so it is the test's own too (D1197)
+    expect(process.env.SHOWROOM_CACHE_DIR).toBe(join(cache.path, 'showroom'));
     expect(existsSync(cache.path)).toBe(true);
     await cache.restore();
-    expect(process.env.XDG_CACHE_HOME).toBe(previous);
+    expect([process.env.XDG_CACHE_HOME, process.env.SHOWROOM_CACHE_DIR]).toEqual(previous);
     expect(existsSync(cache.path)).toBe(false);
   });
 

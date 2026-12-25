@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { appendFile, cp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { threadId } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { getBuildCacheFolder } from '../build-cache/index.js';
@@ -32,7 +32,7 @@ import {
  * @param options The run's mode, maps folder and build workers
  * @returns The outcome of buildShowcases()
  */
-async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
+async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'framesFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
   return _buildAt(join(FIXTURES, name), options);
 }
 
@@ -42,7 +42,7 @@ async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' 
  * @param options The run's mode, maps folder, build workers and build cache
  * @returns The outcome of buildShowcases()
  */
-async function _buildAt(root: string, options: Pick<BuildShowcasesOptions, 'mode' | 'mapsFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
+async function _buildAt(root: string, options: Pick<BuildShowcasesOptions, 'mode' | 'framesFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
   const name = root;
   const { host } = await check(root, { trust: true });
   const { configuration } = await readConfiguration(root);
@@ -211,25 +211,25 @@ describe('showcases (integration)', () => {
     });
   });
 
-  it('Keeps the source maps on disk when given a folder for them, with the same URLs as in memory', async () => {
-    // D951, D956 (.workflow/PLAN-P30-serve-memory.md): serve's frames hold no source map in memory, and a frame's URL doesn't depend on where they are
+  it('Keeps every file on disk when given a folder for them, with the same URLs and bytes as in memory', async () => {
+    // D1186, D1213 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): serve's frames hold no file in memory, and a frame's URL doesn't
+    // depend on where its files are
     const scratch = await createScratchFolder();
     try {
       const inMemory = await _build('showcase-ts', { mode: 'development' });
-      const onDisk = await _build('showcase-ts', { mode: 'development', mapsFolder: scratch.path });
+      const onDisk = await _build('showcase-ts', { mode: 'development', framesFolder: scratch.path });
       expect([...onDisk.frames.keys()]).toEqual([...inMemory.frames.keys()]);
       for (const [id, frame] of onDisk.frames) {
         const memory = inMemory.frames.get(id)!;
         expect(getShowcaseFrameUrl(frame)).toBe(getShowcaseFrameUrl(memory));
-        const maps = frame.files.filter((file) => file.path.endsWith('.map'));
-        expect(maps.every(isShowcaseFrameDiskFile)).toBe(true);
-        for (const map of maps.filter(isShowcaseFrameDiskFile)) {
-          expect(map.disk.startsWith(scratch.path)).toBe(true);
-          expect(await readFile(map.disk, 'utf8')).toBe(memory.files.find((file) => file.path === map.path)!.content);
+        expect(frame.files.map((file) => file.path)).toEqual(memory.files.map((file) => file.path));
+        for (const file of frame.files) {
+          if (!isShowcaseFrameDiskFile(file)) throw new Error(`${file.path} is in memory`);
+          expect(file.disk.startsWith(scratch.path)).toBe(true);
+          const content = memory.files.find((candidate) => candidate.path === file.path)!.content;
+          expect(new Uint8Array(await readFile(file.disk))).toEqual(typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content!));
         }
-        expect(frame.files.filter((file) => !file.path.endsWith('.map')).every((file) => !isShowcaseFrameDiskFile(file))).toBe(true);
       }
-      expect([...onDisk.frames.values()].flatMap((frame) => frame.files).filter(isShowcaseFrameDiskFile).length).toBeGreaterThan(0);
       // Without the folder, every file stays in memory
       expect([...inMemory.frames.values()].flatMap((frame) => frame.files).some(isShowcaseFrameDiskFile)).toBe(false);
     } finally {
@@ -237,17 +237,21 @@ describe('showcases (integration)', () => {
     }
   });
 
-  it("Removes its temporary folder, in the project's own OS temp folder", async () => {
-    // The build runs in an OS temp folder of its own: the project's is shared with the other test files, which may be building at the same moment.
+  it('Leaves nothing in the OS temp folder, nor its run folder in the cache folder', async () => {
+    // D1182 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): its scratch folders are in its run folder, removed whole as it made no Vite
+    // folder (D1214). Both folders are the test's own: the tier's are shared with the other test files, which may be building at the same moment.
     expect(tmpdir()).toBe(join(SCRATCH_ROOT, 'tmp-integration'));
     const scratch = await createScratchFolder('tmp-');
+    const cache = await useOwnCacheFolder();
     const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
     Object.assign(process.env, { TMPDIR: scratch.path, TMP: scratch.path, TEMP: scratch.path });
     try {
       expect(tmpdir()).toBe(scratch.path);
       await _build('showcase-frames');
       expect(await readdir(scratch.path)).toEqual([]);
+      expect((await readdir(getCacheFolder()).catch(() => [])).filter((name) => name.startsWith('run-'))).toEqual([]);
     } finally {
+      await cache.restore();
       for (const [name, value] of Object.entries(saved)) {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
@@ -598,9 +602,10 @@ describe('showcases (integration)', () => {
       ]);
     });
 
-    it('Removes its own run session, and keeps a given one across runs', async () => {
-      // A build without a session made one of its own, in the user's cache folder (here the project's), and removed it
-      expect(await readdir(getCacheFolder()).catch(() => [])).toEqual([]);
+    it('Keeps a given run session across runs, removed by its owner alone', async () => {
+      // In a cache folder of its own, as the tier's other test files make run folders in theirs at the same moment; a build without a session
+      // removing its own is "Leaves nothing in the OS temp folder, nor its run folder in the cache folder"
+      const cache = await useOwnCacheFolder();
       const root = join(FIXTURES, 'showcase-recorded');
       const { host } = await check(root, { trust: true });
       const { configuration } = await readConfiguration(root);
@@ -627,10 +632,13 @@ describe('showcases (integration)', () => {
         expect(second.recordings.size).toBe(1);
         expect(await session.getFolder()).toBe(folder);
         expect(await readdir(join(folder, 'showcases'))).toHaveLength(1);
+        expect(await readdir(getCacheFolder())).toEqual([basename(folder)]);
       } finally {
         await session.dispose();
+        const left = await readdir(getCacheFolder());
+        await cache.restore();
+        expect(left).toEqual([]);
       }
-      expect(await readdir(getCacheFolder())).toEqual([]);
     });
   });
   describe('Build cache', () => {
@@ -672,20 +680,20 @@ describe('showcases (integration)', () => {
       expect(_entries(await _build('showcase-ts', { cache: true, workers: 2, workerModule: getBuildWorkerModule(inject('appDir')) }))).toEqual(_entries(first));
       expect(await times(root)).toEqual(stored);
 
-      // serve's mode keeps an entries' generation of its own, its source maps written into each run's folder
+      // serve's mode keeps an entries' generation of its own, its showcase frames' files written into each run's folder
       const scratch = await createScratchFolder();
       try {
-        const cold = await _build('showcase-ts', { cache: true, mode: 'development', mapsFolder: join(scratch.path, 'a') });
-        const warm = await _build('showcase-ts', { cache: true, mode: 'development', mapsFolder: join(scratch.path, 'b') });
+        const cold = await _build('showcase-ts', { cache: true, mode: 'development', framesFolder: join(scratch.path, 'a') });
+        const warm = await _build('showcase-ts', { cache: true, mode: 'development', framesFolder: join(scratch.path, 'b') });
         expect(await times(root)).toEqual(stored);
         expect(Object.keys(await times(root, 'development'))).toHaveLength(cold.frames.size);
         expect(warm.watched).toEqual(cold.watched);
         expect([...warm.frames.values()].flatMap((frame) => frame.files).filter(isShowcaseFrameDiskFile).length).toBeGreaterThan(0);
         for (const [id, frame] of warm.frames) {
           expect(getShowcaseFrameUrl(frame)).toBe(getShowcaseFrameUrl(cold.frames.get(id)!));
-          for (const map of frame.files.filter(isShowcaseFrameDiskFile)) {
-            expect(map.disk.startsWith(join(scratch.path, 'b'))).toBe(true);
-            expect(await readFile(map.disk, 'utf8')).toBe(await readFile(map.disk.replace(join(scratch.path, 'b'), join(scratch.path, 'a')), 'utf8'));
+          for (const file of frame.files.filter(isShowcaseFrameDiskFile)) {
+            expect(file.disk.startsWith(join(scratch.path, 'b'))).toBe(true);
+            expect(await readFile(file.disk)).toEqual(await readFile(file.disk.replace(join(scratch.path, 'b'), join(scratch.path, 'a'))));
           }
         }
       } finally {

@@ -10,6 +10,7 @@ import { getFrameScript } from '../../frame/index.js';
 import { getMermaidHash, getShowcaseFrameHash, MERMAID_ENTRY_FILE } from '../../showcases/index.js';
 import { listMermaidFiles } from '../../vite/index.js';
 import { getBuildCacheFolder } from '../../build-cache/index.js';
+import { getCacheFolder, OWNER_FILE } from '../../processes/index.js';
 import { copyFixture, createCanaryHost, createScratchFolder, useOwnCacheFolder, type ScratchFolder } from '../../testing/index.js';
 import { OUTPUT_FOLDER_MARKER, OUTPUT_FOLDER_MARKER_CONTENT, build } from './index.js';
 
@@ -139,6 +140,31 @@ describe('cli/build (end to end)', () => {
     expect(bundle).toMatch(/showcases\/docs\/my%20notes%20%231\.md\/1\/index\.html\?hash=[0-9a-f]{8}/);
     // And the showcases' tabs: the linked page's included stylesheet by its linked file's URL, with its content's hash
     expect(bundle).toContain(`files/demos/page.css?hash=${getShowcaseFrameHash([{ path: 'demos/page.css', content: Buffer.from(css) }])}`);
+  });
+
+  it('Keeps its temporary folders in its run folder, leaving only its owner file there and nothing in the OS temp folder', async () => {
+    // D1182, D1200, D1204, D1214 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): Vite's cache folder is in the run folder, disposed of
+    // once Vite's build is done; both folders are the test's own, as the tier's are shared with its other files (D1207)
+    const root = await copy('showcase-frames');
+    const cache = await useOwnCacheFolder();
+    const temporary = await createScratchFolder('tmp-');
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = temporary.path;
+    try {
+      const { code, stderr } = await run(root);
+      expect(stderr).toBe('');
+      expect(code).toBe(0);
+      expect(await readdir(temporary.path)).toEqual([]);
+      const runs = (await readdir(getCacheFolder())).filter((name) => name.startsWith('run-'));
+      expect(runs).toHaveLength(1);
+      // Vite's late optimizer output may come back meanwhile (O147), never anything else
+      expect((await readdir(join(getCacheFolder(), runs[0]))).filter((name) => name !== OWNER_FILE && name !== 'vite')).toEqual([]);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+      await temporary.remove();
+      await cache.restore();
+    }
   });
 
   it('Builds the showroom of a .NET host repository, with no package.json', async () => {

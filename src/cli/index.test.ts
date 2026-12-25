@@ -3,11 +3,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { cp, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getBuildCacheFolder, getBuildCacheRoot } from '../build-cache/index.js';
-import { getCacheFolder } from '../processes/index.js';
+import { getCacheFolder, getProcessIdentity, OWNER_FILE } from '../processes/index.js';
 import { createCliInput, createScratchFolder, useOwnCacheFolder } from '../testing/index.js';
 import { CACHE_USAGE, main, USAGE, type CliInput } from './index.js';
 
@@ -408,8 +408,8 @@ describe('cli', () => {
     });
   });
   describe('cache clear', () => {
-    // Tests `showroom cache clear` in a cache folder of its own (useOwnCacheFolder()), on build cache folders filled by hand: what it empties, its
-    // usage and its usage errors.
+    // Tests `showroom cache clear` in a cache folder of its own (useOwnCacheFolder()), on build cache and run folders filled by hand: what it
+    // empties and removes, its lines, its usage and its usage errors.
 
     /**
      * Fills the build cache folders of two host repositories with an entry each
@@ -458,6 +458,51 @@ describe('cli', () => {
         expect(stdout).toBe(`Emptied the build cache: ${getBuildCacheRoot()}\n`);
         expect(await readdir(getCacheFolder())).toEqual([]);
       } finally {
+        await cache.restore();
+      }
+    });
+
+    it("Removes stale run folders, and with --all those without an owner and earlier versions' temporary folders, a line for each kind", async () => {
+      // D1183, D1184, D1196 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): the OS temp folder is the test's own (os.tmpdir() reads
+      // TMPDIR), so the developer's real folders are never touched (D1207)
+      const cache = await useOwnCacheFolder();
+      const temporary = await createScratchFolder('tmp-');
+      const previous = process.env.TMPDIR;
+      process.env.TMPDIR = temporary.path;
+      try {
+        const runs = getCacheFolder();
+        const identity = getProcessIdentity();
+        const owned = async (name: string, pid: number) => {
+          await mkdir(join(runs, name), { recursive: true });
+          await writeFile(join(runs, name, OWNER_FILE), JSON.stringify({ ...identity, pid }));
+        };
+        await owned('run-gone01', 2147483646);
+        await owned('run-alive1', process.pid);
+        await mkdir(join(runs, 'run-noown1'), { recursive: true });
+        for (const name of ['showroom-abc123', 'showroom-showcases-def456', 'tsshowcase-ghi789', 'showroom-notes']) {
+          await mkdir(join(temporary.path, name));
+        }
+        await symlink(join(temporary.path, 'showroom-notes'), join(temporary.path, 'showroom-lnk123'));
+
+        const first = await _run(['cache', 'clear']);
+        expect(first.code).toBe(0);
+        expect(first.stdout).toBe(`Emptied the build cache: ${getBuildCacheFolder('.')}\nRemoved 1 stale run folder from ${runs}\n`);
+        expect((await readdir(runs)).sort()).toEqual(['run-alive1', 'run-noown1']);
+        expect((await readdir(temporary.path)).length).toBe(5);
+
+        const all = await _run(['cache', 'clear', '--all']);
+        expect(all.code).toBe(0);
+        expect(all.stdout).toBe(
+          `Emptied the build cache: ${getBuildCacheRoot()}\nRemoved 1 stale run folder from ${runs}\n` +
+            `Removed 3 temporary folders of earlier versions from ${temporary.path}\n`,
+        );
+        // This process's own run folder stays, as does what isn't named as earlier versions named theirs, and a link
+        expect(await readdir(runs)).toEqual(['run-alive1']);
+        expect((await readdir(temporary.path)).sort()).toEqual(['showroom-lnk123', 'showroom-notes']);
+      } finally {
+        if (previous === undefined) delete process.env.TMPDIR;
+        else process.env.TMPDIR = previous;
+        await temporary.remove();
         await cache.restore();
       }
     });

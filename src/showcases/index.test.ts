@@ -38,7 +38,7 @@ import {
   getShownIssue,
   insertFrameScript,
   isShowcaseFrameDiskFile,
-  keepSourceMapsOnDisk,
+  keepFilesOnDisk,
   RECORDING_FAILURE_QUOTE_LENGTH,
   isValidBuildPath,
 } from './index.js';
@@ -127,9 +127,10 @@ describe('showcases', () => {
     });
   });
 
-  describe('Source maps kept on disk', () => {
-    // Tests keeping a showcase frame's source maps on disk (`serve`'s `mapsFolder`, D951 and D956 in .workflow/PLAN-P30-serve-memory.md) in a
-    // scratch folder: where they go, what stays in memory, and the URL's hash, kept from the files as built.
+  describe('Files kept on disk', () => {
+    // Tests keeping a showcase frame's files on disk (`serve`'s `framesFolder`, D1186 and D1213 in
+    // .workflow/PLAN-P39-temporary-folders-and-serve-memory.md) in a scratch folder: where they go, a write failing, and the URL's hash, kept from
+    // the files as built.
 
     let scratch: ScratchFolder | undefined;
 
@@ -144,7 +145,7 @@ describe('showcases', () => {
       );
     });
 
-    it('Writes the source maps to disk, and keeps every other file, the page included, in memory', async () => {
+    it('Writes every file to disk, the page included, and keeps only its path', async () => {
       scratch = await createScratchFolder();
       const files = [
         { path: 'index.html', content: '<script src="./assets/index.js"></script>' },
@@ -152,28 +153,20 @@ describe('showcases', () => {
         { path: 'assets/index.js.map', content: '{"version":3}' },
         { path: 'logo.png', content: new Uint8Array([1, 2]) },
       ];
-      const kept = await keepSourceMapsOnDisk(scratch.path, 'showcases/README.md/1', 'index.html', files);
-      expect(kept.map((file) => [file.path, isShowcaseFrameDiskFile(file)])).toEqual([
-        ['index.html', false],
-        ['assets/index.js', false],
-        ['assets/index.js.map', true],
-        ['logo.png', false],
-      ]);
-      const disk = getShowcaseFrameDiskPath(scratch.path, 'showcases/README.md/1', 'assets/index.js.map');
-      expect(kept[2]).toEqual({ path: 'assets/index.js.map', disk });
-      expect(await readFile(disk, 'utf8')).toBe('{"version":3}');
-      expect(kept.filter((file) => !isShowcaseFrameDiskFile(file))).toEqual([files[0], files[1], files[3]]);
+      const kept = await keepFilesOnDisk(scratch.path, 'showcases/README.md/1', files);
+      expect(kept.every(isShowcaseFrameDiskFile)).toBe(true);
+      for (const [index, file] of files.entries()) {
+        const disk = getShowcaseFrameDiskPath(scratch.path, 'showcases/README.md/1', file.path);
+        expect(kept[index]).toEqual({ path: file.path, disk });
+        expect(new Uint8Array(await readFile(disk))).toEqual(typeof file.content === 'string' ? new TextEncoder().encode(file.content) : file.content);
+      }
     });
 
-    it("Keeps a source map in memory when it can't be written", async () => {
-      // A file where its folder would be: the write fails, and the frame still serves it, from memory
+    it("Rejects when a file can't be written, never keeping it in memory", async () => {
+      // D1203 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): a file where its folder would be makes the write fail
       scratch = await createScratchFolder();
       await writeFile(join(scratch.path, 'showcases'), '');
-      const files = [
-        { path: 'index.html', content: '<p>x</p>' },
-        { path: 'index.js.map', content: '{}' },
-      ];
-      expect(await keepSourceMapsOnDisk(scratch.path, 'showcases/README.md/1', 'index.html', files)).toEqual(files);
+      await expect(keepFilesOnDisk(scratch.path, 'showcases/README.md/1', [{ path: 'index.html', content: '<p>x</p>' }])).rejects.toThrow();
     });
 
     it("Gives a showcase frame's URL its kept hash, and refuses to hash files on disk", () => {

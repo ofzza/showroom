@@ -279,19 +279,37 @@ export async function copyFixture(name: string): Promise<ScratchFolder> {
 }
 
 /**
- * Gives the calling test file a user's cache folder of its own (`XDG_CACHE_HOME`, a scratch folder), so the run folders it makes, and the processes
- * running in them, are told apart from those of the other test files of its tier, which run at once in other processes
+ * Gets the test project's own folder of this clone's tests' cache folders, outside the repository (`SHOWROOM_TEST_CACHE`, set by `vite.config.ts`
+ * and created by its global setup, D1216 in .workflow/PLAN-P39-temporary-folders-and-serve-memory.md)
+ * @returns Its absolute path
+ */
+export function getTestCacheFolder(): string {
+  const folder = process.env.SHOWROOM_TEST_CACHE;
+  if (!folder) throw new Error('SHOWROOM_TEST_CACHE is not set: run the tests through vite.config.ts');
+  return folder;
+}
+
+/**
+ * Gives the calling test file a user's cache folder of its own (`XDG_CACHE_HOME`, a folder made in the test project's own folder of the tests'
+ * cache folders, outside the repository, and `SHOWROOM_CACHE_DIR`, its `showroom` folder, which wins over the tier's own, D1197), so the run
+ * folders it makes, and the processes running in them, are told apart from those of the other test files of its tier, which run at once in other
+ * processes; and so `check` on this repository itself never sees a cache folder inside it (D1201)
  * @returns The cache folder, and a function restoring the tier's own and removing it
  */
 export async function useOwnCacheFolder(): Promise<{ path: string; restore(): Promise<void> }> {
-  const scratch = await createScratchFolder('cache-');
-  const previous = process.env.XDG_CACHE_HOME;
+  await mkdir(getTestCacheFolder(), { recursive: true });
+  const path = await mkdtemp(join(getTestCacheFolder(), 'own-'));
+  const scratch = { path, remove: () => rm(path, { recursive: true, force: true }) };
+  const previous = { XDG_CACHE_HOME: process.env.XDG_CACHE_HOME, SHOWROOM_CACHE_DIR: process.env.SHOWROOM_CACHE_DIR };
   process.env.XDG_CACHE_HOME = scratch.path;
+  process.env.SHOWROOM_CACHE_DIR = join(scratch.path, 'showroom');
   return {
     path: scratch.path,
     restore: async () => {
-      if (previous === undefined) delete process.env.XDG_CACHE_HOME;
-      else process.env.XDG_CACHE_HOME = previous;
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
       await scratch.remove();
     },
   };

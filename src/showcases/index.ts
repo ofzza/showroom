@@ -7,7 +7,6 @@
 
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -20,7 +19,14 @@ import type {
   ShowcaseRecording,
 } from '../adapters/showcase/index.js';
 import { findTsConfig } from '../adapters/showcase/ts/typecheck/index.js';
-import { CACHED_SHOWCASE_ADAPTERS, createBuildCache, type BuildCache, type BuildCacheLookup, type CachedBuildResult } from '../build-cache/index.js';
+import {
+  CACHED_SHOWCASE_ADAPTERS,
+  createBuildCache,
+  removeDeletedRootCaches,
+  type BuildCache,
+  type BuildCacheLookup,
+  type CachedBuildResult,
+} from '../build-cache/index.js';
 import {
   createShowcaseAdapter,
   getShowcaseAdapterEnvironmentNames,
@@ -34,14 +40,14 @@ import { resolveOutputFolder } from '../cli/check/internal/index.js';
 import { CONFIGURATION_FILE_NAME, type Configuration } from '../configuration/index.js';
 import { getFrameScript } from '../frame/index.js';
 import type { HostInformation, Showcase, VirtualFile } from '../host/index.js';
-import { createRunSession, type HostCopy, type RunSession } from '../host-copy/index.js';
+import { createRunSession, removeStaleRunFolders, type HostCopy, type RunSession } from '../host-copy/index.js';
 import { getFolder } from '../markdown/index.js';
 import type { BuildWorkerCloseError, BuildWorkerData, BuildWorkerJob, BuildWorkerMessage, BuildWorkerOutcome, BuildWorkerRequest } from './worker/index.js';
 
 // #region Showcase frames
 
 /**
- * Represents a file of a built showcase frame kept on disk instead of in memory (a source map, see BuildShowcasesOptions' `mapsFolder`)
+ * Represents a file of a built showcase frame kept on disk instead of in memory (see BuildShowcasesOptions' `framesFolder`)
  */
 export interface ShowcaseFrameDiskFile {
   /**
@@ -78,7 +84,7 @@ export function isShowcaseFrameDiskFile(file: ShowcaseFrameFile): file is Showca
 export const SOURCE_MAP_EXTENSION = '.map';
 
 /**
- * Represents a built showcase frame: its files, with the frame script in its page, in memory but for its source maps when they are kept on disk
+ * Represents a built showcase frame: its files, with the frame script in its page, in memory, or all on disk when they are kept there
  */
 export interface ShowcaseFrame {
   /**
@@ -90,7 +96,8 @@ export interface ShowcaseFrame {
    */
   page: string;
   /**
-   * Files of the showcase frame, by POSIX-style path relative to its folder; the page's content is a string, in memory
+   * Files of the showcase frame, by POSIX-style path relative to its folder; in memory, the page's content is a string; kept on disk, every file is,
+   * the page included (D1213)
    */
   files: ShowcaseFrameFile[];
   /**
@@ -182,31 +189,20 @@ export function getShowcaseFrameDiskPath(folder: string, frameFolder: string, pa
 }
 
 /**
- * Keeps a showcase frame's source maps on disk: writes each file ending in `.map` (never its page) to its path in a folder (see
- * getShowcaseFrameDiskPath()), and keeps only that path; a file that can't be written stays in memory
+ * Keeps a showcase frame's files on disk (D1186, D1213): writes each file, its page included, to its path in a folder (see
+ * getShowcaseFrameDiskPath()), and keeps only that path
  * @param folder Absolute path of the folder holding the files kept on disk
  * @param frameFolder POSIX-style path of the showcase frame's folder
- * @param page POSIX-style path of the showcase frame's page among its files
  * @param files Files of the showcase frame, all in memory
- * @returns Its files, its source maps on disk
+ * @returns Its files, on disk; rejects if any can't be written, never keeping it in memory (D1203)
  */
-export async function keepSourceMapsOnDisk(
-  folder: string,
-  frameFolder: string,
-  page: string,
-  files: readonly ShowcaseBuildFile[],
-): Promise<ShowcaseFrameFile[]> {
+export async function keepFilesOnDisk(folder: string, frameFolder: string, files: readonly ShowcaseBuildFile[]): Promise<ShowcaseFrameDiskFile[]> {
   return Promise.all(
-    files.map(async (file): Promise<ShowcaseFrameFile> => {
-      if (file.path === page || !file.path.endsWith(SOURCE_MAP_EXTENSION)) return file;
+    files.map(async (file): Promise<ShowcaseFrameDiskFile> => {
       const disk = getShowcaseFrameDiskPath(folder, frameFolder, file.path);
-      try {
-        await mkdir(dirname(disk), { recursive: true });
-        await writeFile(disk, file.content);
-        return { path: file.path, disk };
-      } catch (_err) {
-        return file;
-      }
+      await mkdir(dirname(disk), { recursive: true });
+      await writeFile(disk, file.content);
+      return { path: file.path, disk };
     }),
   );
 }
@@ -876,10 +872,11 @@ export interface BuildShowcasesOptions {
    */
   mermaidDir?: string;
   /**
-   * Absolute path of a folder to keep the showcase frames' source maps in, on disk, instead of in memory (see keepSourceMapsOnDisk()); `serve`
-   * gives one of its own per run, so they never fill its memory. Left out, every file stays in memory.
+   * Absolute path of a folder to keep the showcase frames' files in, on disk, instead of in memory (see keepFilesOnDisk()), each written as soon as
+   * its build reaches the main thread (D1202); `serve` gives one of its own per run, so they never fill its memory. Left out, every file stays in
+   * memory.
    */
-  mapsFolder?: string;
+  framesFolder?: string;
   /**
    * Stops the run once aborted (internal, `serve`'s, never given to a showcase adapter): no further showcase is built, a recorded showcase's program
    * in progress is killed (see RunSession's createShowcaseHostCopy()), the showcase adapters are closed and the scratch folder removed, and it rejects
@@ -982,7 +979,23 @@ interface _Job {
  * Represents how a showcase's build came out: a build worker's outcome (its result, the error it threw, or why its result couldn't be passed back),
  * or why it couldn't be built at all
  */
+/**
+ * Sweeps `showroom`'s cache folder, as `serve`, `build` and `check()` with showcases do at their start, without being awaited (D1209): the stale run
+ * folders (see removeStaleRunFolders()) and the build caches of deleted host repositories (see removeDeletedRootCaches()); its errors are silent
+ * @returns Resolves once done
+ */
+export function sweepCacheFolder(): Promise<void> {
+  return Promise.allSettled([removeStaleRunFolders(), removeDeletedRootCaches()]).then(() => undefined);
+}
+
 type _Outcome = BuildWorkerOutcome | { failure: string } | { cached: CachedBuildResult };
+
+/**
+ * Represents a showcase's build once settled (see buildShowcases()): why it failed, or its checked result without its files, and its showcase frame,
+ * or why its files couldn't be written
+ */
+type _Settled =
+  { fail: string } | { checked: Omit<Extract<_CheckedResult, { problem?: undefined }>, 'page' | 'files'>; frame?: ShowcaseFrame; frameError?: string };
 
 /**
  * Builds every showcase of a host repository with its showcase adapter, each with a scratch folder of its own inside one temporary folder per run
@@ -1013,7 +1026,7 @@ export async function buildShowcases({
   session,
   outDir,
   mermaidDir = getMermaidDir(),
-  mapsFolder,
+  framesFolder,
   signal,
   workers = configuration.workers ?? 1,
   workerModule = getBuildWorkerModule(),
@@ -1058,7 +1071,7 @@ export async function buildShowcases({
 
   const owned = session === undefined;
   const runSession = session ?? createRunSession();
-  const scratch = await mkdtemp(join(tmpdir(), 'showroom-showcases-'));
+  const scratch = await mkdtemp(join(await runSession.getOwnFolder('scratch'), 'run-'));
   const project = getShowcaseProject(configuration, stack, host.project);
   // The errors of closing the showcase adapters, reported once per showcase adapter, whether it closed on the main thread or in a build worker
   const closeErrors = new Map<string, string>();
@@ -1171,12 +1184,57 @@ export async function buildShowcases({
     };
 
     /**
-     * Does what follows a showcase's build: its issues placed, its checks, the files it read watched, and its showcase frame (the frame script, the
-     * Mermaid import map, its hash, its source maps kept on disk) or its recording
+     * Settles a showcase's build as soon as it reaches the main thread, in any order (D1202): checks its result, stores a fresh one in the build
+     * cache, and makes its showcase frame (the frame script, the Mermaid import map, its hash), writing its files to the frames folder when given,
+     * so a run's showcase frames never wait in memory for the showcases before them; its files are then dropped
      * @param index Its index in the run
      * @param outcome How its build came out
+     * @returns What finish() needs
      */
-    const finish = async (index: number, outcome: _Outcome): Promise<void> => {
+    const settle = async (index: number, outcome: _Outcome): Promise<_Settled> => {
+      const showcase = host.showcases[index];
+      if ('failure' in outcome) return { fail: outcome.failure };
+      if ('error' in outcome) return { fail: `Showcase adapter "${showcase.adapter}" failed to build the showcase: ${outcome.error}` };
+      if ('problem' in outcome) return { fail: `Showcase adapter "${showcase.adapter}" returned an invalid build result: ${outcome.problem}` };
+      const checked: _CheckedResult =
+        'cached' in outcome ? outcome.cached : checkBuildResult(outcome.result, adapters.get(showcase.adapter)?.recorded === true);
+      if (checked.problem !== undefined) return { fail: `Showcase adapter "${showcase.adapter}" returned an invalid build result: ${checked.problem}` };
+      // A fresh build looked up and missed is stored, unless it has an error
+      const lookup = lookups.get(index);
+      if (buildCache && lookup && 'result' in outcome && checked.page !== undefined && checked.files !== undefined && checked.recording === undefined) {
+        const { page, files, reads, checks: ran, issues: found, warnings: left } = checked;
+        await buildCache.store(lookup, { page, files, reads, checks: ran, issues: found, warnings: left }, checked.outsideReads);
+      }
+      const { page, files, ...rest } = checked;
+      if (rest.recording !== undefined || page === undefined || files === undefined) return { checked: rest };
+      // Only a built-in showcase adapter's showcase frames may use the shared Mermaid bundle, through its import map
+      const mermaid = !custom.adapters.has(showcase.adapter) && usesMermaidBundle(showcase.adapter);
+      mermaidHash ??= mermaid ? getMermaidHash(mermaidDir) : undefined;
+      const importMap = mermaid ? getMermaidImportMap(getMermaidUrl(showcase, page, await mermaidHash)) : '';
+      const scripted = files.map((file) =>
+        file.path === page ? { path: file.path, content: insertFrameScript(file.content as string, script, importMap) } : file,
+      );
+      // Its hash is of its files as built, so its URL is the same whether they are kept on disk or not
+      const frameFolder = getShowcaseFrameFolder(showcase);
+      const hash = getShowcaseFrameHash(scripted);
+      let kept: ShowcaseFrameFile[] = scripted;
+      if (framesFolder !== undefined) {
+        try {
+          kept = await keepFilesOnDisk(framesFolder, frameFolder, scripted);
+        } catch (err) {
+          return { checked: rest, frameError: (err as Error).message };
+        }
+      }
+      return { checked: rest, frame: { folder: frameFolder, page, files: kept, hash, reads: checked.reads, ...(mermaid ? { mermaid } : {}) } };
+    };
+
+    /**
+     * Does what follows a showcase's settled build, in the showcases' order: its issues placed, its checks, the files it read watched, and its
+     * showcase frame or its recording
+     * @param index Its index in the run
+     * @param settled Its settled build (see settle())
+     */
+    const finish = (index: number, settled: _Settled): void => {
       const showcase = host.showcases[index];
       const add = (issue: ShowcaseBuildIssue) => {
         const placed = getBuildIssue(showcase, host.virtualFiles, issue);
@@ -1185,42 +1243,22 @@ export async function buildShowcases({
         else errors.set(showcase.id, [...(errors.get(showcase.id) ?? []), placed]);
       };
       const fail = (message: string) => add({ severity: 'error', message });
-      if ('failure' in outcome) return fail(outcome.failure);
-      if ('error' in outcome) return fail(`Showcase adapter "${showcase.adapter}" failed to build the showcase: ${outcome.error}`);
-      if ('problem' in outcome) return fail(`Showcase adapter "${showcase.adapter}" returned an invalid build result: ${outcome.problem}`);
-      const checked: _CheckedResult =
-        'cached' in outcome ? outcome.cached : checkBuildResult(outcome.result, adapters.get(showcase.adapter)?.recorded === true);
-      if (checked.problem !== undefined) return fail(`Showcase adapter "${showcase.adapter}" returned an invalid build result: ${checked.problem}`);
-      // A fresh build looked up and missed is stored, unless it has an error
-      const lookup = lookups.get(index);
-      if (buildCache && lookup && 'result' in outcome && checked.page !== undefined && checked.files !== undefined && checked.recording === undefined) {
-        const { page, files, reads, checks: ran, issues: found, warnings: left } = checked;
-        await buildCache.store(lookup, { page, files, reads, checks: ran, issues: found, warnings: left }, checked.outsideReads);
-      }
+      if ('fail' in settled) return fail(settled.fail);
+      const { checked } = settled;
       checked.reads.forEach((path) => watched.add(path));
       checks.set(showcase.id, checked.checks);
       checked.warnings.forEach((message) => add({ severity: 'warning', message: `Showcase adapter "${showcase.adapter}": ${message}` }));
       checked.issues.forEach(add);
-      const { page, files, recording } = checked;
-      if (recording !== undefined) {
+      if (checked.recording !== undefined) {
         // The recording ran to its end: its runtime check fails when it did
-        recordings.set(showcase.id, recording);
+        recordings.set(showcase.id, checked.recording);
         checks.set(showcase.id, [...checked.checks, RUNTIME_CHECK]);
-        const failure = getRecordingFailure(recording);
+        const failure = getRecordingFailure(checked.recording);
         if (failure) add({ severity: 'error', message: `The recording failed: it ${failure}`, check: RUNTIME_CHECK });
-      } else if (page !== undefined && files !== undefined) {
-        // Only a built-in showcase adapter's showcase frames may use the shared Mermaid bundle, through its import map
-        const mermaid = !custom.adapters.has(showcase.adapter) && usesMermaidBundle(showcase.adapter);
-        mermaidHash ??= mermaid ? getMermaidHash(mermaidDir) : undefined;
-        const importMap = mermaid ? getMermaidImportMap(getMermaidUrl(showcase, page, await mermaidHash)) : '';
-        const scripted = files.map((file) =>
-          file.path === page ? { path: file.path, content: insertFrameScript(file.content as string, script, importMap) } : file,
-        );
-        // Its hash is of its files as built, so its URL is the same whether its source maps are kept on disk or not
-        const frameFolder = getShowcaseFrameFolder(showcase);
-        const hash = getShowcaseFrameHash(scripted);
-        const kept = mapsFolder === undefined ? scripted : await keepSourceMapsOnDisk(mapsFolder, frameFolder, page, scripted);
-        frames.set(showcase.id, { folder: frameFolder, page, files: kept, hash, reads: checked.reads, ...(mermaid ? { mermaid } : {}) });
+      } else if (settled.frameError !== undefined) {
+        fail(`The showcase frame's files could not be written: ${settled.frameError}`);
+      } else if (settled.frame) {
+        frames.set(showcase.id, settled.frame);
       }
     };
 
@@ -1230,21 +1268,26 @@ export async function buildShowcases({
         // An aborted run builds no further showcase
         signal?.throwIfAborted();
         const job = prepare(index, showcase);
-        await finish(index, 'failure' in job ? job : (await lookUp(job)) ? await loadHit(job) : await buildOnMain(job));
+        finish(index, await settle(index, 'failure' in job ? job : (await lookUp(job)) ? await loadHit(job) : await buildOnMain(job)));
       }
     } else {
       // Every showcase ready first; the outcomes, as they come, finished strictly in the showcases' order
       const prepared = host.showcases.map((showcase, index) => prepare(index, showcase));
-      // A hit is delivered as its job, its cached build result read only when its turn comes
-      const outcomes = new Map<number, _Outcome | { hit: _Job }>();
+      // A build is settled as soon as it is delivered; a hit is delivered as its job, its cached build result read only when its turn comes
+      const settled = new Map<number, Promise<_Settled | { hit: _Job }>>();
       let next = 0;
       let finishing = Promise.resolve();
       const deliver = (index: number, outcome: _Outcome | { hit: _Job }) => {
-        outcomes.set(index, outcome);
+        const settling = 'hit' in outcome ? Promise.resolve(outcome) : settle(index, outcome);
+        // Its rejection is the finishing's, once its turn comes
+        settling.catch(() => undefined);
+        settled.set(index, settling);
         finishing = finishing.then(async () => {
-          for (let ready = outcomes.get(next); ready; ready = outcomes.get(next)) {
-            outcomes.delete(next);
-            await finish(next++, 'hit' in ready ? await loadHit(ready.hit) : ready);
+          for (let ready = settled.get(next); ready; ready = settled.get(next)) {
+            settled.delete(next);
+            const index = next++;
+            const value = await ready;
+            finish(index, 'hit' in value ? await settle(index, await loadHit(value.hit)) : value);
           }
         });
       };
