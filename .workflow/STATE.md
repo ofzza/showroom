@@ -2,9 +2,9 @@
 
 ## Next session: start here
 
-- **Current:** _`P40`_ (`build`'s showcase frames on disk) implemented and committed 2026-12-25. **Next:** the heap spike the user asked for (what fills `serve`'s and `build`'s peak on blox apart from the frames: the real floor under lower heap limits, and a heap snapshot near the peak), on a fresh copy of blox, also measuring _`P40`_'s step 5 (`build`'s peak); propose its go-ahead first.
+- **Current:** _`P41`_ (the main thread's builds by group, [PLAN-P41-main-thread-groups.md](./PLAN-P41-main-thread-groups.md)) drafted 2026-12-25 from the heap spike after _`P40`_ (`./.workflow/.temp/spike-heap-floor/FINDINGS.md`), its Q1–Q3 settled; _`S22`_ revised (_`R87`_). Approved 2026-12-25 with _`S22`_'s re-approval. **Next:** implement _`P41`_.
 - **Stage:** implementation of _`P39`_ (Temporary folders and `serve`'s memory, [PLAN-P39-temporary-folders-and-serve-memory.md](./PLAN-P39-temporary-folders-and-serve-memory.md)), approved 2026-12-24 after its zero-context review (`./.workflow/.temp/review-p39/REVIEW.md`), with _`S15`_ and _`S22`_ re-approved. Before it: _`P38`_ (build performance) implemented 2026-12-24 (`2fb27ae`, pushed; the fix `a8e2f4f`, not pushed); its build matrix and heap investigation are in `./.workflow/.temp/bench-p38/` and `./.workflow/.temp/spike-serve-heap/FINDINGS.md`.
-- **Next free:** _`D1223`_, _`S23`_, _`P41`_, _`O161`_, _`L27`_, _`R87`_, _`H1`_, _`K36`_
+- **Next free:** _`D1226`_, _`S23`_, _`P42`_, _`O161`_, _`L27`_, _`R88`_, _`H1`_, _`K36`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -15,6 +15,7 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/spike-heap-floor/` (5.4 GB: the blox copy, two heap snapshots, logs, `FINDINGS.md`): its findings go into a plan segment or the plan's evidence once an option is chosen; ask before deleting it.
 - The working-files folders listed below (`spike-angular-compile/`, `bench-blox/`), and `bench-p38/`, `bench-p39/`, `spike-serve-heap/`, were found missing from `./.workflow/.temp/` on 2026-12-25, not deleted by this session; the user to say whether that was deliberate.
 - `./.workflow/.temp/spike-angular-compile/`: the performance spikes (2026-12-23) and _`P38`_'s measurements (its baseline output, `dist-p38.4`, `run-p38.4.sh`), kept for a re-run of _`P38.4`_'s cold builds on a quiet machine; ask before deleting it.
 - `./.workflow/.temp/bench-blox/`: the blox benchmark (2026-12-23; its script, logs and a 1.1 GB copy of `../blox`), for the user's performance discussion; ask before deleting it.
@@ -592,3 +593,6 @@
 - 2026-12-25: _`P40`_ approved (option chosen: "Approve and commit (Rec.)"), without a zero-context review.
 - 2026-12-25: Stop and report: `npm run ci` for _`P40`_ ran `cache clear --all` in a `unit` test (`src/cli/index.test.ts`) without isolating `TMPDIR`, removing 1 earlier version's temporary folder from the real `/tmp`. The user said to isolate the OS temp folder for the `cache clear` test group ("I don't want to isolate TMPDIR for the entire unit tier, but I would like it done for the group of tests that deal with testing cache clearing"); done in the group's hooks, with an `AGENTS.md` gotcha.
 - 2026-12-25: _`P40`_ implemented and committed (option chosen: "Approve and commit (Rec.)"): `npm run ci` green; the unused `RunSession` import removed with it ("Remove it in this commit (Rec.)"); step 5 folded into the heap spike ("Fold into the spike (Rec.)").
+- 2026-12-25: Heap spike after _`P40`_ run on a copy of blox (`./.workflow/.temp/spike-heap-floor/`): `build`'s peak 3021 MB (_`P40`_'s step 5; 3157 MB before), `serve`'s live heap up to 2.1 GB, out of heap under 1.5 GB and 1 GB; about 1.2 GB of it the showcase adapters' run-long parsed source files on the main thread.
+- 2026-12-25: Heap fix chosen (option chosen: "1: Release per group on main (Rec.)"); _`P41`_ drafted, Q1–Q3 settled as recommended ("As build workers would (Rec.)", "One scheduler for both (Rec.)", "Live peak + 1.5 GB run (Rec.)"): _`D1223`_–_`D1225`_; _`S22`_ revised (_`R87`_).
+- 2026-12-25: _`P41`_ approved and _`S22`_ re-approved (option chosen: "Approve and commit (Rec.)"), without a zero-context review.

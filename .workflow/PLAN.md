@@ -379,6 +379,10 @@ None (_`D61`_).
 
 - _`P40`_ `build`'s showcase frames on disk (implemented 2026-12-25): `build` keeps its showcase frames on disk, as `serve` does, and copies them into the output folder in the showcase frames plugin's `writeBundle`; _`O160`_ (PLAN-P39-temporary-folders-and-serve-memory.md). [See `build`'s showcase frames on disk](./PLAN-P40-build-frames-on-disk.md)
 
+## The main thread's builds by group
+
+- _`P41`_ The main thread's builds by group (approved 2026-12-25): with 1 build worker, the main thread builds the showcases group by group, each built-in showcase adapter closed at its group's end, so its parsed source files go (the heap spike after _`P40`_). [See The main thread's builds by group](./PLAN-P41-main-thread-groups.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.
