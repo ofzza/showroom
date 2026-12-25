@@ -66,5 +66,5 @@ Steps:
 
 Open points:
 
-- [ ] _`O160`_ (taken by _`P40`_ (PLAN.md), _`D1217`_ (PLAN-P40-build-frames-on-disk.md)) From _`D1212`_'s evidence (2026-12-25): `build` of blox peaked at 3157 MB of the default 4192 MB heap, as it keeps every showcase frame in memory until it emits them; a later segment could write them to the run folder as `serve` now does (_`D1186`_), and have Vite emit them from there.
+- [x] _`O160`_ (resolved by _`D1217`_ (PLAN-P40-build-frames-on-disk.md); taken by _`P40`_ (PLAN.md), _`D1217`_ (PLAN-P40-build-frames-on-disk.md)) From _`D1212`_'s evidence (2026-12-25): `build` of blox peaked at 3157 MB of the default 4192 MB heap, as it keeps every showcase frame in memory until it emits them; a later segment could write them to the run folder as `serve` now does (_`D1186`_), and have Vite emit them from there.
 - [x] _`O159`_ (resolved by _`D1197`_) From _`D1182`_ and _`D1191`_: `check --showcases` and `build` in the tests run with the tiers' `XDG_CACHE_HOME`, so their run folders go there (whether the tiers and `useOwnCacheFolder()` move to `SHOWROOM_CACHE_DIR`, and clear one a developer has set, is to decide); the unit tests that run `buildShowcases()` without trust make none. To check while planning the tests.

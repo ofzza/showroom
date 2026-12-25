@@ -1,11 +1,11 @@
 /**
  * The Vite configuration of the showroom, shared by `showroom serve` and `showroom build`: Vite's root is the application's folder inside
- * the package (`dist/app/`), the shown host information is served as a virtual module, the showcase frames are served from memory (their source
- * maps from disk, in `serve`) or emitted into the build, the shared Mermaid bundle is served from the package or copied into the build while a showcase frame uses it, the linked files are
+ * the package (`dist/app/`), the shown host information is served as a virtual module, the showcase frames are served from disk (or from memory) or
+ * copied into the build from disk, the shared Mermaid bundle is served from the package or copied into the build while a showcase frame uses it, the linked files are
  * served from the host repository or copied into the build, and React is always `showroom`'s own copy. Internal: not re-exported.
  */
 
-import { readdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
@@ -416,9 +416,15 @@ export function createShowcaseFramesMiddleware(getFrames: () => ReadonlyMap<stri
 }
 
 /**
- * Creates the Vite plugin of the showcase frames: in `serve`, its middleware hands them out (from disk, or from memory), ahead of Vite's own; in `build`, it emits
- * their files into the build, each in its showcase frame's folder, so that the build's `emptyOutDir` and its marker cover them
- * @param getFrames Gets the showcase frames to serve or emit, by showcase id
+ * Number of showcase frame files `build` copies into the output folder at once
+ */
+export const FRAME_COPY_CONCURRENCY = 8;
+
+/**
+ * Creates the Vite plugin of the showcase frames: in `serve`, its middleware hands them out (from disk, or from memory), ahead of Vite's own; in `build`, it
+ * copies their files, kept on disk, into the output folder once Vite has written its bundle (after emptying the folder), each in its showcase frame's
+ * folder, never through the bundle, so that they never come back into memory all at once (D1217, D1218)
+ * @param getFrames Gets the showcase frames to serve or copy, by showcase id
  * @returns The Vite plugin
  */
 export function createShowcaseFramesPlugin(getFrames: () => ReadonlyMap<string, ShowcaseFrame>): Plugin {
@@ -427,14 +433,28 @@ export function createShowcaseFramesPlugin(getFrames: () => ReadonlyMap<string, 
     configureServer(server) {
       server.middlewares.use(createShowcaseFramesMiddleware(getFrames));
     },
-    generateBundle() {
+    async writeBundle(options, bundle) {
+      const outDir = options.dir;
+      if (outDir === undefined) return this.error('The build has no output folder to copy the showcase frames into');
+      const copies: { from: string; to: string }[] = [];
       for (const frame of getFrames().values()) {
         for (const file of frame.files) {
-          // `build` never keeps files on disk (it gives buildShowcases() no folder for them)
-          if (isShowcaseFrameDiskFile(file)) this.error(`The showcase frame's file ${frame.folder}/${file.path} is on disk, which build never emits`);
-          this.emitFile({ type: 'asset', fileName: `${frame.folder}/${file.path}`, source: file.content });
+          const fileName = `${frame.folder}/${file.path}`;
+          // `build` always keeps the showcase frames' files on disk (D1220)
+          if (!isShowcaseFrameDiskFile(file)) return this.error(`The showcase frame's file ${fileName} is in memory, which build never copies`);
+          if (fileName in bundle) return this.error(`The showcase frame's file ${fileName} would replace a file of the build`);
+          copies.push({ from: file.disk, to: join(outDir, ...fileName.split('/')) });
         }
       }
+      let next = 0;
+      const worker = async () => {
+        while (next < copies.length) {
+          const { from, to } = copies[next++];
+          await mkdir(dirname(to), { recursive: true });
+          await copyFile(from, to);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(FRAME_COPY_CONCURRENCY, copies.length) }, worker));
     },
   };
 }

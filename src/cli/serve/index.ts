@@ -15,7 +15,7 @@ import { escapeControlCharacters, formatIssues, getCustomShowcaseAdapterModules,
 import type { CliOutput } from '../index.js';
 import type { ShownHostInformation, ShownShowcase } from '../../app/host/index.js';
 import { readConfiguration } from '../../configuration/index.js';
-import { createRunSession, type RunSession } from '../../host-copy/index.js';
+import { createRunSession } from '../../host-copy/index.js';
 import type { HostInformation } from '../../host/index.js';
 import {
   buildShowcases,

@@ -228,7 +228,7 @@ The showroom (`src/app/`):
 - **Runs the check, and makes sure the output folder may be emptied.** Vite empties the output folder first, so `build` only lets it when the folder is missing, empty, or holds the `.showroom` marker file every build writes; anything else is refused, so a mistyped `outDir` never deletes the host repository's files. The output folder must be inside the host repository, and isn't its root.
 - **Builds every showcase** with `src/showcases/`, in production mode. Any error, of a build or of its checks, stops the build before the output folder is touched.
 - **Runs Vite's `build()`** with the same configuration as `serve`, and two plugins:
-  - one emitting the showcase frames' files into `showcases/<documentation file's path>/<n>/`, only those a `demo` or `console` view loads (a showcase shown by its `markdown` or `source` view alone is built and checked, and that's all);
+  - one copying the showcase frames' files, which `buildShowcases()` keeps in the run folder's `frames/`, into `showcases/<documentation file's path>/<n>/` once Vite has written its bundle (never through the bundle, so they never fill its memory), only those a `demo` or `console` view loads (a showcase shown by its `markdown` or `source` view alone is built and checked, and that's all);
   - another copying the shared Mermaid bundle into `mermaid/`, once, only when an emitted showcase frame uses it;
   - another copying the linked files into `files/<path>`.
 - **Leaves out the bundler's warnings about the showroom's own dependencies** (FluentUI's `'use client'` directives, and its single large chunk), as the host repository can't act on them.

@@ -2,7 +2,7 @@
 
 ## Next session: start here
 
-- **Current:** planning _`P40`_ (`build`'s showcase frames on disk, [PLAN-P40-build-frames-on-disk.md](./PLAN-P40-build-frames-on-disk.md)), drafted 2026-12-25 from _`O160`_, approved 2026-12-25; next: implement it.
+- **Current:** _`P40`_ (`build`'s showcase frames on disk) implemented and committed 2026-12-25. **Next:** the heap spike the user asked for (what fills `serve`'s and `build`'s peak on blox apart from the frames: the real floor under lower heap limits, and a heap snapshot near the peak), on a fresh copy of blox, also measuring _`P40`_'s step 5 (`build`'s peak); propose its go-ahead first.
 - **Stage:** implementation of _`P39`_ (Temporary folders and `serve`'s memory, [PLAN-P39-temporary-folders-and-serve-memory.md](./PLAN-P39-temporary-folders-and-serve-memory.md)), approved 2026-12-24 after its zero-context review (`./.workflow/.temp/review-p39/REVIEW.md`), with _`S15`_ and _`S22`_ re-approved. Before it: _`P38`_ (build performance) implemented 2026-12-24 (`2fb27ae`, pushed; the fix `a8e2f4f`, not pushed); its build matrix and heap investigation are in `./.workflow/.temp/bench-p38/` and `./.workflow/.temp/spike-serve-heap/FINDINGS.md`.
 - **Next free:** _`D1223`_, _`S23`_, _`P41`_, _`O161`_, _`L27`_, _`R87`_, _`H1`_, _`K36`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
@@ -15,6 +15,7 @@
 
 ## Waiting on me
 
+- The working-files folders listed below (`spike-angular-compile/`, `bench-blox/`), and `bench-p38/`, `bench-p39/`, `spike-serve-heap/`, were found missing from `./.workflow/.temp/` on 2026-12-25, not deleted by this session; the user to say whether that was deliberate.
 - `./.workflow/.temp/spike-angular-compile/`: the performance spikes (2026-12-23) and _`P38`_'s measurements (its baseline output, `dist-p38.4`, `run-p38.4.sh`), kept for a re-run of _`P38.4`_'s cold builds on a quiet machine; ask before deleting it.
 - `./.workflow/.temp/bench-blox/`: the blox benchmark (2026-12-23; its script, logs and a 1.1 GB copy of `../blox`), for the user's performance discussion; ask before deleting it.
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
@@ -589,3 +590,5 @@
 - 2026-12-25: _`P39`_ implemented and committed (option chosen: "Approve and commit"); Glossary: "Run folder" and "Owner file" added, "Host copy" reworded (option chosen: "Add both, update (Rec.)"); _`O160`_ recorded (`build`'s heap, option chosen: "Record O160 (Rec.)").
 - 2026-12-25: _`O160`_ discussed: `build`'s frames on disk, copied after Vite (option chosen: "Disk, copy after Vite (Rec.)"), as a plan segment ("Small plan segment P40 (Rec.)"); _`P40`_ drafted, its choices Q1–Q4 settled as recommended (_`D1217`_–_`D1222`_).
 - 2026-12-25: _`P40`_ approved (option chosen: "Approve and commit (Rec.)"), without a zero-context review.
+- 2026-12-25: Stop and report: `npm run ci` for _`P40`_ ran `cache clear --all` in a `unit` test (`src/cli/index.test.ts`) without isolating `TMPDIR`, removing 1 earlier version's temporary folder from the real `/tmp`. The user said to isolate the OS temp folder for the `cache clear` test group ("I don't want to isolate TMPDIR for the entire unit tier, but I would like it done for the group of tests that deal with testing cache clearing"); done in the group's hooks, with an `AGENTS.md` gotcha.
+- 2026-12-25: _`P40`_ implemented and committed (option chosen: "Approve and commit (Rec.)"): `npm run ci` green; the unused `RunSession` import removed with it ("Remove it in this commit (Rec.)"); step 5 folded into the heap spike ("Fold into the spike (Rec.)").

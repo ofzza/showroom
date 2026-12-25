@@ -873,8 +873,8 @@ export interface BuildShowcasesOptions {
   mermaidDir?: string;
   /**
    * Absolute path of a folder to keep the showcase frames' files in, on disk, instead of in memory (see keepFilesOnDisk()), each written as soon as
-   * its build reaches the main thread (D1202); `serve` gives one of its own per run, so they never fill its memory. Left out, every file stays in
-   * memory.
+   * its build reaches the main thread (D1202); `serve` gives one of its own per run, and `build` one it copies them into the output folder from
+   * (D1217), so they never fill its memory. Left out, every file stays in memory.
    */
   framesFolder?: string;
   /**

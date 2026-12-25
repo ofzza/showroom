@@ -144,7 +144,8 @@ describe('cli/build (end to end)', () => {
 
   it('Keeps its temporary folders in its run folder, leaving only its owner file there and nothing in the OS temp folder', async () => {
     // D1182, D1200, D1204, D1214 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): Vite's cache folder is in the run folder, disposed of
-    // once Vite's build is done; both folders are the test's own, as the tier's are shared with its other files (D1207)
+    // once Vite's build is done, and so are the showcase frames' files, copied from its frames/ (D1217, .workflow/PLAN-P40-build-frames-on-disk.md);
+    // both folders are the test's own, as the tier's are shared with its other files (D1207)
     const root = await copy('showcase-frames');
     const cache = await useOwnCacheFolder();
     const temporary = await createScratchFolder('tmp-');

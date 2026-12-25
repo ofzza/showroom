@@ -2,13 +2,14 @@
  * Tests of the `showroom` command line
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { cp, mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getBuildCacheFolder, getBuildCacheRoot } from '../build-cache/index.js';
 import { getCacheFolder, getProcessIdentity, OWNER_FILE } from '../processes/index.js';
-import { createCliInput, createScratchFolder, useOwnCacheFolder } from '../testing/index.js';
+import { createCliInput, createScratchFolder, useOwnCacheFolder, type ScratchFolder } from '../testing/index.js';
 import { CACHE_USAGE, main, USAGE, type CliInput } from './index.js';
 
 /**
@@ -32,6 +33,11 @@ async function _run(args: string[], input: CliInput = createCliInput().input): P
   const code = await main(args, { stdout: (text) => (stdout += text), stderr: (text) => (stderr += text) }, input);
   return { code, stdout, stderr };
 }
+
+/**
+ * Environment variables os.tmpdir() reads, the OS temp folder's (TMPDIR on Linux and macOS, TMP and TEMP on Windows)
+ */
+const _TEMPORARY_FOLDER_VARIABLES = ['TMPDIR', 'TMP', 'TEMP'];
 
 describe('cli', () => {
   // Tests main() through its arguments, exit code and captured output, running `check` on the fixture host repositories in `test/fixtures/`, and `serve`
@@ -409,7 +415,34 @@ describe('cli', () => {
   });
   describe('cache clear', () => {
     // Tests `showroom cache clear` in a cache folder of its own (useOwnCacheFolder()), on build cache and run folders filled by hand: what it
-    // empties and removes, its lines, its usage and its usage errors.
+    // empties and removes, its lines, its usage and its usage errors. Its `--all` also removes earlier versions' temporary folders from the OS temp
+    // folder (D1184, .workflow/PLAN-P39-temporary-folders-and-serve-memory.md), and the unit tier's is the real one, so every test of the group runs
+    // with an OS temp folder of its own: os.tmpdir() reads TMPDIR (TMP and TEMP on Windows), set around each test by the hooks below. See AGENTS.md
+    // › Testing.
+
+    let temporary: ScratchFolder;
+    const previous: Record<string, string | undefined> = {};
+
+    beforeEach(async () => {
+      temporary = await createScratchFolder('tmp-');
+      for (const name of _TEMPORARY_FOLDER_VARIABLES) {
+        previous[name] = process.env[name];
+        process.env[name] = temporary.path;
+      }
+    });
+
+    afterEach(async () => {
+      for (const name of _TEMPORARY_FOLDER_VARIABLES) {
+        if (previous[name] === undefined) delete process.env[name];
+        else process.env[name] = previous[name];
+      }
+      await temporary.remove();
+    });
+
+    it('Runs every test with an OS temp folder of its own', () => {
+      // Guards the hooks above: a test of the group added later inherits them
+      expect(tmpdir()).toBe(temporary.path);
+    });
 
     /**
      * Fills the build cache folders of two host repositories with an entry each
@@ -463,12 +496,8 @@ describe('cli', () => {
     });
 
     it("Removes stale run folders, and with --all those without an owner and earlier versions' temporary folders, a line for each kind", async () => {
-      // D1183, D1184, D1196 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md): the OS temp folder is the test's own (os.tmpdir() reads
-      // TMPDIR), so the developer's real folders are never touched (D1207)
+      // D1183, D1184, D1196 (.workflow/PLAN-P39-temporary-folders-and-serve-memory.md), in the group's own OS temp folder
       const cache = await useOwnCacheFolder();
-      const temporary = await createScratchFolder('tmp-');
-      const previous = process.env.TMPDIR;
-      process.env.TMPDIR = temporary.path;
       try {
         const runs = getCacheFolder();
         const identity = getProcessIdentity();
@@ -500,9 +529,6 @@ describe('cli', () => {
         expect(await readdir(runs)).toEqual(['run-alive1']);
         expect((await readdir(temporary.path)).sort()).toEqual(['showroom-lnk123', 'showroom-notes']);
       } finally {
-        if (previous === undefined) delete process.env.TMPDIR;
-        else process.env.TMPDIR = previous;
-        await temporary.remove();
         await cache.restore();
       }
     });

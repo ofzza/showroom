@@ -2,7 +2,7 @@
  * Tests of the showroom's Vite configuration
  */
 
-import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect } from 'vitest';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -26,6 +26,7 @@ import {
   createMermaidPlugin,
   createShowcaseFramesMiddleware,
   createShowcaseFramesPlugin,
+  FRAME_COPY_CONCURRENCY,
   getAppDir,
   getContentType,
   getLinkedFileContentType,
@@ -134,7 +135,7 @@ function _hash(id: string): string {
  * @param args Arguments of the hook
  * @returns What the hook returns
  */
-function _call(plugin: Plugin, name: 'resolveId' | 'load' | 'transformIndexHtml' | 'generateBundle', ...args: unknown[]): unknown {
+function _call(plugin: Plugin, name: 'resolveId' | 'load' | 'transformIndexHtml' | 'generateBundle' | 'writeBundle', ...args: unknown[]): unknown {
   return _callWith({}, plugin, name, ...args);
 }
 
@@ -155,7 +156,12 @@ function _loadHost(plugin: Plugin): string {
  * @param args Arguments of the hook
  * @returns What the hook returns
  */
-function _callWith(context: object, plugin: Plugin, name: 'resolveId' | 'load' | 'transformIndexHtml' | 'generateBundle', ...args: unknown[]): unknown {
+function _callWith(
+  context: object,
+  plugin: Plugin,
+  name: 'resolveId' | 'load' | 'transformIndexHtml' | 'generateBundle' | 'writeBundle',
+  ...args: unknown[]
+): unknown {
   const hook = plugin[name] as unknown;
   const handler = (typeof hook === 'function' ? hook : (hook as { handler: unknown }).handler) as (...args: unknown[]) => unknown;
   return handler.apply(context, args);
@@ -543,34 +549,106 @@ describe('vite', () => {
     expect([...(await getTabFileHashes(root, host!)).keys()].sort()).toEqual(['demo/lib.js', 'demo/notes.txt', 'demo/page.html', 'demo/styles.css']);
   });
 
-  it("Emits the showcase frames' files into the build", () => {
-    const emitted: unknown[] = [];
-    const plugin = createShowcaseFramesPlugin(() => _FRAMES);
-    _callWith({ emitFile: (file: unknown) => emitted.push(file) }, plugin, 'generateBundle');
-    expect(emitted).toEqual([
-      { type: 'asset', fileName: 'showcases/README.md/1/index.html', source: '<p>1</p>' },
-      { type: 'asset', fileName: 'showcases/my docs/a #1.md/2/pages/index.html', source: '<p>2</p>' },
-      { type: 'asset', fileName: 'showcases/my docs/a #1.md/2/a.png', source: new Uint8Array([1, 2]) },
-    ]);
-  });
+  describe("Copying the showcase frames' files into the build", () => {
+    // D1217-D1220 (.workflow/PLAN-P40-build-frames-on-disk.md): build keeps the showcase frames' files on disk, and the plugin's writeBundle hook
+    // copies them into the output folder, never through the bundle. Called with a fake context, on files written into a scratch folder.
 
-  it('Refuses to emit a file kept on disk, which build never makes', () => {
-    const frames = new Map<string, ShowcaseFrame>([
-      ['README.md#1', { folder: 'showcases/README.md/1', page: 'index.html', files: [{ path: 'index.js.map', disk: '/maps/index.js.map' }], reads: [] }],
-    ]);
+    let scratch: ScratchFolder;
+
+    beforeEach(async () => {
+      scratch = await createScratchFolder();
+    });
+
+    afterEach(async () => {
+      await scratch.remove();
+    });
+
     const context = {
-      emitFile: () => {},
       error: (message: string) => {
         throw new Error(message);
       },
     };
-    expect(() =>
-      _callWith(
+
+    /**
+     * Writes a showcase frame's files into the scratch folder, as buildShowcases() keeps them
+     * @param folder The showcase frame's folder
+     * @param files Contents of its files, by path
+     * @returns The showcase frame, its files on disk
+     */
+    const onDisk = async (folder: string, files: Record<string, string | Uint8Array>): Promise<ShowcaseFrame> => {
+      const kept = await Promise.all(
+        Object.entries(files).map(async ([path, content]) => {
+          const disk = join(scratch.path, 'frames', ...folder.split('/'), ...path.split('/'));
+          await mkdir(dirname(disk), { recursive: true });
+          await writeFile(disk, content);
+          return { path, disk };
+        }),
+      );
+      return { folder, page: Object.keys(files)[0], files: kept, reads: [] };
+    };
+
+    it("Copies every file into its showcase frame's folder of the output folder", async () => {
+      const many = Object.fromEntries(Array.from({ length: FRAME_COPY_CONCURRENCY * 2 + 1 }, (_, n) => [`chunks/${n}.js`, `export default ${n};`]));
+      const frames = new Map<string, ShowcaseFrame>([
+        ['README.md#1', await onDisk('showcases/README.md/1', { 'index.html': '<p>1</p>', ...many })],
+        ['my docs/a #1.md#2', await onDisk('showcases/my docs/a #1.md/2', { 'pages/index.html': '<p>2</p>', 'a.png': new Uint8Array([1, 2]) })],
+      ]);
+      const outDir = join(scratch.path, 'out');
+      await _callWith(
         context,
         createShowcaseFramesPlugin(() => frames),
-        'generateBundle',
-      ),
-    ).toThrow('index.js.map is on disk');
+        'writeBundle',
+        { dir: outDir },
+        { 'index.html': {} },
+      );
+      expect(await readFile(join(outDir, 'showcases', 'README.md', '1', 'index.html'), 'utf8')).toBe('<p>1</p>');
+      for (const [path, content] of Object.entries(many)) {
+        expect(await readFile(join(outDir, 'showcases', 'README.md', '1', ...path.split('/')), 'utf8')).toBe(content);
+      }
+      expect(await readFile(join(outDir, 'showcases', 'my docs', 'a #1.md', '2', 'pages', 'index.html'), 'utf8')).toBe('<p>2</p>');
+      expect(new Uint8Array(await readFile(join(outDir, 'showcases', 'my docs', 'a #1.md', '2', 'a.png')))).toEqual(new Uint8Array([1, 2]));
+    });
+
+    it('Refuses a file in memory, which build never keeps', async () => {
+      await expect(
+        _callWith(
+          context,
+          createShowcaseFramesPlugin(() => _FRAMES),
+          'writeBundle',
+          { dir: join(scratch.path, 'out') },
+          {},
+        ),
+      ).rejects.toThrow('showcases/README.md/1/index.html is in memory');
+    });
+
+    it('Refuses to replace a file of the build', async () => {
+      const frames = new Map([['README.md#1', await onDisk('showcases/README.md/1', { 'index.html': '<p>1</p>' })]]);
+      const outDir = join(scratch.path, 'out');
+      await expect(
+        _callWith(
+          context,
+          createShowcaseFramesPlugin(() => frames),
+          'writeBundle',
+          { dir: outDir },
+          { 'showcases/README.md/1/index.html': {} },
+        ),
+      ).rejects.toThrow('would replace a file of the build');
+      expect(existsSync(join(outDir, 'showcases'))).toBe(false);
+    });
+
+    it('Fails the build on a file gone from disk', async () => {
+      const frame = await onDisk('showcases/README.md/1', { 'index.html': '<p>1</p>' });
+      await scratch.remove();
+      await expect(
+        _callWith(
+          context,
+          createShowcaseFramesPlugin(() => new Map([['README.md#1', frame]])),
+          'writeBundle',
+          { dir: join(scratch.path, 'out') },
+          {},
+        ),
+      ).rejects.toThrow('ENOENT');
+    });
   });
 
   describe('createShowcaseFramesMiddleware', () => {

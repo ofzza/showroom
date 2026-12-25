@@ -1,6 +1,6 @@
 # _`P40`_ `build`'s showcase frames on disk
 
-approved 2026-12-25 (option chosen: "Approve and commit (Rec.)"), without a zero-context review
+implemented 2026-12-25 (option chosen: "Approve and commit (Rec.)"), step 5 measured with the heap spike (option chosen: "Fold into the spike (Rec.)"); approved 2026-12-25 (option chosen: "Approve and commit (Rec.)"), without a zero-context review
 
 Fulfils _`O160`_ (PLAN-P39-temporary-folders-and-serve-memory.md). Found in _`D1212`_'s evidence (PLAN-P39-temporary-folders-and-serve-memory.md).
 
@@ -28,4 +28,6 @@ Steps:
 
 Open points:
 
-- None yet.
+- None.
+
+Implementation notes (2026-12-25): the `e2e` tests can't watch `frames/` during a build, so its use is covered by the plugin failing on a frame file in memory (every `e2e` build copies from disk). Also in its commit: the `cache clear` test group's own OS temp folder (`src/cli/index.test.ts`, after a stop and report), and `src/cli/serve/index.ts`'s unused `RunSession` import from _`P39`_ removed (option chosen: "Remove it in this commit (Rec.)").

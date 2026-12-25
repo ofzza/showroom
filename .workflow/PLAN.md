@@ -377,7 +377,7 @@ None (_`D61`_).
 
 ## `build`'s showcase frames on disk
 
-- _`P40`_ `build`'s showcase frames on disk (approved 2026-12-25): `build` keeps its showcase frames on disk, as `serve` does, and copies them into the output folder in the showcase frames plugin's `writeBundle`; _`O160`_ (PLAN-P39-temporary-folders-and-serve-memory.md). [See `build`'s showcase frames on disk](./PLAN-P40-build-frames-on-disk.md)
+- _`P40`_ `build`'s showcase frames on disk (implemented 2026-12-25): `build` keeps its showcase frames on disk, as `serve` does, and copies them into the output folder in the showcase frames plugin's `writeBundle`; _`O160`_ (PLAN-P39-temporary-folders-and-serve-memory.md). [See `build`'s showcase frames on disk](./PLAN-P40-build-frames-on-disk.md)
 
 ## Known open issues
 

@@ -220,8 +220,9 @@ export async function build({
     return 1;
   }
 
-  // Build every showcase, leaving the output folder untouched if any fails; build warnings are written, and fail nothing. The run session holds
-  // Vite's cache too, so it is disposed of last, once Vite's build is done (D1204); the cache folder is swept meanwhile (D1209)
+  // Build every showcase, its showcase frames' files kept in the run folder, leaving the output folder untouched if any fails; build warnings are
+  // written, and fail nothing. The run session holds Vite's cache too, so it is disposed of last, once Vite's build is done (D1204); the cache
+  // folder is swept meanwhile (D1209)
   void sweepCacheFolder();
   const session = createRunSession({ passEnv });
   try {
@@ -236,6 +237,8 @@ export async function build({
       workers,
       workerModule: getBuildWorkerModule(appDir),
       cache,
+      // Kept on disk, and copied into the output folder once Vite has written its bundle (D1217)
+      framesFolder: await session.getOwnFolder('frames'),
     });
     const issues = getBuildShowcasesIssues(showcases);
     output.stderr(formatIssues(issues));
