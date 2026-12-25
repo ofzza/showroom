@@ -2,8 +2,9 @@
 
 ## Next session: start here
 
+- **Current:** planning _`P40`_ (`build`'s showcase frames on disk, [PLAN-P40-build-frames-on-disk.md](./PLAN-P40-build-frames-on-disk.md)), drafted 2026-12-25 from _`O160`_, approved 2026-12-25; next: implement it.
 - **Stage:** implementation of _`P39`_ (Temporary folders and `serve`'s memory, [PLAN-P39-temporary-folders-and-serve-memory.md](./PLAN-P39-temporary-folders-and-serve-memory.md)), approved 2026-12-24 after its zero-context review (`./.workflow/.temp/review-p39/REVIEW.md`), with _`S15`_ and _`S22`_ re-approved. Before it: _`P38`_ (build performance) implemented 2026-12-24 (`2fb27ae`, pushed; the fix `a8e2f4f`, not pushed); its build matrix and heap investigation are in `./.workflow/.temp/bench-p38/` and `./.workflow/.temp/spike-serve-heap/FINDINGS.md`.
-- **Next free:** _`D1217`_, _`S23`_, _`P40`_, _`O161`_, _`L27`_, _`R87`_, _`H1`_, _`K36`_
+- **Next free:** _`D1223`_, _`S23`_, _`P41`_, _`O161`_, _`L27`_, _`R87`_, _`H1`_, _`K36`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -586,3 +587,5 @@
 - 2026-12-25: _`P39`_ steps 1-6 implemented (uncommitted): _`D1214`_, _`D1215`_ recorded; the tests' cache folders moved outside the repository (_`D1216`_, option chosen: "Dedicated, outside (Rec.)"); `npm run ci` green.
 - 2026-12-25: _`P39`_ step 7 measured on blox (`./.workflow/.temp/bench-p39/`): no run out of heap; evidence under _`D1198`_, _`D1212`_.
 - 2026-12-25: _`P39`_ implemented and committed (option chosen: "Approve and commit"); Glossary: "Run folder" and "Owner file" added, "Host copy" reworded (option chosen: "Add both, update (Rec.)"); _`O160`_ recorded (`build`'s heap, option chosen: "Record O160 (Rec.)").
+- 2026-12-25: _`O160`_ discussed: `build`'s frames on disk, copied after Vite (option chosen: "Disk, copy after Vite (Rec.)"), as a plan segment ("Small plan segment P40 (Rec.)"); _`P40`_ drafted, its choices Q1–Q4 settled as recommended (_`D1217`_–_`D1222`_).
+- 2026-12-25: _`P40`_ approved (option chosen: "Approve and commit (Rec.)"), without a zero-context review.

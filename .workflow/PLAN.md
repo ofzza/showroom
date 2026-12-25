@@ -375,6 +375,10 @@ None (_`D61`_).
 
 - _`P39`_ Temporary folders and `serve`'s memory (implemented 2026-12-25): `showroom`'s temporary folders in the run folder, on disk, with an owner file, stale ones removed; `serve`'s showcase frames kept on disk; _`O158`_ (PLAN-P38-build-performance.md), _`L23`_, _`L24`_. [See Temporary folders and `serve`'s memory](./PLAN-P39-temporary-folders-and-serve-memory.md)
 
+## `build`'s showcase frames on disk
+
+- _`P40`_ `build`'s showcase frames on disk (approved 2026-12-25): `build` keeps its showcase frames on disk, as `serve` does, and copies them into the output folder in the showcase frames plugin's `writeBundle`; _`O160`_ (PLAN-P39-temporary-folders-and-serve-memory.md). [See `build`'s showcase frames on disk](./PLAN-P40-build-frames-on-disk.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.
