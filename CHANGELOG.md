@@ -4,6 +4,10 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Fixed
+
+- **`light-dark()` in a `ts`, `react` or `angular` showcase's CSS works in `showroom build`'s output**, as in `serve`: production builds no longer lower showcases' CSS for older browsers, only minify it. Lowered, `light-dark()` depended on a `color-scheme` in the same CSS, never on the one the showroom sets for its theme, so its colours were left out (e.g. Angular Material's `mat.theme()` backgrounds transparent).
+
 ## 0.1.0-beta.3 (2026-12-25)
 
 ### Added

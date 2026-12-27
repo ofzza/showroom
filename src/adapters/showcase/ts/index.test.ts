@@ -516,6 +516,12 @@ describe('adapters/showcase/ts', () => {
       });
     });
 
+    it("Never lowers CSS, in either mode (see AGENTS.md › Showcases' CSS is never lowered)", () => {
+      for (const mode of ['production', 'development'] as const) {
+        expect(getTsBuildConfiguration({ ...options, mode }).build?.cssTarget).toBe('esnext');
+      }
+    });
+
     it("Sets Oxc's options only when given", () => {
       expect(getTsBuildConfiguration({ ...options, mode: 'production' })).not.toHaveProperty('oxc');
       const oxc = { jsx: { runtime: 'automatic' as const } };

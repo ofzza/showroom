@@ -74,7 +74,10 @@ describe('adapters/showcase/ts (integration)', () => {
     const lazy = _file(frame, /^assets\/lazy-[\w-]+\.js$/);
     const lazyCss = _file(frame, /^assets\/lazy-[\w-]+\.css$/);
     expect(entry.content).toContain(`"./${lazy.path.slice('assets/'.length)}","./${lazyCss.path.slice('assets/'.length)}"`);
-    expect(lazyCss.content).toContain('.lazy{color:purple}');
+    // light-dark() kept as written, never lowered to Lightning CSS's variables, which only a color-scheme in the same CSS defines (see AGENTS.md ›
+    // Showcases' CSS is never lowered)
+    expect(lazyCss.content).toContain('.lazy{color:purple;background:light-dark(#fff,#000)}');
+    expect(lazyCss.content).not.toContain('--lightningcss');
     expect(frame.files.map(({ path }) => path).sort()).toEqual(['index.html', css.path, entry.path, lazy.path, lazyCss.path, logo.path].sort());
     // The type check's reads too: the tsconfig, the files it includes, and the host's own package's declarations
     expect([...frame.reads].sort()).toEqual([

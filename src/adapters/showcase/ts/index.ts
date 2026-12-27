@@ -595,7 +595,8 @@ export interface TsBuildConfigurationOptions {
  * Gets a `ts` showcase's Vite configuration: inline, reading nothing from the host repository's Vite, PostCSS or environment configuration, with
  * relative URLs (`base: './'`), and the mode pinned (never through `process.env.NODE_ENV`, which Vite sets once per process): `define`, the resolve
  * conditions, minifying and source maps (in development, each chunk's its own `.map` file among the files, its sources relative to the root) all
- * follow it. The bundle stays in memory.
+ * follow it. CSS is never lowered (`cssTarget: 'esnext'`), only minified in production, so it reaches a showcase frame as written, as in development. The
+ * bundle stays in memory.
  * @param options Options of the configuration
  * @returns Vite's inline configuration
  */
@@ -639,6 +640,9 @@ export function getTsBuildConfiguration({
       copyPublicDir: false,
       reportCompressedSize: false,
       minify: !development,
+      // CSS only minified, never lowered: development mode never runs Lightning CSS on it, and its lowering can't follow what the showroom sets at run
+      // time (`light-dark()` needs a `color-scheme` in the same CSS). See AGENTS.md › Gotchas and known issues › Showcases' CSS is never lowered
+      cssTarget: 'esnext',
       // Separate files, never inline, so `serve` can keep them on disk rather than in memory (see buildShowcases()'s `framesFolder`)
       sourcemap: development,
       modulePreload: { polyfill: false },
