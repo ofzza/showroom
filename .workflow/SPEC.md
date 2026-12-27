@@ -279,6 +279,12 @@ approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero
 
 [See Build performance](./SPEC-S22-build-performance.md)
 
+## _`S23`_ Targets
+
+approved 2026-12-27 (option chosen: "Approve and commit (Rec.)")
+
+[See Targets](./SPEC-S23-targets.md)
+
 ## Pitfalls
 
 [See Pitfalls](./SPEC-pitfalls.md)
