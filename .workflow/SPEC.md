@@ -281,7 +281,7 @@ approved 2026-12-23 (option chosen: "Approve and commit (Rec.)"), after its zero
 
 ## _`S23`_ Targets
 
-approved 2026-12-27 (option chosen: "Approve and commit (Rec.)")
+approved 2026-12-27 (option chosen: "Approve and commit (Rec.)"); revised 2026-12-27 (_`R88`_, SPEC-S23-targets.md), re-approved 2026-12-27 with _`P42`_ (option chosen: "Approve and commit (Rec.)")
 
 [See Targets](./SPEC-S23-targets.md)
 
