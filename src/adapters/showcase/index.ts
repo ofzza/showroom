@@ -176,6 +176,39 @@ export interface ShowcaseProject extends ProjectInformation {
 // #region Build
 
 /**
+ * Represents one key of a showcase's targets: the browsers `browserslist` resolved its queries to, the queries, and where they came from
+ */
+export interface ShowcaseTargetList {
+  /**
+   * The browsers, as `browserslist` gives them (e.g. `chrome 120`, `ios_saf 17.2-17.3`), never empty
+   */
+  browsers: string[];
+  /**
+   * The `browserslist` queries, as written
+   */
+  queries: string[];
+  /**
+   * Where the queries came from: the `browserslist` config file's POSIX-style path relative to the host repository's root (e.g. `.browserslistrc`,
+   * `docs/package.json`, `../.browserslistrc` above it), or `showroom.json`
+   */
+  source: string;
+}
+
+/**
+ * Represents a showcase's targets, by key: the browsers its JavaScript (`js`) and its CSS (`css`) are built for; a key left out has none
+ */
+export interface ShowcaseTargets {
+  /**
+   * The browsers its JavaScript is built for
+   */
+  js?: ShowcaseTargetList;
+  /**
+   * The browsers its CSS is built for
+   */
+  css?: ShowcaseTargetList;
+}
+
+/**
  * Represents a request to build one showcase's showcase frame, or its recording
  */
 export interface ShowcaseBuildRequest {
@@ -217,6 +250,12 @@ export interface ShowcaseBuildRequest {
    * none
    */
   stack: string;
+  /**
+   * The showcase's targets: the browsers its JavaScript (`js`) and CSS (`css`) are built for, each from the most specific source giving it (a
+   * `browserslist` config from the documentation file's folder upward, or `showroom.json`'s `targets`), left out where none does (or where its
+   * source resolves to no browser Vite can target), the showcase adapter's own default then applying
+   */
+  targets: ShowcaseTargets;
   /**
    * The host copy, when the showcase adapter declares `hostCopy`
    */

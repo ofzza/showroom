@@ -185,13 +185,14 @@ export const LOCKFILES: readonly string[] = ['package-lock.json', 'npm-shrinkwra
 /**
  * Gets what a build uses of its request, for the build cache's key: the showcase adapter's name, the showcase's id, kind, entry point,
  * documentation file, options and included files; its own folder's virtual files (each one's path, content and whether it is named); the path of
- * every virtual file of the host repository; the mode, the project and the stack. Never a line, an offset, the views, tabs or `overlay`, the
+ * every virtual file of the host repository; the mode, the project, the stack and the targets (their browsers, queries and sources, so a changed
+ * or moved config, or new `caniuse-lite` data, rebuilds). Never a line, an offset, the views, tabs or `overlay`, the
  * scratch folder or the root's absolute path.
  * @param request The build request
  * @returns The projection, a plain value
  */
 export function getBuildCacheRequest(request: Omit<ShowcaseBuildRequest, 'hostCopy' | 'showcaseFolder'>): unknown {
-  const { showcase, options, virtualFiles, hostVirtualFiles, mode, project, stack } = request;
+  const { showcase, options, virtualFiles, hostVirtualFiles, mode, project, stack, targets } = request;
   return {
     adapter: showcase.adapter,
     id: showcase.id,
@@ -205,6 +206,7 @@ export function getBuildCacheRequest(request: Omit<ShowcaseBuildRequest, 'hostCo
     mode,
     project,
     stack,
+    targets,
   };
 }
 

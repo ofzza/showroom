@@ -3,9 +3,9 @@
  */
 
 import { existsSync } from 'node:fs';
-import { appendFile, cp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { threadId } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { getBuildCacheFolder } from '../build-cache/index.js';
@@ -835,5 +835,178 @@ describe('showcases (integration)', () => {
         }
       });
     }
+  });
+
+  describe('Targets', () => {
+    // Builds scratch host repositories whose custom showcase adapter echoes its request's targets into its page, beside an html showcase, in a cache
+    // folder of this group's own; the `showcase-targets` fixture's ts showcases in both modes, and with two build workers; and a copy of
+    // `showcase-angular` with old JavaScript targets (D1254 in .workflow/PLAN-P42-targets.md).
+
+    let cache: Awaited<ReturnType<typeof useOwnCacheFolder>>;
+    beforeAll(async () => {
+      cache = await useOwnCacheFolder();
+    });
+    afterAll(async () => {
+      await cache.restore();
+    });
+
+    /**
+     * Writes a scratch host repository with an `echo` custom showcase adapter putting its request's targets into its page, and checks it
+     * @param root Its root
+     * @param targets showroom.json's `targets`
+     * @param files Its files, by path, each its content, documentation files among them
+     * @returns What buildShowcases() needs of it
+     */
+    async function _targetsHost(root: string, targets: object, files: Record<string, string>) {
+      await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'targets-host', type: 'module' }));
+      await writeFile(
+        join(root, 'showroom.json'),
+        JSON.stringify({ stack: 'typescript', project: { sourceRoot: '.' }, customShowcaseAdapters: { echo: './echo.js' }, targets }),
+      );
+      await writeFile(
+        join(root, 'echo.js'),
+        [
+          'export default () => ({',
+          '  validate: () => ({ options: {}, errors: [] }),',
+          "  build: async ({ showcase, targets }) => ({ page: 'index.html', files: [{ path: 'index.html', content: JSON.stringify(targets) }], reads: [showcase.entry] }),",
+          '});',
+        ].join('\n'),
+      );
+      for (const [path, content] of Object.entries(files)) {
+        await mkdir(dirname(join(root, path)), { recursive: true });
+        await writeFile(join(root, path), content);
+      }
+      const { host, issues } = await check(root, { trust: true });
+      const { configuration } = await readConfiguration(root);
+      if (!host || !configuration) throw new Error(`The scratch host doesn't pass the check: ${JSON.stringify(issues)}`);
+      return { root, host, configuration, trust: true };
+    }
+
+    /**
+     * Gets the targets an `echo` showcase was built with, from its page
+     * @param result The outcome of buildShowcases()
+     * @param id The showcase's id
+     * @returns The targets
+     */
+    const echoed = (result: BuildShowcasesResult, id: string) => {
+      const page = result.frames.get(id)!.files[0].content as string;
+      return JSON.parse(page.slice(page.lastIndexOf('</script>') + '</script>'.length)) as unknown;
+    };
+
+    it('Gives every showcase its targets, fails those under a broken config, watching it, and warns once per source and key, from the build cache too', async () => {
+      const scratch = await createScratchFolder('targets-host-');
+      try {
+        const page = "[Page](page.html 'showcase=html')\n";
+        const options = await _targetsHost(
+          scratch.path,
+          { css: 'chrome 120', js: 'op_mini all' },
+          {
+            'README.md': `# Targets\n\n[A](a.txt 'showcase=echo')\n\n${page}`,
+            'docs/README.md': `# Docs\n\n[A](a.txt 'showcase=echo')\n\n${page}`,
+            'docs/.browserslistrc': 'firefox 120\n',
+            'broken/README.md': `# Broken\n\n[A](a.txt 'showcase=echo')\n\n${page}`,
+            'broken/.browserslistrc': 'chrome 9999\n',
+            'other/README.md': `# Other\n\n[A](a.txt 'showcase=echo')\n`,
+            ...Object.fromEntries(
+              ['', 'docs/', 'broken/', 'other/'].flatMap((folder) => [
+                [`${folder}a.txt`, 'a'],
+                [`${folder}page.html`, '<p>Page</p>'],
+              ]),
+            ),
+          },
+        );
+        // op_mini can't be targeted by Vite: showroom.json's js falls back to its default, warned once, whichever showcases use it
+        const warning = {
+          severity: 'warning',
+          message: 'The JavaScript targets resolve to no browser Vite can target, so the default applies: op_mini all',
+          path: 'showroom.json',
+        };
+        for (const run of [1, 2]) {
+          const result = await buildShowcases({ ...options, cache: true });
+          const list = (browsers: string[], queries: string[], source: string) => ({ browsers, queries, source });
+          expect(echoed(result, 'README.md#1')).toEqual({ css: list(['chrome 120'], ['chrome 120'], 'showroom.json') });
+          expect(echoed(result, 'other/README.md#1')).toEqual(echoed(result, 'README.md#1'));
+          const nested = list(['firefox 120'], ['firefox 120'], 'docs/.browserslistrc');
+          expect(echoed(result, 'docs/README.md#1')).toEqual({ js: nested, css: nested });
+          // Every showcase gets its targets, whatever its showcase adapter: the html ones too, from the build cache in the second run
+          expect(result.frames.has('README.md#2')).toBe(true);
+          expect(result.frames.has('docs/README.md#2')).toBe(true);
+          for (const id of ['broken/README.md#1', 'broken/README.md#2']) {
+            expect(result.frames.has(id)).toBe(false);
+            expect(result.errors.get(id)).toEqual([
+              expect.objectContaining({
+                message: expect.stringMatching(/: broken\/\.browserslistrc: the JavaScript targets can't be resolved: Unknown version 9999 of chrome/),
+              }),
+            ]);
+          }
+          expect(result.watched).toEqual(expect.arrayContaining(['broken/.browserslistrc', 'docs/.browserslistrc']));
+          expect(result.issues).toEqual([warning]);
+          expect(result.warnings).toEqual([]);
+          if (run === 1) expect(await readdir(join(getBuildCacheFolder(scratch.path), 'production'))).toHaveLength(2);
+        }
+      } finally {
+        await scratch.remove();
+      }
+    });
+
+    /**
+     * Gets a showcase frame's JavaScript and CSS files' contents, source maps and its page left out
+     * @param result The outcome of buildShowcases()
+     * @param id The showcase's id
+     * @returns Its scripts and its stylesheets, each joined
+     */
+    const code = (result: BuildShowcasesResult, id: string) => {
+      const files = result.frames.get(id)!.files.filter((file) => !file.path.endsWith('.map'));
+      const of = (extension: string) =>
+        files
+          .filter((file) => file.path.endsWith(extension))
+          .map((file) => String(file.content))
+          .join('\n');
+      return { js: of('.js'), css: of('.css') };
+    };
+
+    for (const mode of ['production', 'development'] as const) {
+      it(`Builds showcase-targets in ${mode} mode for its targets: its CSS of every kind and its JavaScript lowered alike, a nested config winning`, async () => {
+        const result = await _build('showcase-targets', { mode });
+        expect([...result.errors]).toEqual([]);
+        expect(result.issues).toEqual([]);
+        // The root's: package.json's chrome 70 lowering `??`, showroom.json's safari 15 lowering light-dark() in a stylesheet, a CSS module and
+        // `?inline` CSS (inside the JavaScript)
+        const root = code(result, 'README.md#1');
+        expect(root.js).not.toContain('??');
+        expect(root.js).toContain('--lightningcss-light');
+        expect(root.js).not.toContain('light-dark(');
+        expect(root.css).toContain('--lightningcss-light');
+        expect(root.css).not.toContain('light-dark(');
+        // docs/.browserslistrc's chrome 130 for both keys: nothing lowered
+        const nested = code(result, 'docs/README.md#1');
+        expect(nested.js).toContain('??');
+        expect(nested.css).toContain('light-dark(');
+        expect(nested.css).not.toContain('--lightningcss-light');
+        expect(result.watched).toEqual(expect.arrayContaining(['package.json', 'docs/.browserslistrc']));
+      });
+    }
+
+    it('Builds showcase-targets with two build workers as with one', async () => {
+      const serial = await _build('showcase-targets');
+      const parallel = await _build('showcase-targets', { workers: 2, workerModule: getBuildWorkerModule(inject('appDir')) });
+      expect(_entries(parallel)).toEqual(_entries(serial));
+    });
+
+    it("Lowers an angular showcase's JavaScript for its targets (D1254 in .workflow/PLAN-P42-targets.md)", { timeout: 180000 }, async () => {
+      const scratch = await copyFixture('showcase-angular');
+      try {
+        const configuration = JSON.parse(await readFile(join(scratch.path, 'showroom.json'), 'utf8')) as Record<string, unknown>;
+        await writeFile(join(scratch.path, 'showroom.json'), JSON.stringify({ ...configuration, targets: { js: 'chrome 70' } }));
+        await appendFile(join(scratch.path, 'demos', 'badge-demo.ts'), "\nconsole.log((globalThis as { probe?: string }).probe ?? 'TARGETS_PROBE');\n");
+        const result = await _buildAt(scratch.path);
+        expect([...result.errors]).toEqual([]);
+        const { js } = code(result, 'README.md#2');
+        expect(js).toContain('TARGETS_PROBE');
+        expect(js).not.toContain('??');
+      } finally {
+        await scratch.remove();
+      }
+    });
   });
 });

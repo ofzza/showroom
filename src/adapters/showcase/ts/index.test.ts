@@ -516,10 +516,36 @@ describe('adapters/showcase/ts', () => {
       });
     });
 
-    it("Never lowers CSS, in either mode (see AGENTS.md › Showcases' CSS is never lowered)", () => {
+    it("Never lowers CSS without CSS targets, in either mode, minifying it in production only (see AGENTS.md › Showcases' CSS is never lowered)", () => {
       for (const mode of ['production', 'development'] as const) {
-        expect(getTsBuildConfiguration({ ...options, mode }).build?.cssTarget).toBe('esnext');
+        const { build } = getTsBuildConfiguration({ ...options, mode });
+        expect(build?.cssTarget).toBe('esnext');
+        expect(build).not.toHaveProperty('cssMinify');
+        // Vite's default JavaScript target
+        expect(build).not.toHaveProperty('target');
+        const { rolldownOptions: _ignored, ...rest } = build!;
+        const { rolldownOptions: _alsoIgnored, ...empty } = getTsBuildConfiguration({ ...options, mode, targets: {} }).build!;
+        expect(empty).toEqual(rest);
       }
+      expect(getTsBuildConfiguration({ ...options, mode: 'production' }).build?.minify).toBe(true);
+      expect(getTsBuildConfiguration({ ...options, mode: 'development' }).build?.minify).toBe(false);
+    });
+
+    it("Builds for the targets alike in both modes, lowering development's CSS with Lightning CSS (D1239 in PLAN-P42-targets.md)", () => {
+      const list = (browsers: string[]) => ({ browsers, queries: ['test'], source: 'showroom.json' });
+      const targets = { js: list(['chrome 100', 'ie 11', 'samsung 20']), css: list(['ios_saf 15.6-15.8', 'ie 11', 'firefox 100']) };
+      const production = getTsBuildConfiguration({ ...options, mode: 'production', targets }).build;
+      expect(production).toMatchObject({ target: ['chrome100'], cssTarget: ['firefox100', 'ios15.6', 'ie11'], minify: true });
+      expect(production).not.toHaveProperty('cssMinify');
+      const development = getTsBuildConfiguration({ ...options, mode: 'development', targets }).build;
+      expect(development).toMatchObject({ target: ['chrome100'], cssTarget: ['firefox100', 'ios15.6', 'ie11'], cssMinify: 'lightningcss', minify: false });
+      // One key alone leaves the other at its default
+      expect(getTsBuildConfiguration({ ...options, mode: 'development', targets: { js: targets.js } }).build).toMatchObject({
+        target: ['chrome100'],
+        cssTarget: 'esnext',
+      });
+      expect(getTsBuildConfiguration({ ...options, mode: 'development', targets: { js: targets.js } }).build).not.toHaveProperty('cssMinify');
+      expect(getTsBuildConfiguration({ ...options, mode: 'production', targets: { css: targets.css } }).build).not.toHaveProperty('target');
     });
 
     it("Sets Oxc's options only when given", () => {

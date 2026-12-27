@@ -167,6 +167,7 @@ describe('adapters/showcase/angular', () => {
         hostVirtualFiles: [],
         mode: 'production',
         scratchFolder: scratch.path,
+        targets: {},
         project: createTestProject(),
         stack: 'typescript',
       });

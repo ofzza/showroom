@@ -8,6 +8,7 @@ import { getStackAdapterNames } from '../adapters/stack/index.js';
 import type { ShowcaseViewName } from '../host/index.js';
 import { checkOverlaySetting, checkShowcaseViews } from '../markdown/index.js';
 import { NAVIGATION_URL_SCHEMES, isAllowedNavigationUrl, isNavigationGlob, isNavigationUrl } from '../navigation/index.js';
+import { TARGET_KEYS, checkTargetQueries } from '../targets/index.js';
 
 // #region Configuration
 
@@ -65,6 +66,27 @@ export interface Configuration {
    * and `--no-cache` turns it off for one run)
    */
   cache?: boolean;
+  /**
+   * The targets of every showcase, by key: `browserslist` queries (a string, or an array of strings) for its JavaScript (`js`) and its CSS (`css`).
+   * A key given here wins over a `browserslist` config in the root (or above it), and loses to one in a folder below the root, nearer the showcase's
+   * documentation file; with neither, JavaScript is built for Vite's default target and CSS isn't lowered. `extends` and `browserslist config`
+   * queries are refused
+   */
+  targets?: TargetsConfiguration;
+}
+
+/**
+ * Represents `showroom.json`'s `targets`: `browserslist` queries by key, each a non-empty string or a non-empty array of non-empty strings
+ */
+export interface TargetsConfiguration {
+  /**
+   * The queries of the browsers showcases' JavaScript is built for
+   */
+  js?: string | string[];
+  /**
+   * The queries of the browsers showcases' CSS is built for
+   */
+  css?: string | string[];
 }
 
 /**
@@ -175,6 +197,7 @@ const _KEYS: Record<keyof Configuration, (value: unknown) => boolean> = {
   overlay: (value) => typeof value === 'string',
   workers: _isWorkerCount,
   cache: (value) => typeof value === 'boolean',
+  targets: _isObject,
 };
 
 /**
@@ -190,6 +213,7 @@ const _EXPECTED: Record<keyof Configuration, string> = {
   overlay: 'a string: "auto", "all" or a selector',
   workers: 'a positive integer',
   cache: 'a boolean',
+  targets: 'an object: { "js"?, "css"? }',
 };
 
 /**
@@ -302,6 +326,30 @@ function _checkWithoutStackAdapter(record: Record<string, unknown>): string[] {
 }
 
 /**
+ * Checks `targets`' keys and their queries (D1242, D1247 in PLAN-P42-targets.md): each key `js` or `css`, each value a non-empty string or a
+ * non-empty array of non-empty strings, its queries valid (see checkTargetQueries(); `browserslist` is only loaded here when there are queries)
+ * @param targets The object to check
+ * @returns The problems found, each naming its key
+ */
+function _checkTargets(targets: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  for (const [key, value] of Object.entries(targets)) {
+    if (!(TARGET_KEYS as readonly string[]).includes(key)) {
+      problems.push(`"targets": unknown key "${key}"; the keys are ${TARGET_KEYS.map((name) => `"${name}"`).join(', ')}`);
+      continue;
+    }
+    const queries = typeof value === 'string' ? [value] : Array.isArray(value) ? value : undefined;
+    if (!queries?.length || !queries.every((query) => typeof query === 'string' && query.trim())) {
+      problems.push(`"targets": "${key}" must be a non-empty string or a non-empty array of non-empty strings (browserslist queries)`);
+      continue;
+    }
+    const problem = checkTargetQueries(queries as string[]);
+    if (problem) problems.push(`"targets": "${key}": ${problem}`);
+  }
+  return problems;
+}
+
+/**
  * Keys a navigation item may hold
  */
 const _NAVIGATION_KEYS = ['title', 'path', 'items', 'page', 'collapsed'];
@@ -388,6 +436,8 @@ export function validateConfiguration(value: unknown): ConfigurationResult {
       if (problem) errors.push(`${CONFIGURATION_FILE_NAME}: "overlay": ${problem}`);
     } else if (key === 'navigation') {
       errors.push(..._checkNavigation(record[key] as unknown[]).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
+    } else if (key === 'targets') {
+      errors.push(..._checkTargets(record[key] as Record<string, unknown>).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
     } else if (key === 'project') {
       errors.push(..._checkProject(record[key] as Record<string, unknown>).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
     }

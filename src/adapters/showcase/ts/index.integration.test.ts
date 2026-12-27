@@ -297,6 +297,7 @@ describe('adapters/showcase/ts (integration)', () => {
             hostVirtualFiles: host.virtualFiles,
             mode: 'development',
             scratchFolder: scratch.path,
+            targets: {},
             project: createTestProject(),
             stack: 'typescript',
           },

@@ -90,6 +90,7 @@ function _request(showcase: Showcase, virtualFiles: VirtualFile[], root: string)
     hostVirtualFiles: virtualFiles,
     mode: 'production',
     scratchFolder: root,
+    targets: {},
     project: createTestProject(),
     stack: 'typescript',
   };

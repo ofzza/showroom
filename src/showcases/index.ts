@@ -39,6 +39,7 @@ import { getShowcaseProject, resolveStack } from '../adapters/stack/resolve/inde
 import { resolveOutputFolder } from '../cli/check/internal/index.js';
 import { CONFIGURATION_FILE_NAME, type Configuration } from '../configuration/index.js';
 import { getFrameScript } from '../frame/index.js';
+import { createTargetsResolver } from '../targets/index.js';
 import type { HostInformation, Showcase, VirtualFile } from '../host/index.js';
 import { createRunSession, removeStaleRunFolders, type HostCopy, type RunSession } from '../host-copy/index.js';
 import { getFolder } from '../markdown/index.js';
@@ -985,7 +986,8 @@ export interface BuildShowcasesResult {
    */
   recordings: Map<string, ShowcaseRecording>;
   /**
-   * The issues of the run that belong to no single showcase: a custom showcase adapter that doesn't load, one failing to close
+   * The issues of the run that belong to no single showcase: a custom showcase adapter that doesn't load, one failing to close; the targets'
+   * warnings, once per source and key (see createTargetsResolver())
    */
   issues: CheckIssue[];
   /**
@@ -1148,8 +1150,12 @@ export async function buildShowcases({
       }
     }
 
+    // The showcases' targets, each folder's resolved once per run, from browserslist's caches cleared afresh
+    const targets = createTargetsResolver({ root: absoluteRoot, targets: configuration.targets });
+
     /**
-     * Gets a showcase ready to build: watches its included files, and gets its job, or why it can't be built
+     * Gets a showcase ready to build: watches its included files and its browserslist config, resolves its targets, and gets its job, or why it
+     * can't be built
      * @param index Its index in the run
      * @param showcase The showcase
      * @returns Its job, or its outcome when it can't be built
@@ -1161,10 +1167,14 @@ export async function buildShowcases({
       for (const path of showcase.include) {
         watched.add(host.virtualFiles.find((file) => file.path === path)?.documentation ?? path);
       }
+      // Its targets, whatever its showcase adapter (D1249); its browserslist config watched before any failure (D1253)
+      const resolution = targets.resolve(showcase.documentation);
+      if (resolution.watch !== undefined) watched.add(resolution.watch);
       // Its showcase adapter, and the host copy where it uses one
       const adapter = adapters.get(showcase.adapter);
       if (!adapter) return { failure: `Showcase adapter "${showcase.adapter}" is not available` };
       if (adapter.hostCopy && !hostCopy) return { failure: `The host copy could not be made: ${hostCopyError ?? 'unknown error'}` };
+      if (resolution.error !== undefined) return { failure: resolution.error };
       const folder = getFolder(showcase.documentation);
       return {
         index,
@@ -1181,6 +1191,7 @@ export async function buildShowcases({
           scratchFolder: join(scratch, String(index + 1)),
           project,
           stack: stack.name,
+          targets: resolution.targets,
         },
       };
     };
@@ -1317,6 +1328,8 @@ export async function buildShowcases({
 
     // Every showcase ready first; the outcomes, as they come, finished strictly in the showcases' order
     const prepared = host.showcases.map((showcase, index) => prepare(index, showcase));
+    // The targets' warnings, once per source and key, the run's own, placed at their source (D1251)
+    issues.push(...targets.warnings.map(({ message, path }) => ({ severity: 'warning' as const, message, path })));
     // A build is settled as soon as it is delivered; a hit is delivered as its job, its cached build result read only when its turn comes
     const settled = new Map<number, Promise<_Settled | { hit: _Job }>>();
     let next = 0;

@@ -16,8 +16,10 @@ import type {
   ShowcaseBuildRequest,
   ShowcaseBuildResult,
   ShowcaseHostCheck,
+  ShowcaseTargets,
   ShowcaseValidation,
 } from '../index.js';
+import { getViteTargets } from '../../../targets/index.js';
 import {
   checkTypeScript,
   findTypeScript,
@@ -589,14 +591,19 @@ export interface TsBuildConfigurationOptions {
    * Called with each of the bundler's warnings
    */
   onWarning: (warning: Rolldown.RollupLog) => void;
+  /**
+   * The showcase's targets, as its build request carries them; none by default
+   */
+  targets?: ShowcaseTargets;
 }
 
 /**
  * Gets a `ts` showcase's Vite configuration: inline, reading nothing from the host repository's Vite, PostCSS or environment configuration, with
  * relative URLs (`base: './'`), and the mode pinned (never through `process.env.NODE_ENV`, which Vite sets once per process): `define`, the resolve
  * conditions, minifying and source maps (in development, each chunk's its own `.map` file among the files, its sources relative to the root) all
- * follow it. CSS is never lowered (`cssTarget: 'esnext'`), only minified in production, so it reaches a showcase frame as written, as in development. The
- * bundle stays in memory.
+ * follow it. The targets (D1239 in PLAN-P42-targets.md) apply alike in both modes: JavaScript for its `js` targets, else Vite's default; CSS
+ * lowered for its `css` targets (by Lightning CSS, minifying it in development too, as Vite only lowers CSS while minifying it), else never lowered
+ * (`cssTarget: 'esnext'`), only minified in production, so it reaches a showcase frame as written, as in development. The bundle stays in memory.
  * @param options Options of the configuration
  * @returns Vite's inline configuration
  */
@@ -610,8 +617,11 @@ export function getTsBuildConfiguration({
   plugins,
   logger,
   onWarning,
+  targets = {},
 }: TsBuildConfigurationOptions): InlineConfig {
   const development = mode === 'development';
+  const js = targets.js && getViteTargets(targets.js.browsers, 'js');
+  const css = targets.css && getViteTargets(targets.css.browsers, 'css');
   return {
     configFile: false,
     envDir: false,
@@ -640,9 +650,12 @@ export function getTsBuildConfiguration({
       copyPublicDir: false,
       reportCompressedSize: false,
       minify: !development,
-      // CSS only minified, never lowered: development mode never runs Lightning CSS on it, and its lowering can't follow what the showroom sets at run
-      // time (`light-dark()` needs a `color-scheme` in the same CSS). See AGENTS.md › Gotchas and known issues › Showcases' CSS is never lowered
-      cssTarget: 'esnext',
+      // JavaScript for its targets, else Vite's default
+      ...(js?.length ? { target: js } : {}),
+      // Without CSS targets, CSS is only minified, never lowered: its lowering can't follow what the showroom sets at run time (`light-dark()` needs
+      // a `color-scheme` in the same CSS). See AGENTS.md › Gotchas and known issues › Showcases' CSS is never lowered. With them, development lowers
+      // it too, which Vite only does while minifying it with Lightning CSS (D1239)
+      ...(css?.length ? { cssTarget: css, ...(development ? { cssMinify: 'lightningcss' as const } : {}) } : { cssTarget: 'esnext' }),
       // Separate files, never inline, so `serve` can keep them on disk rather than in memory (see buildShowcases()'s `framesFolder`)
       sourcemap: development,
       modulePreload: { polyfill: false },
@@ -777,7 +790,7 @@ export function toBuildIssues(severity: ShowcaseBuildIssue['severity'], messages
  * @returns The showcase frame's files, its checks and its issues, with the files the build read
  */
 export async function buildTsShowcase({
-  request: { root, showcase, options, hostVirtualFiles, mode, scratchFolder },
+  request: { root, showcase, options, hostVirtualFiles, mode, scratchFolder, targets },
   input,
   generated = new Map(),
   oxc: pinned,
@@ -824,6 +837,7 @@ export async function buildTsShowcase({
     ],
     logger,
     onWarning: (warning) => void pending.push(getBuildWarning(root, virtualFiles, warning)),
+    targets,
   });
 
   let output: Rolldown.RolldownOutput;

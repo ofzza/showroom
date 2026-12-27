@@ -76,6 +76,7 @@ function _request(root: string, showcase: Showcase = _showcase(), virtualFiles: 
     hostVirtualFiles: virtualFiles,
     mode: 'production',
     scratchFolder: join(root, 'scratch'),
+    targets: {},
     project: createTestProject(),
     stack: 'typescript',
   };
@@ -224,6 +225,7 @@ describe('build-cache', () => {
         mode: 'production',
         project: createTestProject(),
         stack: 'typescript',
+        targets: {},
       });
       // Lines, offsets, views, tabs, `overlay`, the scratch folder and the root's path are left out
       const moved = getBuildCacheRequest({
@@ -234,6 +236,22 @@ describe('build-cache', () => {
         scratchFolder: '/tmp/x',
       });
       expect(stableStringify(moved)).toBe(stableStringify({ ...(projection as object) }));
+    });
+
+    it('Keys the targets whole: a changed list, other queries or a moved source give another key', () => {
+      const list = { browsers: ['chrome 120'], queries: ['chrome >= 120'], source: '.browserslistrc' };
+      const key = (targets: object) => stableStringify(getBuildCacheRequest({ ..._request(root, _showcase(), []), targets }));
+      const base = key({ css: list });
+      expect(key({ css: { ...list } })).toBe(base);
+      for (const other of [
+        { css: { ...list, browsers: ['chrome 121'] } },
+        { css: { ...list, queries: ['chrome > 119'] } },
+        { css: { ...list, source: 'docs/.browserslistrc' } },
+        { js: list },
+        {},
+      ]) {
+        expect(key(other)).not.toBe(base);
+      }
     });
 
     it('Turns equal values into equal text, whatever their keys order', () => {

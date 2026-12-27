@@ -33,6 +33,7 @@ describe('configuration', () => {
         overlay: 'auto',
         workers: 2,
         cache: false,
+        targets: { js: 'defaults', css: ['chrome >= 120', 'firefox >= 121'] },
       };
       expect(validateConfiguration(value)).toEqual({ configuration: value, errors: [] });
     });
@@ -146,6 +147,40 @@ describe('configuration', () => {
       ]);
       expect(validateConfiguration({ stack: 'typescript', overlay: 'ALL' }).errors).toEqual([
         'showroom.json: "overlay": "ALL" is not a setting; write "all" in lower case',
+      ]);
+    });
+
+    it('Accepts targets by key, each a query or a list of queries, one resolving to no browser among them', () => {
+      for (const targets of [{}, { js: 'defaults' }, { css: ['chrome 120', 'not dead'] }, { js: 'chrome > 999', css: 'last 2 versions' }]) {
+        expect(validateConfiguration({ stack: 'typescript', targets }).errors).toEqual([]);
+      }
+    });
+
+    it('Rejects targets that are no object, unknown keys, and values that are no non-empty queries', () => {
+      expect(validateConfiguration({ stack: 'typescript', targets: 'defaults' }).errors).toEqual([
+        'showroom.json: "targets" must be an object: { "js"?, "css"? }',
+      ]);
+      expect(validateConfiguration({ stack: 'typescript', targets: { javascript: 'defaults' } }).errors).toEqual([
+        'showroom.json: "targets": unknown key "javascript"; the keys are "js", "css"',
+      ]);
+      for (const css of ['', ' ', [], [''], ['defaults', 1], 1, null, {}]) {
+        expect(validateConfiguration({ stack: 'typescript', targets: { css } }).errors).toEqual([
+          'showroom.json: "targets": "css" must be a non-empty string or a non-empty array of non-empty strings (browserslist queries)',
+        ]);
+      }
+    });
+
+    it("Rejects queries browserslist doesn't know, and extends and browserslist config queries, without loading anything", () => {
+      expect(validateConfiguration({ stack: 'typescript', targets: { js: 'nonsense', css: 'chrome 9999' } }).errors).toEqual([
+        'showroom.json: "targets": "js": Unknown browser query `nonsense`',
+        expect.stringMatching(/^showroom\.json: "targets": "css": Unknown version 9999 of chrome/),
+      ]);
+      // Refused by their syntax: the package an extends query names doesn't exist, and would fail otherwise
+      expect(validateConfiguration({ stack: 'typescript', targets: { js: 'extends showroom-no-such-config' } }).errors).toEqual([
+        'showroom.json: "targets": "js": `extends showroom-no-such-config`: "extends" queries are not supported, as they would load a package',
+      ]);
+      expect(validateConfiguration({ stack: 'typescript', targets: { css: ['defaults', 'browserslist config'] } }).errors).toEqual([
+        'showroom.json: "targets": "css": `browserslist config`: "browserslist config" queries are not supported, as they read the environment',
       ]);
     });
   });

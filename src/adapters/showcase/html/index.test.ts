@@ -92,6 +92,7 @@ describe('adapters/showcase/html', () => {
       hostVirtualFiles: virtualFiles,
       mode: 'production',
       scratchFolder: _ROOT,
+      targets: {},
       project: createTestProject(),
       stack: 'typescript',
     });

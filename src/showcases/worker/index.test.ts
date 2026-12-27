@@ -217,6 +217,7 @@ describe('showcases/worker', () => {
           options: {},
           virtualFiles: [],
           scratchFolder: join(scratch!.path, String(index + 1)),
+          targets: {},
         },
       };
     }
