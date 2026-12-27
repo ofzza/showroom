@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-beta.4 (2026-12-27)
+
 ### Added
 
 - **Targets**: a showcase's JavaScript and CSS are built for the browsers its host repository states, in the nearest `browserslist` config from its documentation file's folder upward (`package.json`'s `browserslist` field, `.browserslistrc` or `browserslist`, its `production` section), or in `showroom.json`'s new `targets` (`{ "js": "<query>", "css": ["<query>", …] }`, `browserslist` queries), the more specific source winning for each key, `showroom.json` over a config in the root. `serve`, `build` and `check --showcases` lower alike for them; without them, JavaScript is still built for Vite's default target and CSS isn't lowered. `ts`, `react` and `angular` showcases are built for them (an `angular` showcase's component styles aside), and custom showcase adapters get them on their build request (`ShowcaseBuildRequest.targets`, experimental). `extends` and `browserslist config` queries are refused. `browserslist` is a new dependency (see README.md › Targets).
