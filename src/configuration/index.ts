@@ -73,6 +73,45 @@ export interface Configuration {
    * queries are refused
    */
   targets?: TargetsConfiguration;
+  /**
+   * The showroom's look: the Navigation's width, the content's maximum width, the accent colour, the logo, the favicon and the default theme. It
+   * changes the showroom only, never a showcase frame
+   */
+  styling?: StylingConfiguration;
+}
+
+/**
+ * Represents `showroom.json`'s `styling`: the showroom's look, every key optional
+ */
+export interface StylingConfiguration {
+  /**
+   * The Navigation's width, a CSS length (`calc()`, `min()`, `clamp()` and any unit work), `320px` by default; the overlay drawer is never wider than
+   * the viewport. A length the browser rejects falls back to the default, with a console warning
+   */
+  navigationWidth?: string;
+  /**
+   * The content's maximum width, a CSS length, `960px` by default, or `none` for no maximum; the layout is at most the Navigation's width plus it
+   */
+  contentMaxWidth?: string;
+  /**
+   * The showroom's brand colour: a hex colour (`#rgb` or `#rrggbb`), from which a 16-shade palette is generated (the colour as its shade 80), or the
+   * 16 shades themselves, by their keys `10` to `160`, each a hex colour; one value builds both the light and the dark theme
+   */
+  accentColor?: string | Record<string, string>;
+  /**
+   * An image shown before the project's name in the header: a path relative to the host repository's root, or a path for each theme
+   */
+  logo?: string | { light: string; dark: string };
+  /**
+   * The browser tab's icon, a path relative to the host repository's root (`.svg`, `.png` or `.ico`); without it, the logo (its `light` image), and
+   * without either, `showroom`'s own
+   */
+  favicon?: string;
+  /**
+   * The theme a reader starts with until they toggle it (a reader's kept choice still wins): `light`, `dark` or `system` (the default, the browser's
+   * preference)
+   */
+  defaultTheme?: 'light' | 'dark' | 'system';
 }
 
 /**
@@ -198,6 +237,7 @@ const _KEYS: Record<keyof Configuration, (value: unknown) => boolean> = {
   workers: _isWorkerCount,
   cache: (value) => typeof value === 'boolean',
   targets: _isObject,
+  styling: _isObject,
 };
 
 /**
@@ -214,6 +254,7 @@ const _EXPECTED: Record<keyof Configuration, string> = {
   workers: 'a positive integer',
   cache: 'a boolean',
   targets: 'an object: { "js"?, "css"? }',
+  styling: 'an object',
 };
 
 /**
@@ -350,6 +391,89 @@ function _checkTargets(targets: Record<string, unknown>): string[] {
 }
 
 /**
+ * Keys `styling` may hold
+ */
+const _STYLING_KEYS: readonly (keyof StylingConfiguration)[] = ['navigationWidth', 'contentMaxWidth', 'accentColor', 'logo', 'favicon', 'defaultTheme'];
+
+/**
+ * Keys of the 16 shades of a brand palette, `10` to `160`
+ */
+const _ACCENT_SHADES: readonly string[] = Array.from({ length: 16 }, (_, index) => String((index + 1) * 10));
+
+/**
+ * Checks if a value is a CSS length as `styling` takes it, loosely (D1261 in SPEC-S24-styling.md): a non-empty string holding nothing that could
+ * leave a CSS value (`;`, `{`, `}`, `\`, `url(`, a line break)
+ * @param value Value to check
+ * @returns True if it is one
+ */
+function _isLooseCssLength(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0 && !/[;{}\\\r\n]|url\(/i.test(value);
+}
+
+/**
+ * Checks if a value is a hex colour: `#rgb` or `#rrggbb`
+ * @param value Value to check
+ * @returns True if it is one
+ */
+function _isHexColour(value: unknown): boolean {
+  return typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value);
+}
+
+/**
+ * Checks if a value is a non-empty string
+ * @param value Value to check
+ * @returns True if it is one
+ */
+function _isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * Checks `styling`'s keys and their values (D1266 in PLAN-P43-styling.md)
+ * @param styling The object to check
+ * @returns The problems found, each naming its key
+ */
+function _checkStyling(styling: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  const problem = (key: string, message: string): void => void problems.push(`"styling": "${key}" must be ${message}`);
+  for (const [key, value] of Object.entries(styling)) {
+    switch (key) {
+      case 'navigationWidth':
+      case 'contentMaxWidth':
+        if (!_isLooseCssLength(value)) problem(key, 'a CSS length: a non-empty string without ";", "{", "}", "\\", "url(" or a line break');
+        break;
+      case 'accentColor':
+        if (_isObject(value)) {
+          const keys = Object.keys(value);
+          const exact = keys.length === _ACCENT_SHADES.length && _ACCENT_SHADES.every((shade) => keys.includes(shade));
+          if (!exact || !Object.values(value).every(_isHexColour)) problem(key, 'a hex colour, or an object of 16 hex colours by the keys "10" to "160"');
+        } else if (!_isHexColour(value)) {
+          problem(key, 'a hex colour ("#rgb" or "#rrggbb"), or an object of 16 hex colours by the keys "10" to "160"');
+        }
+        break;
+      case 'logo':
+        if (_isObject(value)) {
+          const keys = Object.keys(value);
+          if (keys.length !== 2 || !_isNonEmptyString(value.light) || !_isNonEmptyString(value.dark))
+            problem(key, 'a path, or { "light": <path>, "dark": <path> }');
+        } else if (!_isNonEmptyString(value)) {
+          problem(key, 'a path, or { "light": <path>, "dark": <path> }');
+        }
+        break;
+      case 'favicon':
+        if (!_isNonEmptyString(value) || !/\.(?:svg|png|ico)$/i.test(value)) problem(key, 'a path of an .svg, .png or .ico file');
+        break;
+      case 'defaultTheme':
+        if (value !== 'light' && value !== 'dark' && value !== 'system') problem(key, '"light", "dark" or "system"');
+        break;
+      default:
+        problems.push(`"styling": unknown key "${key}"; the keys are ${_STYLING_KEYS.map((name) => `"${name}"`).join(', ')}`);
+    }
+  }
+  return problems;
+}
+
+/**
  * Keys a navigation item may hold
  */
 const _NAVIGATION_KEYS = ['title', 'path', 'items', 'page', 'collapsed'];
@@ -438,6 +562,8 @@ export function validateConfiguration(value: unknown): ConfigurationResult {
       errors.push(..._checkNavigation(record[key] as unknown[]).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
     } else if (key === 'targets') {
       errors.push(..._checkTargets(record[key] as Record<string, unknown>).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
+    } else if (key === 'styling') {
+      errors.push(..._checkStyling(record[key] as Record<string, unknown>).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
     } else if (key === 'project') {
       errors.push(..._checkProject(record[key] as Record<string, unknown>).map((problem) => `${CONFIGURATION_FILE_NAME}: ${problem}`));
     }

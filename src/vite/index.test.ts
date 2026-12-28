@@ -37,6 +37,7 @@ import {
   MARKDOWN_TAB_LABEL,
   getShownTabs,
   getTabFileHashes,
+  getShownStyling,
   getUntrustedViews,
   getViteConfiguration,
   getMissingMermaidMessage,
@@ -547,6 +548,46 @@ describe('vite', () => {
       },
     });
     expect([...(await getTabFileHashes(root, host!)).keys()].sort()).toEqual(['demo/lib.js', 'demo/notes.txt', 'demo/page.html', 'demo/styles.css']);
+  });
+
+  describe('The styling', () => {
+    // The shown styling (D1268 in PLAN-P43-styling.md): showroom.json's styling, its images as hashed linked files' URLs, on the styling fixture and
+    // on hand-written stylings.
+
+    it('Carries the styling, its images hashed whatever their content', async () => {
+      const root = fileURLToPath(new URL('../../test/fixtures/styling', import.meta.url));
+      const { host } = await check(root);
+      const hashes = await getTabFileHashes(root, host!);
+      const hash = async (path: string) => getShowcaseFrameHash([{ path, content: await readFile(join(root, path)) }]);
+      expect(getShownHostInformation(host!, undefined, hashes).styling).toEqual({
+        navigationWidth: 'calc(18rem + 2vw)',
+        contentMaxWidth: 'none',
+        accentColor: '#8a3ffc',
+        logo: {
+          light: `files/assets/logo-light.svg?hash=${await hash('assets/logo-light.svg')}`,
+          dark: `files/assets/logo-dark.svg?hash=${await hash('assets/logo-dark.svg')}`,
+        },
+        favicon: `files/assets/favicon.svg?hash=${await hash('assets/favicon.svg')}`,
+        defaultTheme: 'dark',
+      });
+    });
+
+    it('Carries no styling without one', () => {
+      expect(getShownHostInformation(_HOST)).not.toHaveProperty('styling');
+    });
+
+    it("Takes one logo for both themes, and the logo's light image for the favicon without one", () => {
+      expect(getShownStyling({ logo: 'my logo.svg' })).toEqual({
+        logo: { light: 'files/my%20logo.svg', dark: 'files/my%20logo.svg' },
+        favicon: 'files/my%20logo.svg',
+      });
+      expect(getShownStyling({ logo: { light: 'a.svg', dark: 'b.svg' } }, new Map([['a.svg', '00000001']]))).toEqual({
+        logo: { light: 'files/a.svg?hash=00000001', dark: 'files/b.svg' },
+        favicon: 'files/a.svg?hash=00000001',
+      });
+      expect(getShownStyling({ logo: 'a.svg', favicon: 'b.ico' })).toEqual({ logo: { light: 'files/a.svg', dark: 'files/a.svg' }, favicon: 'files/b.ico' });
+      expect(getShownStyling({ defaultTheme: 'light' })).toEqual({ defaultTheme: 'light' });
+    });
   });
 
   describe("Copying the showcase frames' files into the build", () => {

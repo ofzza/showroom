@@ -97,7 +97,7 @@ src/
     routing/            The hash router
     links/              Resolving links in Markdown
     navigation/         The navigation items: the configured navigation, or the default one; and its groups' expansion
-    theme/              The light/dark theme
+    theme/              The light/dark theme, of FluentUI's web brand palette or of the configured accent colour's; the favicon
     markdown/           Rendering Markdown
     code/               The code block (line numbers, copy button), shared by Markdown, the showcase sidebar and the code pane
     code-pane/          The showcase block: its header bar, issue list, showcase views and code pane; on a page, or in the showcase sidebar
@@ -107,7 +107,7 @@ src/
     showcases/          Placing showcase blocks and shown virtual files in rendered Markdown, their iframes (shown, or hidden), and the markdown and source views
       resize/           The resize grip under a showcase frame in a demo view: dragging, keys, its ARIA values
     pages/              The home, documentation and not-found pages
-    layout/             The header and the navigation (inline, or an overlay on narrow viewports), centered at a maximum width
+    layout/             The header (the logo, if configured) and the navigation (inline, or an overlay on narrow viewports), centered at a maximum width
 build/mermaid/          The shared Mermaid bundle's build: Mermaid bundled by Vite into dist/mermaid/, for showcase frames that draw diagrams (never compiled into dist/ itself)
 test/fixtures/          Fixture host repositories the tests run against
 test/.gitignore         What no fixture commits, one block per stack; a fixture's exceptions in a .gitignore of its own
@@ -203,6 +203,7 @@ The showroom (`src/app/`):
 - **Shows the other views**: the `markdown` view highlights a fence's lines as Markdown and its inside as its language, in one code block; the `source` view shows the entry point's tab.
 - **Marks a showcase's state**: the status marks come from the showcase's checks and issues, and `runtime`'s from its console panel's state (the warnings and errors since the load, dropped lines included, and `ready`). The issue lines are marked in the code blocks of the views and the tabs (the gutter's line in the issue's colour, and a band across the line). A showcase that doesn't build shows a "Not built" placeholder in place of its showcase frame.
 - **Is styled** with Griffel's `makeStyles` and FluentUI tokens, so everything, highlighted code included, follows the light or dark theme.
+- **Follows `showroom.json`'s `styling`**, carried in the shown host information (its images as linked files' hashed URLs): the configured widths are CSS custom properties on the layout's root (and on the overlay drawer, which FluentUI renders in a portal outside it), which the layout's styles read with the defaults as their fallbacks, each first checked with `CSS.supports()`; the accent colour builds the FluentUI themes of a brand palette, generated in OKLCH from a hex colour (`getBrandPalette()`, `src/app/theme/`) or given whole; the logo is an image in the header, and `mount()` sets the favicon.
 - **Switches to narrow viewports** (below 768 px: the navigation in an overlay drawer, opened from the header) through CSS media queries alone (`NARROW_VIEWPORT`, `src/app/layout/`), so the page rendered on the server and the first paint agree.
 
 #### `showroom serve`

@@ -926,6 +926,73 @@ describe('cli/check', () => {
     });
   });
 
+  describe('Styling', () => {
+    // showroom.json's styling (D1267 in PLAN-P43-styling.md): carried in the host information, its logo's and favicon's paths resolved from the root
+    // and their files collected as linked files, on the styling fixture; each path error on styling-errors (outside the root, another case, the
+    // output folder) and on scratch copies of it (a missing file, a folder, a documentation file, a symbolic link leading outside).
+
+    it('Carries the styling, its images resolved from the root and collected as linked files, once each', async () => {
+      const result = await check(_fixture('styling'));
+      expect(result.issues).toEqual([]);
+      expect(result.host?.styling).toEqual({
+        navigationWidth: 'calc(18rem + 2vw)',
+        contentMaxWidth: 'none',
+        accentColor: '#8a3ffc',
+        logo: { light: 'assets/logo-light.svg', dark: 'assets/logo-dark.svg' },
+        favicon: 'assets/favicon.svg',
+        defaultTheme: 'dark',
+      });
+      expect(result.host?.linkedFiles.map(({ path }) => path)).toEqual(['assets/favicon.svg', 'assets/logo-dark.svg', 'assets/logo-light.svg']);
+    });
+
+    it('Carries no styling without one', async () => {
+      const result = await check(_fixture('minimal'));
+      expect(result.host).not.toHaveProperty('styling');
+    });
+
+    it('Fails on images outside the host repository, in another case, or in the output folder, at showroom.json', async () => {
+      const result = await check(_fixture('styling-errors'));
+      expect(result.passed).toBe(false);
+      expect(result.issues).toEqual([
+        { severity: 'error', message: '"styling": "logo": "../outside.svg" is outside the host repository', path: 'showroom.json' },
+        {
+          severity: 'error',
+          message: '"styling": "logo": "assets/Logo.svg" not found; did you mean "assets/logo.svg"? (paths are matched exactly)',
+          path: 'showroom.json',
+        },
+        {
+          severity: 'error',
+          message: '"styling": "favicon": "out/favicon.svg" is in the output folder, which `showroom build` empties',
+          path: 'showroom.json',
+        },
+      ]);
+    });
+
+    it('Fails on a missing image, a folder, a documentation file, and an image whose real path is outside the host repository', async () => {
+      const host = await copyFixture('styling-errors');
+      const outside = await createScratchFolder('outside-');
+      try {
+        await writeFile(join(outside.path, 'secret.svg'), '<svg/>');
+        await symlink(join(outside.path, 'secret.svg'), join(host.path, 'outside.svg'));
+        const write = (styling: unknown) => writeFile(join(host.path, 'showroom.json'), JSON.stringify({ stack: 'typescript', outDir: 'out', styling }));
+        await write({ logo: { light: 'missing.svg', dark: 'assets' }, favicon: 'outside.svg' });
+        expect((await check(host.path)).issues).toEqual([
+          { severity: 'error', message: '"styling": "logo": "missing.svg" not found', path: 'showroom.json' },
+          { severity: 'error', message: '"styling": "logo": "assets" is a folder', path: 'showroom.json' },
+          { severity: 'error', message: '"styling": "favicon": "outside.svg" is outside the host repository (through a symbolic link)', path: 'showroom.json' },
+        ]);
+        await write({ logo: { light: 'README.md', dark: 'assets/' } });
+        expect((await check(host.path)).issues).toEqual([
+          { severity: 'error', message: '"styling": "logo": "README.md" is a documentation file', path: 'showroom.json' },
+          { severity: 'error', message: '"styling": "logo": "assets/" is a folder', path: 'showroom.json' },
+        ]);
+      } finally {
+        await host.remove();
+        await outside.remove();
+      }
+    });
+  });
+
   describe('Navigation', () => {
     // showroom.json's navigation, resolved on the navigation fixture (pages, an anchor, a URL, nested groups, a group's collapsed passed down and
     // overridden, a group's page by its folder, labelling it, a pattern skipping files listed explicitly, the home page, a file left out) and judged

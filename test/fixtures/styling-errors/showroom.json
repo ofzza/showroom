@@ -1,0 +1,8 @@
+{
+  "stack": "typescript",
+  "outDir": "out",
+  "styling": {
+    "logo": { "light": "../outside.svg", "dark": "assets/Logo.svg" },
+    "favicon": "out/favicon.svg"
+  }
+}

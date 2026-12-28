@@ -34,6 +34,7 @@ describe('configuration', () => {
         workers: 2,
         cache: false,
         targets: { js: 'defaults', css: ['chrome >= 120', 'firefox >= 121'] },
+        styling: { navigationWidth: '22rem', contentMaxWidth: 'none', accentColor: '#0f6cbd', logo: 'logo.svg', favicon: 'icon.png', defaultTheme: 'dark' },
       };
       expect(validateConfiguration(value)).toEqual({ configuration: value, errors: [] });
     });
@@ -182,6 +183,98 @@ describe('configuration', () => {
       expect(validateConfiguration({ stack: 'typescript', targets: { css: ['defaults', 'browserslist config'] } }).errors).toEqual([
         'showroom.json: "targets": "css": `browserslist config`: "browserslist config" queries are not supported, as they read the environment',
       ]);
+    });
+  });
+
+  describe('validateConfiguration() of the styling', () => {
+    // `styling`'s keys (D1266 in PLAN-P43-styling.md), each with its valid and invalid values; the widths are checked loosely, the browser judging
+    // them (D1261 in SPEC-S24-styling.md).
+
+    /**
+     * Gets the errors of a configuration with a given styling
+     * @param styling The styling's value
+     * @returns The errors found
+     */
+    function _errors(styling: unknown): string[] {
+      return validateConfiguration({ stack: 'typescript', styling }).errors;
+    }
+
+    /**
+     * The 16 shades of a brand palette, all one colour
+     */
+    const shades = Object.fromEntries(Array.from({ length: 16 }, (_, index) => [String((index + 1) * 10), '#123456']));
+
+    it('Accepts an empty styling, and each key with its valid values', () => {
+      for (const styling of [
+        {},
+        { navigationWidth: '320px' },
+        { navigationWidth: 'calc(20rem + 2vw)', contentMaxWidth: 'min(80ch, 100%)' },
+        { contentMaxWidth: 'none' },
+        { contentMaxWidth: 'clamp(40rem, 70vw, 80rem)' },
+        { accentColor: '#abc' },
+        { accentColor: '#0F6CBD' },
+        { accentColor: shades },
+        { logo: 'docs/logo.svg' },
+        { logo: { light: 'logo-light.svg', dark: 'logo-dark.svg' } },
+        { favicon: 'icon.svg' },
+        { favicon: 'icon.PNG' },
+        { favicon: 'assets/favicon.ico' },
+        { defaultTheme: 'light' },
+        { defaultTheme: 'dark' },
+        { defaultTheme: 'system' },
+      ]) {
+        expect(_errors(styling)).toEqual([]);
+      }
+    });
+
+    it('Rejects a styling that is no object, and unknown keys', () => {
+      for (const styling of ['dark', [], null, 1]) expect(_errors(styling)).toEqual(['showroom.json: "styling" must be an object']);
+      // The user's first names for the widths (D1259, D1260 in SPEC-S24-styling.md) are unknown keys
+      expect(_errors({ menuWidth: '20rem', contentWidth: '60rem' })).toEqual([
+        'showroom.json: "styling": unknown key "menuWidth"; the keys are "navigationWidth", "contentMaxWidth", "accentColor", "logo", "favicon", "defaultTheme"',
+        'showroom.json: "styling": unknown key "contentWidth"; the keys are "navigationWidth", "contentMaxWidth", "accentColor", "logo", "favicon", "defaultTheme"',
+      ]);
+    });
+
+    it('Rejects widths that are no non-empty string, or could leave a CSS value', () => {
+      for (const width of ['', ' ', 320, null, ['320px'], '320px; color: red', '1px}', '{', 'a\\62 c', 'url(x)', 'URL(x)', '1px\n', '1px\r']) {
+        expect(_errors({ navigationWidth: width, contentMaxWidth: width })).toEqual([
+          'showroom.json: "styling": "navigationWidth" must be a CSS length: a non-empty string without ";", "{", "}", "\\", "url(" or a line break',
+          'showroom.json: "styling": "contentMaxWidth" must be a CSS length: a non-empty string without ";", "{", "}", "\\", "url(" or a line break',
+        ]);
+      }
+    });
+
+    it('Rejects accent colours that are no hex colour, and shades that are not exactly the 16, each a hex colour', () => {
+      for (const accentColor of ['blue', '#12', '#1234', '#12345678', 'rgb(0, 0, 0)', '0f6cbd', '#ggg', 1, null]) {
+        expect(_errors({ accentColor })).toEqual([
+          'showroom.json: "styling": "accentColor" must be a hex colour ("#rgb" or "#rrggbb"), or an object of 16 hex colours by the keys "10" to "160"',
+        ]);
+      }
+      const { 160: _last, ...fifteen } = shades;
+      for (const accentColor of [{}, fifteen, { ...shades, 170: '#123456' }, { ...fifteen, 165: '#123456' }, { ...shades, 80: 'blue' }]) {
+        expect(_errors({ accentColor })).toEqual([
+          'showroom.json: "styling": "accentColor" must be a hex colour, or an object of 16 hex colours by the keys "10" to "160"',
+        ]);
+      }
+    });
+
+    it('Rejects logos that are no path, or no path for each theme', () => {
+      for (const logo of ['', ' ', 1, null, [], {}, { light: 'a.svg' }, { light: 'a.svg', dark: '' }, { light: 'a.svg', dark: 'b.svg', print: 'c.svg' }]) {
+        expect(_errors({ logo })).toEqual(['showroom.json: "styling": "logo" must be a path, or { "light": <path>, "dark": <path> }']);
+      }
+    });
+
+    it('Rejects favicons that are no path of an .svg, .png or .ico file', () => {
+      for (const favicon of ['', 'icon', 'icon.jpg', 'icon.svg.txt', 1, null, { light: 'a.svg' }]) {
+        expect(_errors({ favicon })).toEqual(['showroom.json: "styling": "favicon" must be a path of an .svg, .png or .ico file']);
+      }
+    });
+
+    it('Rejects default themes other than light, dark or system', () => {
+      for (const defaultTheme of ['Dark', 'auto', '', true, null]) {
+        expect(_errors({ defaultTheme })).toEqual(['showroom.json: "styling": "defaultTheme" must be "light", "dark" or "system"']);
+      }
     });
   });
 

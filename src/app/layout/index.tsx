@@ -3,7 +3,7 @@
  * navigation is an inline drawer that stays in view; on a narrow one, an overlay drawer opened by the header's menu button.
  */
 
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Badge,
   Button,
@@ -20,6 +20,7 @@ import {
 } from '@fluentui/react-components';
 import { ChevronDown16Regular, ChevronRight16Regular, Dismiss24Regular, Document16Regular, Navigation24Regular, Open16Regular } from '@fluentui/react-icons';
 import type { ProjectInformation } from '../../host/index.js';
+import type { ShownStyling } from '../host/index.js';
 import { getCurrentItemHref, isNavigationGroupExpanded, type ShownNavigationItem } from '../navigation/index.js';
 import { formatRoute } from '../routing/index.js';
 import type { ThemeName } from '../theme/index.js';
@@ -48,6 +49,81 @@ export const NAVIGATION_WIDTH = 320;
 export const LAYOUT_MAX_WIDTH = NAVIGATION_WIDTH + CONTENT_MAX_WIDTH;
 
 /**
+ * The CSS custom property holding the configured Navigation's width (`styling.navigationWidth`), set on the layout's root and the overlay drawer
+ */
+export const NAVIGATION_WIDTH_PROPERTY = '--showroom-navigation-width';
+
+/**
+ * The CSS custom property holding the configured content's maximum width (`styling.contentMaxWidth`), set on the layout's root
+ */
+export const CONTENT_MAX_WIDTH_PROPERTY = '--showroom-content-max-width';
+
+/**
+ * The CSS custom property holding the layout's maximum width, set on the layout's root with either width configured: the Navigation's width plus the
+ * content's maximum width, or `none` where the content has none
+ */
+export const LAYOUT_MAX_WIDTH_PROPERTY = '--showroom-layout-max-width';
+
+/**
+ * The Navigation's width, as the drawers' styles read it: the configured one, else the default
+ */
+const _NAVIGATION_WIDTH = `var(${NAVIGATION_WIDTH_PROPERTY}, ${NAVIGATION_WIDTH}px)`;
+
+/**
+ * The content's maximum width, as the content's style reads it: the configured one, else the default
+ */
+const _CONTENT_MAX_WIDTH = `var(${CONTENT_MAX_WIDTH_PROPERTY}, ${CONTENT_MAX_WIDTH}px)`;
+
+/**
+ * The layout's maximum width, as the header's and the body's styles read it: the configured one, else the default
+ */
+const _LAYOUT_MAX_WIDTH = `var(${LAYOUT_MAX_WIDTH_PROPERTY}, ${LAYOUT_MAX_WIDTH}px)`;
+
+/**
+ * The configured widths warned about already, as `<key>:<value>`, so each is warned about once
+ */
+const _warnedWidths = new Set<string>();
+
+/**
+ * Checks if the browser takes a value for a CSS property; always true where `CSS.supports()` is missing (on the server, in the tests)
+ * @param property The property
+ * @param value The value
+ * @returns True if the browser takes it, or can't tell
+ */
+function _supports(property: string, value: string): boolean {
+  return typeof CSS === 'undefined' || typeof CSS.supports !== 'function' || CSS.supports(property, value);
+}
+
+/**
+ * Gets the layout root's CSS custom properties from the configured widths (D1269 in PLAN-P43-styling.md): each width the browser takes
+ * (`CSS.supports()`, against `width` for the Navigation's and `max-width` for the content's), and, with either, the layout's maximum width; a width it
+ * rejects is left out, its default applying, with one `console.warn` naming its key
+ * @param styling The shown styling, if any
+ * @returns The custom properties, none without a configured width
+ */
+export function getLayoutStyle(styling?: ShownStyling): CSSProperties {
+  const accepted = (key: 'navigationWidth' | 'contentMaxWidth', property: string): string | undefined => {
+    const value = styling?.[key];
+    if (value === undefined) return undefined;
+    if (_supports(property, value)) return value;
+    if (!_warnedWidths.has(`${key}:${value}`)) {
+      _warnedWidths.add(`${key}:${value}`);
+      console.warn(`showroom.json's "styling": "${key}" "${value}" is not a ${property} this browser takes; the default applies`);
+    }
+    return undefined;
+  };
+  const navigationWidth = accepted('navigationWidth', 'width');
+  const contentMaxWidth = accepted('contentMaxWidth', 'max-width');
+  if (navigationWidth === undefined && contentMaxWidth === undefined) return {};
+  const none = contentMaxWidth?.trim().toLowerCase() === 'none';
+  return {
+    ...(navigationWidth !== undefined ? { [NAVIGATION_WIDTH_PROPERTY]: navigationWidth } : {}),
+    ...(contentMaxWidth !== undefined ? { [CONTENT_MAX_WIDTH_PROPERTY]: contentMaxWidth } : {}),
+    [LAYOUT_MAX_WIDTH_PROPERTY]: none ? 'none' : `calc(${_NAVIGATION_WIDTH} + ${_CONTENT_MAX_WIDTH})`,
+  } as CSSProperties;
+}
+
+/**
  * Width of a navigation group's chevron, in pixels
  */
 export const NAVIGATION_CHEVRON_WIDTH = 20;
@@ -67,7 +143,7 @@ const _useStyles = makeStyles({
   headerContent: {
     boxSizing: 'border-box',
     width: '100%',
-    maxWidth: `${LAYOUT_MAX_WIDTH}px`,
+    maxWidth: _LAYOUT_MAX_WIDTH,
     margin: '0 auto',
     display: 'flex',
     alignItems: 'center',
@@ -90,6 +166,8 @@ const _useStyles = makeStyles({
     overflow: 'hidden',
     textOverflow: 'ellipsis',
   },
+  // The logo, before the project's name, as high as its line
+  logo: { height: tokens.lineHeightBase500, width: 'auto', verticalAlign: 'top', marginRight: tokens.spacingHorizontalS },
   version: { flexShrink: 0 },
   toggle: { marginLeft: 'auto' },
   // On a narrow viewport, only the switch shows, leaving the header to the project's name; screen readers still get the label
@@ -98,9 +176,11 @@ const _useStyles = makeStyles({
     [NARROW_VIEWPORT]: { position: 'absolute', width: '1px', height: '1px', padding: '0', margin: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' },
   },
   // The navigation and the content, centered together
-  body: { display: 'flex', flexGrow: 1, minHeight: '0', width: '100%', maxWidth: `${LAYOUT_MAX_WIDTH}px`, margin: '0 auto' },
+  body: { display: 'flex', flexGrow: 1, minHeight: '0', width: '100%', maxWidth: _LAYOUT_MAX_WIDTH, margin: '0 auto' },
   // Stretched to the page's height, but at most the viewport's (FluentUI's own cap is `100vh`), and kept in view while the page scrolls
-  drawer: { position: 'sticky', top: '0', maxHeight: '100dvh', [NARROW_VIEWPORT]: { display: 'none' } },
+  drawer: { position: 'sticky', top: '0', maxHeight: '100dvh', width: _NAVIGATION_WIDTH, [NARROW_VIEWPORT]: { display: 'none' } },
+  // The overlay drawer, as wide as the Navigation; FluentUI keeps it within the viewport (its `max-width: 100vw`)
+  overlayDrawer: { width: _NAVIGATION_WIDTH },
   navigation: { listStyleType: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
   // A group's items, indented under its caption, with 8 px more space after them than between items, setting the group apart from what follows
   group: { paddingLeft: tokens.spacingHorizontalL, paddingTop: tokens.spacingVerticalS, paddingBottom: tokens.spacingVerticalS },
@@ -139,7 +219,7 @@ const _useStyles = makeStyles({
     flexGrow: 1,
     minWidth: '0',
     padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
-    maxWidth: `${CONTENT_MAX_WIDTH}px`,
+    maxWidth: _CONTENT_MAX_WIDTH,
     [NARROW_VIEWPORT]: { padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalM}` },
   },
 });
@@ -329,6 +409,10 @@ export interface LayoutProps {
    */
   theme: ThemeName;
   /**
+   * The shown styling, if `showroom.json` configures one: the widths and the logo
+   */
+  styling?: ShownStyling;
+  /**
    * Called when the theme toggle is switched
    */
   onThemeChange: (theme: ThemeName) => void;
@@ -343,15 +427,17 @@ export interface LayoutProps {
  * @param props Properties of the component
  * @returns The rendered layout
  */
-export function Layout({ project, navigation, current, anchor, theme, onThemeChange, children }: LayoutProps): ReactNode {
+export function Layout({ project, navigation, current, anchor, theme, styling, onThemeChange, children }: LayoutProps): ReactNode {
   const styles = _useStyles();
+  const style = getLayoutStyle(styling);
+  const logo = styling?.logo?.[theme];
   const currentItem = getCurrentItemHref(navigation, current, anchor);
   // The overlay navigation is open on the page it was opened on: showing another page, however it was reached, closes it
   const [openOn, setOpenOn] = useState<{ page?: string } | undefined>(undefined);
   const menuOpen = openOn !== undefined && openOn.page === current;
   const setMenuOpen = (open: boolean) => setOpenOn(open ? { page: current } : undefined);
   return (
-    <div className={styles.root}>
+    <div className={styles.root} style={style}>
       <header className={styles.header}>
         <div className={styles.headerContent}>
           <Button
@@ -363,6 +449,7 @@ export function Layout({ project, navigation, current, anchor, theme, onThemeCha
             onClick={() => setMenuOpen(true)}
           />
           <Link href={formatRoute()} className={styles.name} title={project.name}>
+            {logo !== undefined && <img className={styles.logo} src={logo} alt="" data-showroom-logo={theme} />}
             {project.name}
           </Link>
           {project.version ? (
@@ -384,7 +471,8 @@ export function Layout({ project, navigation, current, anchor, theme, onThemeCha
             <_Navigation navigation={navigation} current={currentItem} />
           </DrawerBody>
         </InlineDrawer>
-        <OverlayDrawer open={menuOpen} onOpenChange={(_event, data) => setMenuOpen(data.open)}>
+        {/* FluentUI renders it in a portal, outside the layout's root, so it gets the custom properties too */}
+        <OverlayDrawer className={styles.overlayDrawer} style={style} open={menuOpen} onOpenChange={(_event, data) => setMenuOpen(data.open)}>
           <DrawerHeader>
             <DrawerHeaderTitle
               action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close the navigation" onClick={() => setMenuOpen(false)} />}

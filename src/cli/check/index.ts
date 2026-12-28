@@ -17,7 +17,7 @@ import {
   loadCustomShowcaseAdapters,
 } from '../../adapters/showcase/registry/index.js';
 import { getProjectSettings, getShowcaseProject, mergeProjectInformation, resolveStack } from '../../adapters/stack/resolve/index.js';
-import { readConfiguration, CONFIGURATION_FILE_NAME, type Configuration } from '../../configuration/index.js';
+import { readConfiguration, CONFIGURATION_FILE_NAME, type Configuration, type StylingConfiguration } from '../../configuration/index.js';
 import type {
   DocumentationFile,
   DocumentationKind,
@@ -356,7 +356,18 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
   await _checkLinks(root, links, issues);
   const excerpts = _getExcerpts(showcases, virtualFiles);
   const wanted = new Set(excerpts.map(({ view }) => view.path));
-  const { linkedFiles, texts } = await _collectLinkedFiles(root, documentation, links, showcases, included, outputFolder.relativePath, issues, wanted);
+  const checkedStyling = configuration.styling && (await _checkStyling(root, configuration.styling, documentation, outputFolder.relativePath, issues));
+  const styling = checkedStyling?.styling;
+  // The styling's images are linked files too (D1267 in PLAN-P43-styling.md): those that passed are collected with no link's warning, those that
+  // failed are left out with theirs
+  const linking: _IncludedFiles = {
+    passed: new Map([
+      ...(checkedStyling?.passed ?? []).map((path) => [path, { documentation: CONFIGURATION_FILE_NAME, line: 1 }] as const),
+      ...included.passed,
+    ]),
+    failed: new Set([...included.failed, ...(checkedStyling?.failed ?? [])]),
+  };
+  const { linkedFiles, texts } = await _collectLinkedFiles(root, documentation, links, showcases, linking, outputFolder.relativePath, issues, wanted);
   await _resolveExcerpts(root, excerpts, { documentation, virtualFiles, included, linkedFiles, texts }, issues);
 
   // Resolve the navigation showroom.json configures, if any
@@ -378,6 +389,7 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
     virtualFiles,
     linkedFiles,
     ...(navigation ? { navigation } : {}),
+    ...(styling ? { styling } : {}),
   };
 
   // Build every showcase, if asked to, throwing the showcase frames and recordings away; build warnings fail nothing
@@ -806,6 +818,60 @@ async function _checkIncludes(
     }
   }
   return included;
+}
+
+/**
+ * Checks the styling's images (D1267 in PLAN-P43-styling.md): each path, resolved from the root, must name a file with its path's exact case on every
+ * OS, not a documentation file, outside the output folder, with its real path inside the root, as an included file must. Each failure is an error at
+ * `showroom.json`.
+ * @param root Path of the host repository's root
+ * @param styling The configuration's styling
+ * @param documentation Documentation files
+ * @param outputFolder POSIX-style path of the output folder, relative to the root
+ * @param issues Issues to add the errors to
+ * @returns The styling, its images' paths resolved, and the paths of the images that passed and of those that failed
+ */
+async function _checkStyling(
+  root: string,
+  styling: StylingConfiguration,
+  documentation: DocumentationFile[],
+  outputFolder: string,
+  issues: CheckIssue[],
+): Promise<{ styling: StylingConfiguration; passed: string[]; failed: string[] }> {
+  const entries = new Map<string, string[]>();
+  const realRoot = await realpath(root);
+  const documentationPaths = new Set(documentation.map((file) => file.path.toLowerCase()));
+  const passed = new Set<string>();
+  const failed = new Set<string>();
+  const check = async (key: string, written: string): Promise<string> => {
+    const resolved = resolvePath(CONFIGURATION_FILE_NAME, written);
+    const error = (message: string): string => {
+      issues.push({ severity: 'error', message: `"styling": "${key}": ${message}`, path: CONFIGURATION_FILE_NAME });
+      if (resolved?.path) failed.add(resolved.path);
+      return written;
+    };
+    if (!resolved) return error(`"${written}" is outside the host repository`);
+    const { path } = resolved;
+    if (resolved.isFolder || !path) return error(`"${written}" is a folder`);
+    const found = await _findExactly(root, path, entries);
+    if (found !== true) return error(found ? `"${path}" not found; did you mean "${found}"? (paths are matched exactly)` : `"${path}" not found`);
+    if (await _isDirectory(join(root, path))) return error(`"${path}" is a folder`);
+    if (documentationPaths.has(path.toLowerCase())) return error(`"${path}" is a documentation file`);
+    if (path === outputFolder || path.startsWith(`${outputFolder}/`)) return error(`"${path}" is in the output folder, which \`showroom build\` empties`);
+    const real = relative(realRoot, await realpath(join(root, path)));
+    if (real === '..' || real.startsWith(`..${sep}`) || isAbsolute(real)) return error(`"${path}" is outside the host repository (through a symbolic link)`);
+    passed.add(path);
+    return path;
+  };
+  const { logo, favicon, ...rest } = styling;
+  const resolved: StylingConfiguration = {
+    ...rest,
+    ...(logo === undefined
+      ? {}
+      : { logo: typeof logo === 'string' ? await check('logo', logo) : { light: await check('logo', logo.light), dark: await check('logo', logo.dark) } }),
+    ...(favicon === undefined ? {} : { favicon: await check('favicon', favicon) }),
+  };
+  return { styling: resolved, passed: [...passed].filter((path) => !failed.has(path)), failed: [...failed] };
 }
 
 /**

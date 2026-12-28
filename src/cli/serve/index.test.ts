@@ -362,6 +362,11 @@ describe('cli/serve', () => {
       expect(getShownChange(shown('a', ['u1']), { ...shown('a', ['u1']), project: { name: 'q' } })).toBe('reload');
       expect(getShownChange(shown('a', ['u1']), shown('a', ['u1'], [{ path: 'a.ts', size: 1, text: true }]))).toBe('reload');
       expect(getShownChange(shown('a', ['u1']), { ...shown('a', ['u1']), navigation: [{ kind: 'page', label: 'Home', path: '' }] })).toBe('reload');
+      // The styling, an image's hash among it (D1268 in PLAN-P43-styling.md)
+      const styled = (styling: ShownHostInformation['styling']) => ({ ...shown('a', ['u1']), styling });
+      expect(getShownChange(shown('a', ['u1']), styled({ navigationWidth: '20rem' }))).toBe('reload');
+      expect(getShownChange(styled({ favicon: 'files/a.svg?hash=00000001' }), styled({ favicon: 'files/a.svg?hash=00000001' }))).toBe('none');
+      expect(getShownChange(styled({ favicon: 'files/a.svg?hash=00000001' }), styled({ favicon: 'files/a.svg?hash=00000002' }))).toBe('reload');
       // A showcase's views, or a shown virtual file
       const next = shown('a', ['u1']);
       expect(getShownChange(shown('a', ['u1']), { ...next, showcases: [{ ...next.showcases[0], views: [{ kind: 'source', path: 'a.html' }] }] })).toBe(

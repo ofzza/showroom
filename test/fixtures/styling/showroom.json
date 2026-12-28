@@ -1,0 +1,11 @@
+{
+  "stack": "typescript",
+  "styling": {
+    "navigationWidth": "calc(18rem + 2vw)",
+    "contentMaxWidth": "none",
+    "accentColor": "#8a3ffc",
+    "logo": { "light": "./assets/logo-light.svg", "dark": "/assets/logo-dark.svg" },
+    "favicon": "assets/favicon.svg",
+    "defaultTheme": "dark"
+  }
+}

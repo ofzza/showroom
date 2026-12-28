@@ -245,7 +245,42 @@ export type ShownHostInformation = Pick<HostInformation, 'project' | 'documentat
    * marks
    */
   trusted: boolean;
+  /**
+   * The styling `showroom.json` configures, its images as URLs; undefined without one
+   */
+  styling?: ShownStyling;
 };
+
+/**
+ * Represents the shown styling (D1268 in PLAN-P43-styling.md): `showroom.json`'s `styling`, its logo's and favicon's images as URLs relative to the
+ * showroom's page (`files/<path>?hash=<hash>`, so a changed image gets a new URL); a key not configured is left out
+ */
+export interface ShownStyling {
+  /**
+   * The Navigation's width, a CSS length, as configured
+   */
+  navigationWidth?: string;
+  /**
+   * The content's maximum width, a CSS length or `none`, as configured
+   */
+  contentMaxWidth?: string;
+  /**
+   * The accent colour: a hex colour, or the 16 shades of a brand palette by their keys `10` to `160`
+   */
+  accentColor?: string | Record<string, string>;
+  /**
+   * The logo's URL for each theme (the same for both where one image is configured)
+   */
+  logo?: { light: string; dark: string };
+  /**
+   * The favicon's URL: the configured favicon's, else the logo's light image's
+   */
+  favicon?: string;
+  /**
+   * The theme a reader starts with until they toggle it
+   */
+  defaultTheme?: 'light' | 'dark' | 'system';
+}
 
 /**
  * Represents what `serve` updates on a shown showcase without reloading the page: its showcase frame's URL, its tabs' URLs, its checks and issues,

@@ -2,13 +2,23 @@
  * Tests of the showroom's layout
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { FluentProvider, SSRProvider, webLightTheme } from '@fluentui/react-components';
+import { FluentProvider, RendererProvider, SSRProvider, createDOMRenderer, renderToStyleElements, webLightTheme } from '@fluentui/react-components';
 import type { ProjectInformation } from '../../host/index.js';
+import type { ShownStyling } from '../host/index.js';
 import type { ShownNavigationItem } from '../navigation/index.js';
 import type { ThemeName } from '../theme/index.js';
-import { CONTENT_MAX_WIDTH, LAYOUT_MAX_WIDTH, Layout, NAVIGATION_WIDTH } from './index.js';
+import {
+  CONTENT_MAX_WIDTH,
+  CONTENT_MAX_WIDTH_PROPERTY,
+  LAYOUT_MAX_WIDTH,
+  LAYOUT_MAX_WIDTH_PROPERTY,
+  Layout,
+  NAVIGATION_WIDTH,
+  NAVIGATION_WIDTH_PROPERTY,
+  getLayoutStyle,
+} from './index.js';
 
 /**
  * The default navigation's items, as getNavigationItems() gives them
@@ -216,5 +226,98 @@ describe('app/layout', () => {
     // The width itself is a style (Griffel's class), checked in a browser; the constants keep the two containers in step
     expect([NAVIGATION_WIDTH, CONTENT_MAX_WIDTH, LAYOUT_MAX_WIDTH]).toEqual([320, 960, 1280]);
     expect(_render({ name: 'p' })).toMatch(/<header[^>]*><div[^>]*>.*Dark theme.*<\/div><\/header>/s);
+  });
+
+  describe('Styling', () => {
+    // showroom.json's styling in the layout (D1269, D1271 in PLAN-P43-styling.md): the widths as CSS custom properties on the layout's root, read by
+    // Griffel's styles (collected with its server renderer) with the defaults as their fallbacks, each width checked first with a stubbed `CSS`;
+    // the logo for each theme.
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    /**
+     * Renders the layout with a styling to HTML on the server, collecting the CSS Griffel's styles give
+     * @param styling The shown styling
+     * @param theme Name of the theme in use
+     * @returns The rendered HTML and the collected CSS
+     */
+    function _renderStyled(styling?: ShownStyling, theme: ThemeName = 'light'): { html: string; css: string } {
+      const renderer = createDOMRenderer();
+      const html = renderToString(
+        <RendererProvider renderer={renderer}>
+          <SSRProvider>
+            <FluentProvider theme={webLightTheme}>
+              <Layout project={{ name: 'p' }} navigation={_NAVIGATION} theme={theme} styling={styling} onThemeChange={() => undefined}>
+                <p>The page</p>
+              </Layout>
+            </FluentProvider>
+          </SSRProvider>
+        </RendererProvider>,
+      ).replaceAll('<!-- -->', '');
+      return { html, css: renderToString(<>{renderToStyleElements(renderer)}</>) };
+    }
+
+    it('Reads the widths from the custom properties, with the defaults as their fallbacks', () => {
+      const { css } = _renderStyled();
+      expect(css).toContain(`width:var(${NAVIGATION_WIDTH_PROPERTY}, ${NAVIGATION_WIDTH}px)`);
+      expect(css).toContain(`max-width:var(${CONTENT_MAX_WIDTH_PROPERTY}, ${CONTENT_MAX_WIDTH}px)`);
+      expect(css).toContain(`max-width:var(${LAYOUT_MAX_WIDTH_PROPERTY}, ${LAYOUT_MAX_WIDTH}px)`);
+    });
+
+    it("Sets no custom property without a configured width, and the configured ones on the layout's root", () => {
+      expect(_renderStyled().html).not.toContain('--showroom-');
+      expect(_renderStyled({ defaultTheme: 'dark' }).html).not.toContain('--showroom-');
+      const { html } = _renderStyled({ navigationWidth: '22rem', contentMaxWidth: '70ch' });
+      expect(html).toMatch(
+        /<\/style><div class="[^"]*" style="--showroom-navigation-width:22rem;--showroom-content-max-width:70ch;--showroom-layout-max-width:calc\(var\(--showroom-navigation-width, 320px\) \+ var\(--showroom-content-max-width, 960px\)\)"/,
+      );
+    });
+
+    it('Sets the layout without a maximum width where the content has none', () => {
+      expect(getLayoutStyle({ contentMaxWidth: 'none' })).toEqual({ [CONTENT_MAX_WIDTH_PROPERTY]: 'none', [LAYOUT_MAX_WIDTH_PROPERTY]: 'none' });
+      expect(getLayoutStyle({ navigationWidth: '20rem', contentMaxWidth: ' None ' })).toEqual({
+        [NAVIGATION_WIDTH_PROPERTY]: '20rem',
+        [CONTENT_MAX_WIDTH_PROPERTY]: ' None ',
+        [LAYOUT_MAX_WIDTH_PROPERTY]: 'none',
+      });
+      // The default content width still counts with the Navigation's alone
+      expect(getLayoutStyle({ navigationWidth: '20rem' })).toEqual({
+        [NAVIGATION_WIDTH_PROPERTY]: '20rem',
+        [LAYOUT_MAX_WIDTH_PROPERTY]: `calc(var(${NAVIGATION_WIDTH_PROPERTY}, 320px) + var(${CONTENT_MAX_WIDTH_PROPERTY}, 960px))`,
+      });
+    });
+
+    it('Leaves out a width the browser rejects, warning once about each, so its default applies', () => {
+      // Without the check, an invalid custom property would make the drawer size to its content (K38 in SPEC-pitfalls.md)
+      const supports = vi.fn((property: string, value: string) => !value.startsWith('bad'));
+      vi.stubGlobal('CSS', { supports });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      expect(getLayoutStyle({ navigationWidth: 'bad-navigation', contentMaxWidth: '50rem' })).toEqual({
+        [CONTENT_MAX_WIDTH_PROPERTY]: '50rem',
+        [LAYOUT_MAX_WIDTH_PROPERTY]: `calc(var(${NAVIGATION_WIDTH_PROPERTY}, 320px) + var(${CONTENT_MAX_WIDTH_PROPERTY}, 960px))`,
+      });
+      expect(supports.mock.calls).toEqual([
+        ['width', 'bad-navigation'],
+        ['max-width', '50rem'],
+      ]);
+      expect(getLayoutStyle({ navigationWidth: 'bad-navigation', contentMaxWidth: 'bad-content' })).toEqual({});
+      expect(getLayoutStyle({ navigationWidth: 'bad-navigation' })).toEqual({});
+      expect(warn.mock.calls).toEqual([
+        [`showroom.json's "styling": "navigationWidth" "bad-navigation" is not a width this browser takes; the default applies`],
+        [`showroom.json's "styling": "contentMaxWidth" "bad-content" is not a max-width this browser takes; the default applies`],
+      ]);
+    });
+
+    it("Shows the logo for the theme in use before the project's name", () => {
+      const logo = { light: 'files/light.svg?hash=1', dark: 'files/dark.svg?hash=2' };
+      expect(_renderStyled({ logo }).html).toMatch(
+        /<a [^>]*href="#\/"[^>]*><img [^>]*src="files\/light.svg\?hash=1" alt="" data-showroom-logo="light"\/>p<\/a>/,
+      );
+      expect(_renderStyled({ logo }, 'dark').html).toMatch(/<img [^>]*src="files\/dark.svg\?hash=2" alt="" data-showroom-logo="dark"\/>p<\/a>/);
+      expect(_renderStyled().html).not.toContain('<img');
+    });
   });
 });

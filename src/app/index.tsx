@@ -15,7 +15,7 @@ import { Layout } from './layout/index.js';
 import { getNavigationItems } from './navigation/index.js';
 import { DocumentationPage, HomePage, NotFoundPage } from './pages/index.js';
 import { formatRoute, parseRoute, resolveRoute, scrollToAnchor, useHash } from './routing/index.js';
-import { ThemeContext, getInitialTheme, getTheme, storeTheme, useBodyStyle, type ThemeName } from './theme/index.js';
+import { ThemeContext, applyFavicon, getInitialTheme, getTheme, storeTheme, useBodyStyle, type ThemeName } from './theme/index.js';
 
 export type { ShownHostInformation } from './host/index.js';
 
@@ -60,7 +60,7 @@ export interface AppProps {
 export function App({ data, issues = _NO_ISSUES, running, route, theme: initialTheme }: AppProps): ReactNode {
   const locationHash = useHash();
   const hash = route ?? locationHash;
-  const [theme, setTheme] = useState<ThemeName>(() => initialTheme ?? getInitialTheme());
+  const [theme, setTheme] = useState<ThemeName>(() => initialTheme ?? getInitialTheme(data.styling?.defaultTheme));
   const resolved = useMemo(() => resolveRoute(parseRoute(hash), data.documentation), [hash, data.documentation]);
   const navigation = useMemo(() => getNavigationItems(data.documentation, data.navigation), [data.documentation, data.navigation]);
   const redirect = resolved.page === 'not-found' ? undefined : resolved.redirect;
@@ -124,10 +124,18 @@ export function App({ data, issues = _NO_ISSUES, running, route, theme: initialT
   }
 
   return (
-    <FluentProvider theme={getTheme(theme)}>
+    <FluentProvider theme={getTheme(theme, data.styling?.accentColor)}>
       <ThemeContext.Provider value={theme}>
         <TrustedContext.Provider value={data.trusted}>
-          <Layout project={data.project} navigation={navigation} current={current} anchor={anchor} theme={theme} onThemeChange={onThemeChange}>
+          <Layout
+            project={data.project}
+            navigation={navigation}
+            current={current}
+            anchor={anchor}
+            theme={theme}
+            styling={data.styling}
+            onThemeChange={onThemeChange}
+          >
             <IssuesBar issues={issues} running={running} />
             {page}
           </Layout>
@@ -242,7 +250,7 @@ export function applyUpdate<TState extends MountedState>(state: TState, update: 
 }
 
 /**
- * Mounts the showroom into an element of the page
+ * Mounts the showroom into an element of the page, and sets the page's favicon from the shown styling (see applyFavicon())
  * @param element Element to render the application into
  * @param data The shown host information
  * @param issues The current issues, shown in the issues bar; none if not given
@@ -251,6 +259,8 @@ export function applyUpdate<TState extends MountedState>(state: TState, update: 
  * again), the showcases' checks and issues, the issues, and the run in progress
  */
 export function mount(element: Element, data: ShownHostInformation, issues: CheckIssue[] = [], running?: RunInProgress): (update: ShowroomUpdate) => void {
+  // The configured favicon, else the logo's; a change of either reloads the page (D1268, D1271 in PLAN-P43-styling.md)
+  applyFavicon(document, data.styling?.favicon);
   const store = createShowroomStore({ data, issues, ...(running ? { running } : {}) });
   createRoot(element).render(
     <StrictMode>

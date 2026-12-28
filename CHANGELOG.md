@@ -4,6 +4,10 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+### Added
+
+- **Styling**: `showroom.json`'s new `styling` section sets the showroom's look: `navigationWidth` (the navigation's width, `320px` by default) and `contentMaxWidth` (the page's maximum width, `960px` by default, or `none`), any CSS length; `accentColor`, the brand colour, a hex colour from which a 16-shade palette is generated, or the 16 shades themselves; `logo`, an image before the project's name in the header (one, or one per theme); `favicon` (else the logo); and `defaultTheme` (`light`, `dark` or `system`), the theme a reader starts with until they toggle it. The logo's and favicon's images are linked files, checked by `check`. A width the browser rejects falls back to its default with a console warning (see README.md › `styling`). `StylingConfiguration` is exported, and `HostInformation` carries `styling`.
+
 ## 0.1.0-beta.4 (2026-12-27)
 
 ### Added

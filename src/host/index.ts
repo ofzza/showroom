@@ -2,6 +2,8 @@
  * Host information: the data `showroom` collects from a host repository, which the showroom presents
  */
 
+import type { StylingConfiguration } from '../configuration/index.js';
+
 // #region Project information
 
 /**
@@ -323,6 +325,11 @@ export interface HostInformation {
    * The navigation `showroom.json` configures, resolved; undefined for the default navigation
    */
   navigation?: NavigationItem[];
+  /**
+   * The styling `showroom.json` configures, its logo's and favicon's paths resolved from the root (POSIX-style, relative to it; their files are
+   * linked files); undefined without one
+   */
+  styling?: StylingConfiguration;
 }
 
 // #endregion

@@ -16,7 +16,8 @@ import type { CheckIssue } from '../cli/check/index.js';
 import type { HostInformation, LinkedFile, Showcase, ShowcaseView } from '../host/index.js';
 import { LINKED_FILES_FOLDER, getLanguage, getLinkedFileUrl } from '../linked-files/index.js';
 import { getRelativePath, getShowcaseSources, isSourceView } from '../markdown/index.js';
-import type { ShownHostInformation, ShownIssue, ShownTab, ShownTabSource } from '../app/host/index.js';
+import type { ShownHostInformation, ShownIssue, ShownStyling, ShownTab, ShownTabSource } from '../app/host/index.js';
+import type { StylingConfiguration } from '../configuration/index.js';
 import {
   HASH_PARAMETER,
   MERMAID_ENTRY_FILE,
@@ -174,7 +175,27 @@ export function getShownHostInformation(
     linkedFiles: host.linkedFiles,
     ...(host.navigation ? { navigation: host.navigation } : {}),
     trusted,
+    ...(host.styling ? { styling: getShownStyling(host.styling, hashes) } : {}),
   };
+}
+
+/**
+ * Gets the shown styling (D1268 in PLAN-P43-styling.md): the configured styling, its logo's and favicon's paths as linked files' URLs, each with its
+ * content's hash where it has one; the favicon the logo's light image where only a logo is configured
+ * @param styling The host information's styling, its images' paths resolved from the root
+ * @param hashes The hashes of the linked files, by path (see getTabFileHashes())
+ * @returns The shown styling, a key not configured left out
+ */
+export function getShownStyling(styling: StylingConfiguration, hashes: ReadonlyMap<string, string> = new Map()): ShownStyling {
+  const url = (path: string): string => {
+    const hash = hashes.get(path);
+    return hash === undefined ? getLinkedFileUrl(path) : `${getLinkedFileUrl(path)}?${HASH_PARAMETER}=${hash}`;
+  };
+  const { logo, favicon, ...rest } = styling;
+  const logos =
+    logo === undefined ? undefined : typeof logo === 'string' ? { light: url(logo), dark: url(logo) } : { light: url(logo.light), dark: url(logo.dark) };
+  const icon = favicon !== undefined ? url(favicon) : logos?.light;
+  return { ...rest, ...(logos ? { logo: logos } : {}), ...(icon ? { favicon: icon } : {}) };
 }
 
 /**
@@ -234,18 +255,25 @@ function _getTabSource(host: HostInformation, path: string, hashes: ReadonlyMap<
 }
 
 /**
- * Gets the hashes of the text linked files that showcases show as tabs (a linked showcase's entry point, an included file), reading each; a file
- * that isn't text is never read, as its tab only links to it, and one that can't be read gets no hash
+ * Gets the hashes of the text linked files that showcases show as tabs (a linked showcase's entry point, an included file), and of the styling's
+ * images (whatever their content, D1268 in PLAN-P43-styling.md), reading each; another file that isn't text is never read, as its tab only links to
+ * it, and one that can't be read gets no hash
  * @param root Path of the host repository's root
  * @param host Host information
  * @returns The hashes (as getShowcaseFrameHash() gives them for the file alone), by POSIX-style path relative to the root
  */
 export async function getTabFileHashes(root: string, host: HostInformation): Promise<Map<string, string>> {
   const text = new Set(host.linkedFiles.filter((file) => file.text).map((file) => file.path));
-  const paths = [...new Set(host.showcases.flatMap((showcase) => [showcase.entry, ...showcase.include]))].filter((path) => text.has(path));
+  const linked = new Set(host.linkedFiles.map((file) => file.path));
+  const { logo, favicon } = host.styling ?? {};
+  const images = [...(logo === undefined ? [] : typeof logo === 'string' ? [logo] : [logo.light, logo.dark]), ...(favicon === undefined ? [] : [favicon])];
+  const paths = new Set([
+    ...host.showcases.flatMap((showcase) => [showcase.entry, ...showcase.include]).filter((path) => text.has(path)),
+    ...images.filter((path) => linked.has(path)),
+  ]);
   const hashes = new Map<string, string>();
   await Promise.all(
-    paths.map(async (path) => {
+    [...paths].map(async (path) => {
       const content = await readFile(join(root, path)).catch(() => undefined);
       if (content) hashes.set(path, getShowcaseFrameHash([{ path, content }]));
     }),
