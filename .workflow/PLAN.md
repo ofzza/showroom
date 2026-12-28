@@ -387,6 +387,10 @@ None (_`D61`_).
 
 - _`P42`_ Targets (approved 2026-12-27): _`S23`_ (SPEC-S23-targets.md), each showcase's JavaScript and CSS targets from the nearest `browserslist` config and `showroom.json`'s `targets`, alike in both modes; one segment. [See Targets](./PLAN-P42-targets.md)
 
+## Styling
+
+- _`P43`_ Styling (approved 2026-12-28): _`S24`_ (SPEC-S24-styling.md), `showroom.json`'s `styling` section: the Navigation's width, the content's maximum width, the accent colour, the logo, the favicon and the default theme; one segment. [See Styling](./PLAN-P43-styling.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.

@@ -285,6 +285,12 @@ approved 2026-12-27 (option chosen: "Approve and commit (Rec.)"); revised 2026-1
 
 [See Targets](./SPEC-S23-targets.md)
 
+## _`S24`_ Styling
+
+approved 2026-12-28 (option chosen: "Approve and commit (Rec.)")
+
+[See Styling](./SPEC-S24-styling.md)
+
 ## Pitfalls
 
 [See Pitfalls](./SPEC-pitfalls.md)
