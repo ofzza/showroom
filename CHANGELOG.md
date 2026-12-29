@@ -9,6 +9,7 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 ### Fixed
 
 - The navigation keeps its width (`styling.navigationWidth`, `320px` by default) beside wide content, such as a long code line, which used to squash it; the content gives up the room instead.
+- With build workers, a run aborted by a change (`serve`) no longer sometimes goes on to build one more showcase of a group whose build was ending just then.
 
 ## 0.1.0-beta.6 (2026-12-29)
 

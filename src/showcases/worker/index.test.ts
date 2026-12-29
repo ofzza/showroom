@@ -151,7 +151,7 @@ describe('showcases/worker', () => {
 
     /**
      * Starts a build worker on a fake port, in-process
-     * @returns The messages it posted, a function sending it a request, and what `echo` shares
+     * @returns The messages it posted, a function sending it a request, one aborting the run (its shared flag), and what `echo` shares
      */
     async function _start() {
       scratch = await createScratchFolder('worker-');
@@ -177,6 +177,7 @@ describe('showcases/worker', () => {
       (globalThis as Record<string, unknown>).__showroomWorkerTest = shared;
       const messages: BuildWorkerMessage[] = [];
       let listener: ((message: BuildWorkerRequest) => void) | undefined;
+      const abortFlag = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
       runBuildWorker(
         { postMessage: (message) => void messages.push(structuredClone(message)), on: (_event, received) => (listener = received) },
         {
@@ -186,9 +187,10 @@ describe('showcases/worker', () => {
           stack: 'custom',
           hostVirtualFiles: [],
           customShowcaseAdapters: { echo: './echo.js' },
+          abortFlag,
         },
       );
-      return { messages, send: (message: BuildWorkerRequest) => listener!(message), shared };
+      return { messages, send: (message: BuildWorkerRequest) => listener!(message), abort: () => Atomics.store(abortFlag, 0, 1), shared };
     }
 
     /**
@@ -243,10 +245,12 @@ describe('showcases/worker', () => {
     });
 
     it("Stops before its group's next showcase once aborted, ending the group", async () => {
-      const { messages, send, shared } = await _start();
+      // Regression: the abort was a message, which a build ending right after it could outrun, building the group's next showcase still
+      const { messages, send, abort, shared } = await _start();
       send({ type: 'group', adapter: 'echo', jobs: [_job(0, 'wait.txt'), _job(1, 'b.txt')] });
       await vi.waitFor(() => expect(shared.release).toBeDefined());
-      send({ type: 'abort' });
+      // Released in the same task as the abort, so no message could be handled between them
+      abort();
       shared.release!();
       await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: 'group-done', closeErrors: [] }));
       expect(messages.map((message) => (message.type === 'outcome' ? message.index : message.type))).toEqual([0, 'group-done']);

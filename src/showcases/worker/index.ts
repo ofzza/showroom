@@ -39,6 +39,12 @@ export interface BuildWorkerData {
    * The custom showcase adapter modules `showroom.json` lists, by name, each loaded the first time a group of its showcases comes
    */
   customShowcaseAdapters: Record<string, string>;
+  /**
+   * The run's abort flag, shared with the main thread (one `Int32Array` element over a `SharedArrayBuffer`, 1 once aborted): read before each
+   * showcase's build, never through a message, which the build worker might only receive after a build that ends right after the abort has gone on
+   * to its group's next showcase
+   */
+  abortFlag: Int32Array;
 }
 
 /**
@@ -56,10 +62,10 @@ export interface BuildWorkerJob {
 }
 
 /**
- * Represents a message the main thread sends a build worker: a group to build (the showcases of one showcase adapter), the run's abort (the build
- * worker stops before its group's next showcase), or the end of the run (the build worker closes its showcase adapters)
+ * Represents a message the main thread sends a build worker: a group to build (the showcases of one showcase adapter), or the end of the run (the
+ * build worker closes its showcase adapters); the run's abort is its data's `abortFlag`, never a message
  */
-export type BuildWorkerRequest = { type: 'group'; adapter: string; jobs: BuildWorkerJob[] } | { type: 'abort' } | { type: 'close' };
+export type BuildWorkerRequest = { type: 'group'; adapter: string; jobs: BuildWorkerJob[] } | { type: 'close' };
 
 /**
  * Represents what a build worker posts back for one showcase: its showcase adapter's build result (copied, see copyBuildResult()), the message of the
@@ -226,7 +232,6 @@ export async function buildGroup<TJob extends { index: number }>({
  */
 export function runBuildWorker(port: BuildWorkerPort, data: BuildWorkerData): void {
   const custom = new Map<string, Promise<ShowcaseAdapter | string>>();
-  let aborted = false;
   // Groups come one at a time, and the main thread waits for each one's end, so builds never overlap
   let work = Promise.resolve();
 
@@ -271,7 +276,7 @@ export function runBuildWorker(port: BuildWorkerPort, data: BuildWorkerData): vo
       adapter: isCustom ? await getCustom(name) : (createShowcaseAdapter(name) ?? `Showcase adapter "${name}" is not available`),
       close: !isCustom,
       jobs,
-      isAborted: () => aborted,
+      isAborted: () => Atomics.load(data.abortFlag, 0) === 1,
       build: async (adapter, { request }) => {
         const { root, mode, project, stack, hostVirtualFiles } = data;
         return copyBuildResult(await adapter.build({ ...request, root, mode, project, stack, hostVirtualFiles: [...hostVirtualFiles] }));
@@ -299,8 +304,7 @@ export function runBuildWorker(port: BuildWorkerPort, data: BuildWorkerData): vo
   };
 
   port.on('message', (message) => {
-    if (message.type === 'abort') aborted = true;
-    else if (message.type === 'group') work = work.then(() => build(message.adapter, message.jobs));
+    if (message.type === 'group') work = work.then(() => build(message.adapter, message.jobs));
     else work = work.then(close);
   });
 }

@@ -767,9 +767,9 @@ interface _BuildWorkersOptions {
    */
   module: URL;
   /**
-   * What every build request of the run shares
+   * What every build request of the run shares (the abort flag is made here)
    */
-  data: BuildWorkerData;
+  data: Omit<BuildWorkerData, 'abortFlag'>;
   /**
    * The run's signal
    */
@@ -791,8 +791,10 @@ async function _runBuildWorkers({ count, groups, jobs, module, data, signal, del
   const queue = [...groups];
   const closeErrors: BuildWorkerCloseError[] = [];
   const workers = new Set<Worker>();
+  // Shared with every build worker, so each sees the abort before its next showcase's build at once (a message could come after it)
+  const abortFlag = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   const abort = () => {
-    for (const worker of workers) worker.postMessage({ type: 'abort' } satisfies BuildWorkerRequest);
+    Atomics.store(abortFlag, 0, 1);
   };
   signal?.addEventListener('abort', abort);
   let lastFailure: string | undefined;
@@ -801,7 +803,7 @@ async function _runBuildWorkers({ count, groups, jobs, module, data, signal, del
    * Runs one build worker until no group is left, the run is aborted, or it stops on its own
    */
   const runOne = async (): Promise<void> => {
-    const worker = new Worker(module, { workerData: data });
+    const worker = new Worker(module, { workerData: { ...data, abortFlag } satisfies BuildWorkerData });
     _liveBuildWorkers++;
     workers.add(worker);
     // Every message, and the build worker's end, settles the step it waits for
