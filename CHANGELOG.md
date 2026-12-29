@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-beta.7 (2026-12-29)
+
 ### Fixed
 
 - The navigation keeps its width (`styling.navigationWidth`, `320px` by default) beside wide content, such as a long code line, which used to squash it; the content gives up the room instead.
