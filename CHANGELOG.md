@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-beta.6 (2026-12-29)
+
 ### Added
 
 - **Embedded pages**: a Markdown documentation file shows another documentation file in its page with a link titled `embed`, alone in its paragraph (`[Part B](./b.md "embed")`), replaced by that file's content; on GitHub and npm it stays a link. The embedded page's heading ids are prefixed with its path (`#embed-b-md-install`), its links to its own headings stay on the page, its showcases, links and images are its own, and it keeps its own page; an `embed` link in an embedded page stays a link. A file a page in the navigation embeds counts as listed, and the navigation's anchors may name its prefixed ids. `check` reports misplaced or broken `embed` links. `DocumentationFile.embeds` and the type `DocumentationEmbed` are exported (see README.md › Embedded pages).
