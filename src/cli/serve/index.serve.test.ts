@@ -411,6 +411,22 @@ describe('cli/serve (serve)', () => {
     expect(code).toContain('provideZonelessChangeDetection');
   });
 
+  it("Ships each documentation file's embeds, and an embedded page's showcase frame once", async () => {
+    // D1291, D1309 in .workflow/PLAN-P44-embedded-pages.md
+    const { url } = await start('embeds');
+    const shown = JSON.parse(/export default ([\s\S]*?);\s*export const issues/.exec(await fetchHostModule(url))![1]) as {
+      documentation: { path: string; embeds?: unknown }[];
+      showcases: ShownShowcase[];
+    };
+    expect(shown.documentation.find(({ path }) => path === 'docs/any.md')?.embeds).toEqual([
+      { path: 'docs/parts/a.md', line: 1, offset: 0 },
+      { path: 'docs/parts/b.md', line: 5, offset: 54 },
+      { path: 'docs/guide/README.md', line: 7, offset: 84 },
+    ]);
+    expect(shown.documentation.find(({ path }) => path === 'README.md')?.embeds).toEqual([{ path: 'LICENSE', line: 5, offset: 54 }]);
+    expect(shown.showcases.map(({ id, url: frame }) => ({ id, built: frame !== undefined }))).toEqual([{ id: 'docs/parts/a.md#1', built: true }]);
+  });
+
   it('Serves the linked files from the host repository, and nothing else in their folder', async () => {
     const { url } = await start('linked-files');
     const source = await fetchHostModule(url);

@@ -4,8 +4,7 @@
 
 import type { DocumentationFile, LinkedFile } from '../../host/index.js';
 import { getLinkedFileUrl } from '../../linked-files/index.js';
-import { isAbsoluteUrl, resolvePath, splitLink } from '../../markdown/index.js';
-import { findDocumentationFile, findFolderReadme } from '../host/index.js';
+import { findDocumentationTarget, isAbsoluteUrl, resolvePath, splitLink } from '../../markdown/index.js';
 import { getDocumentationRoute } from '../routing/index.js';
 
 // #region Links
@@ -60,15 +59,37 @@ export type ResolvedLink =
     };
 
 /**
+ * Represents the page an embedded page is shown in, for the links to its own headings
+ */
+export interface LinkEmbedding {
+  /**
+   * The documentation file whose page embeds it
+   */
+  page: DocumentationFile;
+  /**
+   * The prefix of the embedded page's heading ids
+   */
+  idPrefix: string;
+}
+
+/**
  * Resolves a link in a documentation file's Markdown
  * @param href The link's target, as written in the Markdown
  * @param from The documentation file holding the link
  * @param documentation Documentation files
  * @param linkedFiles Linked files
+ * @param embedding The page `from` is embedded in, if it is: a link to one of its own headings stays on that page (D1300 in
+ * PLAN-P44-embedded-pages.md)
  * @returns What the link points to: an absolute URL; the page of the documentation file it names, or of the `README` of the folder it names; the
  * linked file it names, by its exact path; or nothing in the showroom
  */
-export function resolveLink(href: string, from: DocumentationFile, documentation: DocumentationFile[], linkedFiles: readonly LinkedFile[] = []): ResolvedLink {
+export function resolveLink(
+  href: string,
+  from: DocumentationFile,
+  documentation: DocumentationFile[],
+  linkedFiles: readonly LinkedFile[] = [],
+  embedding?: LinkEmbedding,
+): ResolvedLink {
   if (isAbsoluteUrl(href)) {
     return { kind: 'external', href };
   }
@@ -81,7 +102,7 @@ export function resolveLink(href: string, from: DocumentationFile, documentation
 
   // An anchor-only (or empty) link stays on the documentation file holding it
   if (target.path === '') {
-    return _route(from, target.anchor);
+    return embedding && target.anchor ? _route(embedding.page, `${embedding.idPrefix}${target.anchor}`) : _route(from, target.anchor);
   }
 
   // Resolve the path against the folder of the file holding the link, or against the root for a path starting with `/`
@@ -91,9 +112,9 @@ export function resolveLink(href: string, from: DocumentationFile, documentation
   }
 
   // A documentation file, or a folder whose `README` is one
-  const file = (!resolved.isFolder && findDocumentationFile(documentation, resolved.path)) || findFolderReadme(documentation, resolved.path);
+  const file = findDocumentationTarget(documentation, resolved);
   if (file) {
-    return _route(file, target.anchor);
+    return embedding && file === from && target.anchor ? _route(embedding.page, `${embedding.idPrefix}${target.anchor}`) : _route(file, target.anchor);
   }
 
   // A linked file; its fragment is ignored

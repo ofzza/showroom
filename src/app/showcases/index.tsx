@@ -20,7 +20,7 @@ import {
 import { HighlightedCode, SegmentedCode, type CodeSegment, type LineMarkers } from '../code/index.js';
 import { getFetchedTabUrl, ShownTabView, useLinkedFileContent } from '../showcase-sidebar/index.js';
 import { ConsolePanel, getConsoleMinHeight, useConsole, type ConsoleAction, type ConsoleState } from '../console/index.js';
-import type { DocumentationFile, ShowcaseExcerpt, ShowcaseView } from '../../host/index.js';
+import type { DocumentationEmbed, DocumentationFile, ShowcaseExcerpt, ShowcaseView } from '../../host/index.js';
 import { getLanguage } from '../../linked-files/index.js';
 import { isSourceView } from '../../markdown/index.js';
 import type { LoadedShowcase, ShownShowcase, ShownTab, ShownVirtualFile } from '../host/index.js';
@@ -47,6 +47,16 @@ export const SHOWCASE_VIRTUAL_FILE_ELEMENT = 'showroom-virtual-file';
 export const SHOWCASE_ID_PROPERTY = 'data-showcase-id';
 
 /**
+ * Name of the element the remark plugin puts in place of the paragraph holding an embed's link, mapped to the embedded page by the Markdown component
+ */
+export const EMBEDDED_PAGE_ELEMENT = 'showroom-embedded-page';
+
+/**
+ * Name of the property of that element holding the embedded page's path (as React receives it)
+ */
+export const EMBEDDED_PAGE_PATH_PROPERTY = 'data-embedded-path';
+
+/**
  * Represents the few fields of a Markdown syntax tree's nodes that placing showcase frames reads and writes
  */
 interface _Node {
@@ -68,6 +78,10 @@ export interface ShowcaseFramesOptions {
    * The shown virtual files of the documentation file being rendered; none if not given
    */
   virtualFiles?: ShownVirtualFile[];
+  /**
+   * The embeds of the documentation file being rendered, placed as embedded pages; none if not given (an embedded page's own embeds stay links)
+   */
+  embeds?: readonly DocumentationEmbed[];
 }
 
 /**
@@ -84,17 +98,19 @@ function _showsNothing(views: readonly ShowcaseView[]): boolean {
  * or the paragraph holding its link (one in any other parent stays a link); with the view `none`, its entry point is removed. A linked showcase
  * shown inline stays a link, opening the showcase sidebar. A shown virtual file replaces its fence, or removes it with the view `none`. A showcase
  * whose offset matches no fence or link is skipped, leaving its entry point as it is. Each block is an element named SHOWCASE_BLOCK_ELEMENT, with its
- * showcase's id; each shown virtual file one named SHOWCASE_VIRTUAL_FILE_ELEMENT, with its path.
- * @param options The showcases and shown virtual files of the documentation file
+ * showcase's id; each shown virtual file one named SHOWCASE_VIRTUAL_FILE_ELEMENT, with its path. An embed replaces the paragraph holding its link,
+ * found by the link's offset, with an element named EMBEDDED_PAGE_ELEMENT, with the embedded page's path (D1298 in PLAN-P44-embedded-pages.md).
+ * @param options The showcases, shown virtual files and embeds of the documentation file
  * @returns The transform of the syntax tree
  */
-export function remarkShowcaseFrames({ showcases, virtualFiles = [] }: ShowcaseFramesOptions): (tree: unknown) => void {
+export function remarkShowcaseFrames({ showcases, virtualFiles = [], embeds = [] }: ShowcaseFramesOptions): (tree: unknown) => void {
   return (tree) => {
-    if (!showcases.length && !virtualFiles.length) return;
+    if (!showcases.length && !virtualFiles.length && !embeds.length) return;
     const byOffset = new Map(showcases.map((showcase) => [showcase.offset, showcase]));
     const filesByOffset = new Map(virtualFiles.map((file) => [file.offset, file]));
-    // By parent, its children to replace with a block or a shown virtual file (or nothing)
-    type _Placed = { block?: ShownShowcase; file?: ShownVirtualFile };
+    const embedsByOffset = new Map(embeds.map((embed) => [embed.offset, embed]));
+    // By parent, its children to replace with a block, a shown virtual file or an embedded page (or nothing)
+    type _Placed = { block?: ShownShowcase; file?: ShownVirtualFile; embed?: DocumentationEmbed };
     const placed = new Map<_Node, Map<_Node, _Placed>>();
     const at = (parent: _Node, child: _Node) => {
       const children = placed.get(parent) ?? new Map<_Node, _Placed>();
@@ -108,6 +124,10 @@ export function remarkShowcaseFrames({ showcases, virtualFiles = [] }: ShowcaseF
       const showcase = (node.type === 'code' || node.type === 'link') && offset !== undefined ? byOffset.get(offset) : undefined;
       const file = node.type === 'code' && offset !== undefined ? filesByOffset.get(offset) : undefined;
       if (file && ancestors.length) at(ancestors[ancestors.length - 1], node).file = file;
+      const embed = node.type === 'link' && offset !== undefined ? embedsByOffset.get(offset) : undefined;
+      if (embed && ancestors[ancestors.length - 1]?.type === 'paragraph' && ancestors.length >= 2) {
+        at(ancestors[ancestors.length - 2], ancestors[ancestors.length - 1]).embed = embed;
+      }
       if (showcase?.display === 'block') {
         const parent = ancestors[ancestors.length - 1];
         if (node.type === 'code' && parent) {
@@ -123,6 +143,7 @@ export function remarkShowcaseFrames({ showcases, virtualFiles = [] }: ShowcaseF
       parent.children = parent.children!.flatMap((child) => {
         const entry = children.get(child);
         if (!entry) return [child];
+        if (entry.embed) return [_createEmbeddedPageNode(entry.embed)];
         return entry.block
           ? _showsNothing(entry.block.views)
             ? []
@@ -153,6 +174,15 @@ function _createBlockNode(showcase: ShownShowcase): _Node {
  */
 function _createVirtualFileNode(file: ShownVirtualFile): _Node {
   return { type: 'showroomVirtualFile', data: { hName: SHOWCASE_VIRTUAL_FILE_ELEMENT, hProperties: { dataShowcaseId: file.path } } };
+}
+
+/**
+ * Creates the syntax tree node of an embedded page, which becomes an EMBEDDED_PAGE_ELEMENT element
+ * @param embed The embed
+ * @returns The node
+ */
+function _createEmbeddedPageNode(embed: DocumentationEmbed): _Node {
+  return { type: 'showroomEmbeddedPage', data: { hName: EMBEDDED_PAGE_ELEMENT, hProperties: { dataEmbeddedPath: embed.path } } };
 }
 
 // #endregion

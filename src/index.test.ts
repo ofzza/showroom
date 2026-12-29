@@ -12,6 +12,8 @@ import type {
   CheckOptions,
   CheckResult,
   Configuration,
+  DocumentationEmbed,
+  DocumentationFile,
   HostInformation,
   LinkedFile,
   ProjectConfiguration,
@@ -72,6 +74,7 @@ describe('index', () => {
     expectTypeOf<CheckOptions['outDir']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<CheckOptions['showcases']>().toEqualTypeOf<boolean | undefined>();
     expectTypeOf<CheckResult['host']>().toEqualTypeOf<HostInformation | undefined>();
+    expectTypeOf<DocumentationFile['embeds']>().toEqualTypeOf<DocumentationEmbed[] | undefined>();
     expectTypeOf<Configuration['stack']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<api.TypeScriptStackAdapter>().toExtend<StackAdapter>();
     expectTypeOf<api.DotNetStackAdapter>().toExtend<StackAdapter>();

@@ -1,0 +1,13 @@
+{
+  "stack": "typescript",
+  "project": {
+    "sourceRoot": ".",
+    "documentation": ["docs/**/*.md"]
+  },
+  "navigation": [
+    { "path": "/" },
+    { "title": "All parts", "path": "docs/any.md" },
+    { "title": "Part B's install", "path": "docs/any.md#embed-docs-parts-b-md-install" },
+    { "title": "Parts", "items": [{ "path": "docs/parts/a*.md" }] }
+  ]
+}

@@ -6,7 +6,7 @@
 import ignore from 'ignore';
 import type { NavigationEntry } from '../configuration/index.js';
 import type { DocumentationFile, NavigationItem } from '../host/index.js';
-import { isAbsoluteUrl } from '../markdown/index.js';
+import { findDocumentationTarget, isAbsoluteUrl } from '../markdown/index.js';
 
 // #region Paths
 
@@ -96,7 +96,7 @@ export interface NavigationHost {
    */
   documentation: readonly DocumentationFile[];
   /**
-   * Ids of each Markdown documentation file's headings, by its path
+   * Ids of the headings of each Markdown documentation file's page, by its path: its own, then its embedded pages', prefixed
    */
   headingIds: ReadonlyMap<string, readonly string[]>;
   /**
@@ -137,11 +137,7 @@ export function resolveNavigation(entries: readonly NavigationEntry[], host: Nav
   const find = (path: string): DocumentationFile | 'home' | undefined => {
     if (path === NAVIGATION_HOME_PATH) return 'home';
     const folder = path.replace(/\/+$/, '');
-    const lowerCase = folder.toLowerCase();
-    const file =
-      (folder === path
-        ? (documentation.find((candidate) => candidate.path === path) ?? documentation.find((candidate) => candidate.path.toLowerCase() === lowerCase))
-        : undefined) ?? documentation.find((candidate) => candidate.kind === 'readme' && _getFolder(candidate.path).toLowerCase() === lowerCase);
+    const file = findDocumentationTarget(documentation, { path: folder, isFolder: folder !== path });
     return file && file === rootReadme ? 'home' : file;
   };
   const keyOf = (file: DocumentationFile | 'home'): string => (file === 'home' ? '' : file.path);
@@ -225,23 +221,15 @@ export function resolveNavigation(entries: readonly NavigationEntry[], host: Nav
     });
   const resolved = resolve(entries, '', false);
 
-  // The documentation files left out
+  // The documentation files left out: a file a listed page embeds counts as listed (the home page's, the root README's), but never one only an
+  // embedded page embeds (D1297, D1303 in PLAN-P44-embedded-pages.md)
+  const embedded = new Set(documentation.filter((file) => listed.has(keyOf(find(file.path)!))).flatMap((file) => (file.embeds ?? []).map(({ path }) => path)));
   for (const file of documentation) {
-    if (!listed.has(keyOf(find(file.path)!))) {
+    if (!listed.has(keyOf(find(file.path)!)) && !embedded.has(file.path)) {
       issues.push({ severity: 'warning', message: 'Not listed in showroom.json\'s "navigation", so the navigation leaves it out', path: file.path });
     }
   }
   return { items: resolved, issues };
-}
-
-/**
- * Gets the folder of a POSIX-style path
- * @param path POSIX-style path relative to the host repository's root
- * @returns The folder's path, or an empty string for the root
- */
-function _getFolder(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash === -1 ? '' : path.slice(0, slash);
 }
 
 /**

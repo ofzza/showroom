@@ -1,6 +1,6 @@
 # _`P44`_ Embedded pages
 
-approved 2026-12-29 (option chosen: "Approve and commit (Rec.)")
+approved 2026-12-29 (option chosen: "Approve and commit (Rec.)"); implemented 2026-12-29 (option chosen: "Approve and commit (Rec.)")
 
 Implements _`S25`_ (SPEC-S25-embedded-pages.md): a documentation file embeds another one with a link titled `embed`, alone in its paragraph, shown in its place. One segment.
 

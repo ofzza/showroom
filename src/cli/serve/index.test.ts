@@ -324,6 +324,12 @@ describe('cli/serve', () => {
       expect(getShownChange(shown('a', ['u1']), shown('a', ['u1']))).toBe('none');
     });
 
+    it("Reloads when a documentation file's embeds change", () => {
+      const embedding = shown('a', ['u1']);
+      embedding.documentation = embedding.documentation.map((file) => ({ ...file, embeds: [{ path: 'docs/a.md', line: 1, offset: 0 }] }));
+      expect(getShownChange(shown('a', ['u1']), embedding)).toBe('reload');
+    });
+
     it('Needs only the showcase frames when only their URLs changed', () => {
       expect(getShownChange(shown('a', ['u1', 'u2']), shown('a', ['u1', 'u3']))).toBe('showcases');
     });

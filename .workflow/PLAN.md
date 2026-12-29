@@ -393,7 +393,7 @@ None (_`D61`_).
 
 ## Embedded pages
 
-- _`P44`_ Embedded pages (approved 2026-12-29): _`S25`_ (SPEC-S25-embedded-pages.md), a documentation file embedding another with a link titled `embed`, shown in its place; one segment. [See Embedded pages](./PLAN-P44-embedded-pages.md)
+- _`P44`_ Embedded pages (approved and implemented 2026-12-29): _`S25`_ (SPEC-S25-embedded-pages.md), a documentation file embedding another with a link titled `embed`, shown in its place; one segment. [See Embedded pages](./PLAN-P44-embedded-pages.md)
 
 ## Known open issues
 

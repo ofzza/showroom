@@ -228,4 +228,104 @@ describe('app/markdown', () => {
     const html = _render('[Click](javascript:alert(1))');
     expect(html).not.toContain('javascript:');
   });
+  describe('Embedded pages', () => {
+    // An embedding page rendered on the server with hand-written documentation files and embeds, as check gives them (D1298, D1300, D1302, D1308
+    // in PLAN-P44-embedded-pages.md).
+
+    const fence = '```html showcase\n<p>A</p>\n```';
+    const partA = [
+      '# Part A',
+      '## Install',
+      'See [installing](#install), [again](./a.md#install), [the page](./a.md), [B](b.md) and [nested](./b.md "embed").',
+      '![A diagram](../diagram.png)',
+      fence,
+    ].join('\n\n');
+    const any = '# Any\n\n[Part A](./parts/a.md "embed")\n\nBetween the parts.\n\n[License](../LICENSE "embed")\n';
+    const file = (path: string, content: string, extra: Partial<DocumentationFile> = {}): DocumentationFile => ({
+      path,
+      kind: 'other',
+      extension: path.includes('.') ? path.slice(path.lastIndexOf('.')) : '',
+      content,
+      ...extra,
+    });
+    const page = file('docs/any.md', any, {
+      embeds: [
+        { path: 'docs/parts/a.md', line: 3, offset: any.indexOf('[Part A]') },
+        { path: 'LICENSE', line: 7, offset: any.indexOf('[License]') },
+      ],
+    });
+    const documentation = [
+      file('LICENSE', 'MIT License', { kind: 'license' }),
+      page,
+      file('docs/parts/a.md', partA, { embeds: [{ path: 'docs/parts/b.md', line: 5, offset: partA.indexOf('[nested]') }] }),
+      file('docs/parts/b.md', '# Part B'),
+    ];
+    const showcase: ShownShowcase = {
+      id: 'docs/parts/a.md#1',
+      documentation: 'docs/parts/a.md',
+      offset: partA.indexOf(fence),
+      display: 'block',
+      views: ['demo'],
+      markdown: fence,
+      entryTab: 0,
+      checks: [],
+      issues: [],
+      buildMark: true,
+      tabs: [],
+      url: 'showcases/docs/parts/a.md/1/index.html?hash=0123abcd',
+    };
+    const render = (embedding = page): string =>
+      renderToString(
+        <SSRProvider>
+          <FluentProvider theme={webLightTheme}>
+            <Markdown file={embedding} documentation={documentation} linkedFiles={_LINKED_FILES} showcases={[showcase]} />
+          </FluentProvider>
+        </SSRProvider>,
+      ).replaceAll('<!-- -->', '');
+
+    it("Shows each embedded page in place of its link's paragraph, a Markdown one as Markdown and any other as plain text", () => {
+      const html = render();
+      expect(html).not.toContain('>Part A</a>');
+      expect(html).not.toContain('>License</a>');
+      const order = ['<h1 id="any"', 'data-embedded-page="docs/parts/a.md"', 'Between the parts.', 'data-embedded-page="LICENSE"'];
+      expect(order.map((text) => html.indexOf(text))).toEqual(order.map((text) => html.indexOf(text)).sort((a, b) => a - b));
+      expect(html).toMatch(/data-embedded-page="LICENSE"><pre [^>]*>MIT License<\/pre>/);
+    });
+
+    it("Prefixes an embedded page's heading ids, as check does, and links them to the page embedding it", () => {
+      const html = render();
+      const ids = [...html.matchAll(/<h[1-6] id="([^"]*)"[^>]*><a href="([^"]*)"/g)].map(([, id, href]) => [id, href]);
+      expect(ids).toEqual([
+        ['any', '#/docs/any.md#any'],
+        ['embed-docs-parts-a-md-part-a', '#/docs/any.md#embed-docs-parts-a-md-part-a'],
+        ['embed-docs-parts-a-md-install', '#/docs/any.md#embed-docs-parts-a-md-install'],
+      ]);
+      expect(ids.slice(1).map(([id]) => id)).toEqual(scanMarkdown('docs/parts/a.md', partA).headings.map(({ id }) => `embed-docs-parts-a-md-${id}`));
+    });
+
+    it("Keeps an embedded page's links to its own headings on the page, opens its other links as on its own page, and leaves its embeds as links", () => {
+      const html = render();
+      const href = (text: string) => new RegExp(`<a [^>]*href="([^"]*)"[^>]*>${text}</a>`).exec(html)?.[1];
+      expect(href('installing')).toBe('#/docs/any.md#embed-docs-parts-a-md-install');
+      expect(href('again')).toBe('#/docs/any.md#embed-docs-parts-a-md-install');
+      expect(href('the page')).toBe('#/docs/parts/a.md');
+      expect(href('B')).toBe('#/docs/parts/b.md');
+      // No nesting (D1280 in .workflow/SPEC-S25-embedded-pages.md)
+      expect(href('nested')).toBe('#/docs/parts/b.md');
+      expect(html).not.toContain('data-embedded-page="docs/parts/b.md"');
+    });
+
+    it("Shows an embedded page's images and showcases, resolved from its own folder", () => {
+      const html = render();
+      expect(html).toContain('<img src="files/docs/diagram.png" alt="A diagram"/>');
+      expect(html).toContain('src="showcases/docs/parts/a.md/1/index.html?hash=0123abcd');
+    });
+
+    it('Shows an embedded page on its own page with its own ids, its embeds embedded', () => {
+      const html = render(documentation[2]);
+      expect(html).toContain('<h2 id="install"');
+      expect(html).toContain('data-embedded-page="docs/parts/b.md"');
+      expect(html).toContain('<h1 id="embed-docs-parts-b-md-part-b"');
+    });
+  });
 });

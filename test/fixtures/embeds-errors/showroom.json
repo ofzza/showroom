@@ -1,0 +1,4 @@
+{
+  "stack": "typescript",
+  "project": { "sourceRoot": ".", "documentation": ["docs/**/*.md"] }
+}

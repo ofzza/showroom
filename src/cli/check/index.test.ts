@@ -993,6 +993,60 @@ describe('cli/check', () => {
     });
   });
 
+  describe('Embedded pages', () => {
+    // Embeds resolved and checked on the embeds fixture (a page embedding Markdown files, one with a showcase, a link, an image and an embed of its
+    // own, a folder's README, and the home page embedding a non-Markdown file; a navigation listing an anchor into an embedded page, and a pattern
+    // over embedded files) and the embeds-errors fixture (every error, and the clash warning) (D1293, D1296, D1297, D1303 in PLAN-P44-embedded-pages.md).
+
+    it("Gives each documentation file its embeds, as found, by the link's line and offset", async () => {
+      const { passed, host } = await check(_fixture('embeds'));
+      expect(passed).toBe(true);
+      const embeds = Object.fromEntries(host!.documentation.filter((file) => file.embeds).map(({ path, embeds }) => [path, embeds]));
+      expect(embeds).toEqual({
+        'README.md': [{ path: 'LICENSE', line: 5, offset: 54 }],
+        'docs/any.md': [
+          { path: 'docs/parts/a.md', line: 1, offset: 0 },
+          { path: 'docs/parts/b.md', line: 5, offset: 54 },
+          { path: 'docs/guide/README.md', line: 7, offset: 84 },
+        ],
+        'docs/parts/b.md': [{ path: 'docs/c.md', line: 5, offset: 22 }],
+      });
+      // An embedded page's showcase is its own, found once
+      expect(host!.showcases.map(({ id }) => id)).toEqual(['docs/parts/a.md#1']);
+    });
+
+    it("Checks the navigation's anchors against the embedded pages' ids, and lists embedded pages only a listed page embeds", async () => {
+      const { host, issues } = await check(_fixture('embeds'));
+      expect(host!.navigation![2]).toEqual({ kind: 'page', label: "Part B's install", path: 'docs/any.md', anchor: 'embed-docs-parts-b-md-install' });
+      // A pattern still lists an embedded page (D1288); docs/parts/b.md, which no item lists, counts as listed as a listed page embeds it, but
+      // docs/c.md, embedded only by it, doesn't (D1303)
+      expect(host!.navigation![3]).toMatchObject({ kind: 'group', items: [{ path: 'docs/parts/a.md' }] });
+      expect(issues).toEqual([
+        { severity: 'warning', message: 'Not listed in showroom.json\'s "navigation", so the navigation leaves it out', path: 'docs/c.md' },
+      ]);
+    });
+
+    it("Reports an embed's errors, and a heading id given twice", async () => {
+      const { passed, issues } = await check(_fixture('embeds-errors'));
+      expect(passed).toBe(false);
+      const at = (line: number, severity: 'error' | 'warning', message: string) => ({ severity, message, path: 'README.md', line });
+      expect(issues).toEqual([
+        at(21, 'error', "An embedded page's link must be alone in its paragraph"),
+        at(23, 'error', 'An embedded page\'s link must be titled "embed" alone, not "embed block"'),
+        at(5, 'error', 'Embedded page "missing.md" is no documentation file'),
+        at(7, 'error', 'Embedded page "notes.txt" is no documentation file'),
+        at(9, 'error', "A documentation file can't embed itself"),
+        at(13, 'error', 'Embedded page "docs/a.md" is embedded twice in this file'),
+        at(17, 'error', 'Embedded pages "docs/a-b.md" and "docs/a/b.md" give their heading ids the same prefix, "embed-docs-a-b-md-"; rename one of them'),
+        at(
+          19,
+          'warning',
+          'Heading id "embed-docs-h-md-x" is given twice on this page, by a heading of its own and by embedded page "docs/h.md"; links to it lead to the first',
+        ),
+      ]);
+    });
+  });
+
   describe('Navigation', () => {
     // showroom.json's navigation, resolved on the navigation fixture (pages, an anchor, a URL, nested groups, a group's collapsed passed down and
     // overridden, a group's page by its folder, labelling it, a pattern skipping files listed explicitly, the home page, a file left out) and judged

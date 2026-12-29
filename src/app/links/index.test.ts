@@ -40,6 +40,16 @@ describe('app/links', () => {
     expect(resolveLink('#install', readme, documentation)).toEqual({ kind: 'route', href: '#/#install', anchor: 'install' });
   });
 
+  it("Keeps an embedded page's links to its own headings on the page embedding it, with the prefixed id", () => {
+    // D1300 in .workflow/PLAN-P44-embedded-pages.md: its own path without an anchor, and every other file, still open their own pages
+    const embedding = { page: readme, idPrefix: 'embed-docs-guide-md-' };
+    const prefixed = { kind: 'route', href: '#/#embed-docs-guide-md-install', anchor: 'embed-docs-guide-md-install' };
+    expect(resolveLink('#install', guide, documentation, [], embedding)).toEqual(prefixed);
+    expect(resolveLink('./guide.md#install', guide, documentation, [], embedding)).toEqual(prefixed);
+    expect(resolveLink('./guide.md', guide, documentation, [], embedding)).toEqual({ kind: 'route', href: '#/docs/guide.md' });
+    expect(resolveLink('./README.md#usage', guide, documentation, [], embedding)).toEqual({ kind: 'route', href: '#/docs/README.md#usage', anchor: 'usage' });
+  });
+
   it("Resolves relative links against the file's folder, and links starting with / against the root", () => {
     expect(resolveLink('docs/guide.md', readme, documentation)).toEqual({ kind: 'route', href: '#/docs/guide.md' });
     expect(resolveLink('./guide.md#setup', docsReadme, documentation)).toEqual({ kind: 'route', href: '#/docs/guide.md#setup', anchor: 'setup' });

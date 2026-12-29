@@ -4,6 +4,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  EMBED_KEYWORD,
+  findDocumentationTarget,
+  getEmbedIdPrefix,
   checkShowcaseViews,
   getFolder,
   getRelativePath,
@@ -22,6 +25,7 @@ import {
   splitLink,
   toShowcaseView,
 } from './index.js';
+import type { DocumentationFile } from '../host/index.js';
 
 describe('markdown', () => {
   // Tests the Markdown module's pure functions on hand-written paths, markers and Markdown text.
@@ -519,7 +523,7 @@ describe('markdown', () => {
         'README.md',
         ['```js title="showcase"', '```', '```js', '```', '    showcase indented', '```js highlight showcase', '```'].join('\n'),
       );
-      expect(scan).toEqual({ showcases: [], virtualFiles: [], links: [], images: [], headings: [], errors: [] });
+      expect(scan).toEqual({ showcases: [], virtualFiles: [], links: [], images: [], headings: [], embeds: [], errors: [] });
     });
 
     it('Reports markers in the wrong place, or broken', () => {
@@ -835,6 +839,86 @@ describe('markdown', () => {
         { href: 'docs/e%20f.svg', line: 3 },
       ]);
       expect(scan.links).toEqual([{ href: './ref.png', line: 5 }]);
+    });
+  });
+  describe('Embedded pages', () => {
+    // Tests the embed grammar in scanMarkdown(), the shared resolution of a link's documentation file and the ids' prefix, on hand-written Markdown
+    // and documentation files (D1292, D1295, D1301, D1304-D1306 in PLAN-P44-embedded-pages.md).
+
+    const errors = (content: string): string[] => scanMarkdown('docs/any.md', content).errors.map(({ message }) => message);
+
+    it('Finds an embed alone in its paragraph, resolved against its file, and leaves it out of the links', () => {
+      const content = '# Any\n\n[Part A](./a.md "embed")\n\nSee [b](b.md).\n\n> [Part C](../c/README.md "embed")\n\n- [Root](/LICENSE "embed")\n';
+      const scan = scanMarkdown('docs/any.md', content);
+      expect(scan.errors).toEqual([]);
+      expect(scan.embeds).toEqual([
+        { target: { path: 'docs/a.md', isFolder: false }, line: 3, offset: content.indexOf('[Part A]') },
+        { target: { path: 'c/README.md', isFolder: false }, line: 7, offset: content.indexOf('[Part C]') },
+        { target: { path: 'LICENSE', isFolder: false }, line: 9, offset: content.indexOf('[Root]') },
+      ]);
+      expect(scan.links).toEqual([{ href: 'b.md', line: 5 }]);
+      expect(scanMarkdown('README.md', '[Docs](docs/ "embed")').embeds[0].target).toEqual({ path: 'docs', isFolder: true });
+    });
+
+    it('Matches the keyword case-sensitively, as the first word of the title', () => {
+      expect(EMBED_KEYWORD).toBe('embed');
+      // An ordinary title, a link to check like any other
+      const scan = scanMarkdown('docs/any.md', '[A](./a.md "Embed this")\n\n[B](./b.md "embedded")');
+      expect(scan.errors).toEqual([]);
+      expect(scan.embeds).toEqual([]);
+      expect(scan.links.map(({ href }) => href)).toEqual(['./a.md', './b.md']);
+    });
+
+    it('Refuses an embed that is not alone in its paragraph, or is in a footnote, a table cell or a heading', () => {
+      expect(errors('See [a](./a.md "embed").')).toEqual(["An embedded page's link must be alone in its paragraph"]);
+      expect(errors('*[a](./a.md "embed")*')).toEqual([
+        expect.stringMatching(/^An embedded page's link must be alone in a paragraph, not in a "emphasis" node/),
+      ]);
+      expect(errors('## [a](./a.md "embed")')).toEqual([expect.stringMatching(/not in a "heading" node/)]);
+      expect(errors('| x |\n| - |\n| [a](./a.md "embed") |')).toEqual([expect.stringMatching(/not in a "tableCell" node/)]);
+      expect(errors('Text[^1]\n\n[^1]: [a](./a.md "embed")')).toEqual(["An embedded page's link can't be in a footnote"]);
+    });
+
+    it('Refuses a title with more than the keyword, a URL, a query, a fragment, and a path leading outside', () => {
+      expect(errors('[a](./a.md "embed block")')).toEqual([`An embedded page's link must be titled "embed" alone, not "embed block"`]);
+      expect(errors('[a](https://example.com/a.md "embed")')).toEqual([
+        'An embedded page must be a documentation file of the host repository, not "https://example.com/a.md"',
+      ]);
+      expect(errors('[a](//example.com/a.md "embed")')).toEqual([expect.stringMatching(/^An embedded page must be a documentation file/)]);
+      expect(errors('[a](./a.md?x=1 "embed")')).toEqual([`An embedded page's link can't have a query or fragment: "./a.md?x=1"`]);
+      expect(errors('[a](./a.md#install "embed")')).toEqual([`An embedded page's link can't have a query or fragment: "./a.md#install"`]);
+      expect(errors('[a](../../a.md "embed")')).toEqual([`An embedded page's link "../../a.md" leads outside the host repository`]);
+      expect(errors('[a](./%E0%A4%A.md "embed")')).toEqual([`An embedded page's link "./%E0%A4%A.md" can't be URL-decoded`]);
+      expect(scanMarkdown('docs/any.md', '[a](./a.md#install "embed")').embeds).toEqual([]);
+    });
+
+    it('Refuses images and reference definitions titled with the keyword', () => {
+      expect(errors('![a](./a.png "embed")')).toEqual([`Only inline links can embed a page; an image can't be titled "embed"`]);
+      expect(errors('[a][ref]\n\n[ref]: ./a.md "embed"')).toEqual([`Only inline links can embed a page; a reference definition can't be titled "embed"`]);
+    });
+
+    it("Gets the ids' prefix from the path: lower-cased, letters and digits kept, other runs a single dash", () => {
+      expect(getEmbedIdPrefix('docs/b.md')).toBe('embed-docs-b-md-');
+      expect(getEmbedIdPrefix('Docs/My Guide (v2).MD')).toBe('embed-docs-my-guide-v2-md-');
+      expect(getEmbedIdPrefix('.github/CONTRIBUTING.md')).toBe('embed-github-contributing-md-');
+      // Any Unicode letter or digit is kept, so names differing only in them don't clash (D1306)
+      expect(getEmbedIdPrefix('docs/Über.md')).toBe('embed-docs-über-md-');
+      expect(getEmbedIdPrefix('docs/ärger.md')).toBe('embed-docs-ärger-md-');
+      // Different paths can still give one prefix, which check reports (D1293)
+      expect(getEmbedIdPrefix('a-b.md')).toBe(getEmbedIdPrefix('a/b.md'));
+    });
+
+    it("Finds a link's documentation file by its path, regardless of case, else a folder's README", () => {
+      const file = (path: string, kind: DocumentationFile['kind'] = 'other'): DocumentationFile => ({ path, kind, extension: '.md', content: '' });
+      const documentation = [file('README.md', 'readme'), file('docs/Guide.md'), file('docs/README.md', 'readme')];
+      expect(findDocumentationTarget(documentation, { path: 'docs/Guide.md', isFolder: false })).toBe(documentation[1]);
+      expect(findDocumentationTarget(documentation, { path: 'DOCS/guide.md', isFolder: false })).toBe(documentation[1]);
+      expect(findDocumentationTarget(documentation, { path: 'docs', isFolder: false })).toBe(documentation[2]);
+      expect(findDocumentationTarget(documentation, { path: 'Docs', isFolder: true })).toBe(documentation[2]);
+      expect(findDocumentationTarget(documentation, { path: '', isFolder: true })).toBe(documentation[0]);
+      // A path that can only name a folder never names a file
+      expect(findDocumentationTarget([file('docs/Guide.md')], { path: 'docs/Guide.md', isFolder: true })).toBeUndefined();
+      expect(findDocumentationTarget(documentation, { path: 'docs/missing.md', isFolder: false })).toBeUndefined();
     });
   });
 });

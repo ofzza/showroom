@@ -252,6 +252,32 @@ The stack adapter's and the configuration's `documentation` patterns can add mor
 
 Any other Markdown file (e.g. `docs/guide.md`) isn't a documentation file until a `documentation` pattern adds it (e.g. `"project": { "documentation": ["docs/*.md"] }`): until then, it has no page, and a link to it opens its source in the [showcase sidebar](#the-showcase-sidebar), as a [linked file](#linked-files).
 
+### Embedded pages
+
+A Markdown documentation file can show another documentation file in its page: a link to that file titled `embed`, alone in its paragraph, is replaced by the file's content, as if written there.
+
+```md
+# Everything
+
+[Part A](./parts/a.md 'embed')
+
+Some text between the parts.
+
+[Part B](./parts/b.md 'embed')
+```
+
+- GitHub and npm show no link's title, so there it stays an ordinary link.
+- The link may be in a list item or a blockquote, but not in a footnote, a table cell or a heading, nor beside other text. Its target is a documentation file (relative, or from the root with a leading `/`; a folder for its `README`), with no query and no `#heading`. `embed` must be the title's only word, and is matched in lower case only, so a title such as `Embed this` stays an ordinary title.
+- Nothing marks where an embedded page starts or ends.
+- An embedded page's headings get ids prefixed with its path, so they never clash with the page's own: `embed-`, the path lower-cased with each run of characters other than letters and digits a `-`, then `-` (`docs/parts/b.md`'s `## Install` is `#embed-docs-parts-b-md-install`). Its links to its own headings (`#install`, or `./b.md#install` in `b.md`) stay on the page; any other link opens as it does on the embedded file's own page, and a link to the embedded file, from anywhere, opens its own page.
+- Its showcases, images and links are its own, resolved from its own folder.
+- There is no nesting: an `embed` link in an embedded page shows as a plain link to its file's own page.
+- A documentation file that isn't Markdown (e.g. `LICENSE`) is embedded as plain text, as its own page shows it.
+- An embedded file keeps its own page, at its own address. A page is labelled by its own first heading (or its path, or its navigation item's `title`), never by an embedded page's.
+- In the [navigation](#navigation), an embedded file counts as listed when the navigation lists a page embedding it (not when only an embedded page embeds it), and an anchor may name its prefixed ids (e.g. `docs/everything.md#embed-docs-parts-b-md-install`). Patterns still list it.
+
+`showroom check` reports as errors an `embed` link that isn't alone in its paragraph, has more than `embed` in its title, has a query or a `#heading`, is an image or a reference definition, leads outside the host repository or to no documentation file; a file embedding itself, or the same file twice; and two embedded pages of one page giving their ids the same prefix (e.g. `a-b.md` and `a/b.md`). A page's own heading id equal to an embedded page's prefixed one is a warning, as links to it lead to the first. An `embed` link's target is only checked as an embed, never as a broken link.
+
 ## Navigation
 
 The showroom's navigation lists its pages. Without `navigation` in `showroom.json`, it is the default one: `README` (the home page), `CONTRIBUTING` and `LICENSE` first, whatever the root files' actual names (e.g. `CONTRIBUTE.md`, `LICENCE.txt`), then every other documentation file, in path order, labelled by its first heading (of any level, as plain text), or by its path when it has none, or when another item has the same label. Each item shows its documentation file's path as its tooltip, and a page icon before its text.
@@ -299,10 +325,10 @@ A documentation file can be listed more than once, under different anchors: e.g.
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | An invalid item: e.g. an unknown key, both a `path` and `items`, a group with no `title` or no `items`, an empty `title` or `path`, a URL without a `title` or of another scheme (e.g. `javascript:`), a pattern with a `title`, a `path` starting with `!`, `collapsed` on an item that isn't a group or that isn't `true` or `false`, `page` on an item that isn't a group, or empty, a URL, a pattern or starting with `!`, a group with neither `title` nor `page` | error, naming its position, e.g. `"navigation" item 2.1` for the first item of the second |
 | A path (or a group's `page`) that leads to no documentation file                                                                                                                                                                                                                                                                                                                                                                                                       | error                                                                                     |
-| A documentation file the navigation doesn't list                                                                                                                                                                                                                                                                                                                                                                                                                       | warning, about that file                                                                  |
+| A documentation file the navigation doesn't list, nor a page it lists [embeds](#embedded-pages)                                                                                                                                                                                                                                                                                                                                                                        | warning, about that file                                                                  |
 | A pattern that matches no documentation file the navigation doesn't already list                                                                                                                                                                                                                                                                                                                                                                                       | warning                                                                                   |
 | The same page listed twice with the same anchor, or twice without one                                                                                                                                                                                                                                                                                                                                                                                                  | warning                                                                                   |
-| An anchor that leads to no heading of its file                                                                                                                                                                                                                                                                                                                                                                                                                         | warning                                                                                   |
+| An anchor that leads to no heading of its page (its own, or an embedded page's, prefixed)                                                                                                                                                                                                                                                                                                                                                                              | warning                                                                                   |
 
 ## Stack adapters
 
@@ -1191,6 +1217,7 @@ Errors are:
 - project information that can't be read, a project with no name, or a `project.path` outside the host repository;
 - a source root that doesn't exist or is outside the host repository, and an output folder that is the host repository's root or outside it;
 - a [navigation](#navigation) path that leads to no documentation file;
+- an [embedded page](#embedded-pages)'s link that is misplaced or leads to no documentation file, a file embedding itself or the same file twice, and two embedded pages giving the same ids' prefix;
 - a [broken showcase](#status-marks-and-issues), a failed [recording](#recorded-showcases) (with `--showcases`), `view=demo` on a recorded showcase (or `showcaseViews` giving its showcase adapter `demo`), an [included file](#showcases) that doesn't exist or isn't copied (in the output folder, or outside the host repository through a symbolic link), and a showcase adapter's missing host requirements;
 - a [custom showcase adapter](#custom-showcase-adapters-experimental) that doesn't load.
 
@@ -1198,6 +1225,7 @@ Warnings are:
 
 - several documentation files of the same kind in one folder;
 - documentation files the [navigation](#navigation) leaves out, and its other warnings;
+- a heading id that a page and one of its [embedded pages](#embedded-pages) both give;
 - broken links and images;
 - [linked files](#linked-files) that aren't copied (in the output folder, or outside the host repository through a symbolic link);
 - a host check's warnings (e.g. a TypeScript 7, whose type checking is skipped);
@@ -1205,7 +1233,7 @@ Warnings are:
 
 A link (or reference definition, or image) in a Markdown documentation file is broken when its relative target, URL-decoded and without its query and fragment, leads outside the host repository, or to nothing on disk; links to fragments only, and absolute URLs, are not checked.
 
-The host information has this shape (types `HostInformation`, `ProjectInformation`, `DocumentationFile`, `Showcase`, `VirtualFile`, `LinkedFile` and `NavigationItem`):
+The host information has this shape (types `HostInformation`, `ProjectInformation`, `DocumentationFile`, `DocumentationEmbed`, `Showcase`, `VirtualFile`, `LinkedFile` and `NavigationItem`):
 
 ````json
 {
@@ -1245,7 +1273,7 @@ The host information has this shape (types `HostInformation`, `ProjectInformatio
 }
 ````
 
-- **Documentation files** have a `kind` of `readme`, `contribute`, `license`, or `other` for the files the `documentation` patterns add, and a Markdown one its first `heading` (left out when it has none).
+- **Documentation files** have a `kind` of `readme`, `contribute`, `license`, or `other` for the files the `documentation` patterns add, and a Markdown one its first `heading` (left out when it has none) and its `embeds` (the [embedded pages](#embedded-pages), in document order, each its documentation file's `path` and its link's `line` and character `offset`; left out when it has none).
 - **A showcase** has an `id` (its documentation file and its position there), the `line` and character `offset` of its entry point (the code block, or the link), its `kind` (`code-block` or `link`), how it is shown (`display`: `block`, or `inline` for a linked showcase without the `block` key), its showcase `adapter`, its `options` as the showcase adapter validated them (left out when there are none), the path of its `entry` point (a virtual file, or the linked file), the paths of its included files (`include`, in the marker's order, without its keywords; empty when it has none), its `tabs` in their order (`{ "kind": "source" }`, `{ "kind": "markdown" }`, or `{ "kind": "file", "path": … }` for an included file), its showcase `views`, after the defaults (`none` for a linked showcase shown inline without `view=`), and its `overlay` setting when its marker has the `overlay` key (the marker's value, else `showroom.json`'s `overlay`, else `auto`; left out otherwise).
 - **A virtual file** has its `path`, whether `file=` `named` it (or its name was generated), the `showcase` whose entry point it is (its `id`; left out for a virtual file with no showcase adapter), its `views` (only for a virtual file with no showcase adapter: `source`, `markdown` or `none`), its `content`, and the `documentation` file, `line` and character `offset` of its code block.
 - **A linked file** has its `path`, its `size` in bytes, and whether it is `text` (UTF-8 with no NUL byte, and no larger than 1 MB, so the showroom shows it in the showcase sidebar).
@@ -1465,7 +1493,7 @@ console.log(code);
 - `getStackAdapter(name)` / `getStackAdapterNames()`: look up the built-in stack adapters, which implement the `StackAdapter` interface; `TypeScriptStackAdapter` is the `typescript` one, and `DotNetStackAdapter` the `dotnet` one. `readProject(root, project?)` reads the project information, from the file `project` names (relative to `root`) or the stack adapter's default (`defaultProject`, none for `dotnet`), as far as it gives it: its `name` too may be missing (`Partial<ProjectInformation>`), as `showroom.json`'s `project` can give it.
 - `main(args, output?, input?)`: runs the command line with the given arguments, resolving to its exit code; `USAGE` is its help text, and `CACHE_USAGE` that of `showroom cache clear`. `output` (`CliOutput`: `stdout` and `stderr` functions) defaults to the process's streams. `input` (`CliInput`) is what the [trust](#trust) prompt asks through: `isTerminal`, whether it may ask at all, and `ask(question)`, resolving to the line typed, `''` at the end of the input, or `null` on Ctrl-C (which ends the command with `130`); it defaults to the terminal on the process's standard input, never a pipe.
 - Constants: `CONFIGURATION_FILE_NAME` (`showroom.json`), `DEFAULT_OUT_DIR` (`./showroom`), and `BUILT_IN_DOCUMENTATION` (the built-in documentation patterns).
-- Types: `HostInformation`, `ProjectInformation`, `DocumentationFile`, `DocumentationKind`, `Showcase` (with its `views`, `tabs` and `overlay`), `ShowcaseTab` (`source`, `markdown`, or an included `file`), `ShowcaseKind`, `ShowcaseDisplay`, `ShowcaseView` (`markdown`, `demo`, `console`, `none`, or a `ShowcaseSourceView`: a `source` view's file, and its `ShowcaseExcerpt` if it shows one), `ShowcaseViewName` (a view's name alone: `markdown`, `source`, `demo`, `console` or `none`, as `showcaseViews` and `defaultViews` hold them), `VirtualFile` (with its fence's `offset`, and its `views` when it has no showcase adapter), `LinkedFile`, `NavigationItem` (the resolved navigation, `HostInformation.navigation`), `Configuration`, `ProjectConfiguration` (its `project`), `StylingConfiguration` (its `styling`, and `HostInformation.styling`, its images' paths resolved from the root), `NavigationEntry` (an item of its `navigation`), `ConfigurationResult`, `StackAdapter`, `CheckOptions`, `CheckResult`, `CheckIssue`, `CheckIssueSeverity`, `TrustRequest`, `CliOutput` and `CliInput`.
+- Types: `HostInformation`, `ProjectInformation`, `DocumentationFile` (with its `heading` and `embeds`), `DocumentationEmbed` (an [embedded page](#embedded-pages)), `DocumentationKind`, `Showcase` (with its `views`, `tabs` and `overlay`), `ShowcaseTab` (`source`, `markdown`, or an included `file`), `ShowcaseKind`, `ShowcaseDisplay`, `ShowcaseView` (`markdown`, `demo`, `console`, `none`, or a `ShowcaseSourceView`: a `source` view's file, and its `ShowcaseExcerpt` if it shows one), `ShowcaseViewName` (a view's name alone: `markdown`, `source`, `demo`, `console` or `none`, as `showcaseViews` and `defaultViews` hold them), `VirtualFile` (with its fence's `offset`, and its `views` when it has no showcase adapter), `LinkedFile`, `NavigationItem` (the resolved navigation, `HostInformation.navigation`), `Configuration`, `ProjectConfiguration` (its `project`), `StylingConfiguration` (its `styling`, and `HostInformation.styling`, its images' paths resolved from the root), `NavigationEntry` (an item of its `navigation`), `ConfigurationResult`, `StackAdapter`, `CheckOptions`, `CheckResult`, `CheckIssue`, `CheckIssueSeverity`, `TrustRequest`, `CliOutput` and `CliInput`.
 - Experimental types, for [custom showcase adapters](#custom-showcase-adapters-experimental): `ShowcaseAdapter`, `ShowcaseValidation`, `ShowcaseHostCheck`, `ShowcaseCheckContext`, `ShowcaseProject`, `ShowcaseBuildRequest` (with its `ShowcaseTargets` and `ShowcaseTargetList`), `ShowcaseBuildResult`, `ShowcaseBuildFile`, `ShowcaseBuildIssue`, and for [recorded showcases](#recorded-showcases) `ShowcaseHostCopyContent`, `ShowcaseHostCopy`, `ShowcaseRunOptions`, `ShowcaseRun`, `ShowcaseRecording` and `ShowcaseConsoleLine`.
 
 # Development

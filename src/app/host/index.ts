@@ -4,9 +4,9 @@
 
 import type { ShowcaseRecording } from '../../adapters/showcase/index.js';
 import type { DocumentationFile, HostInformation, ShowcaseDisplay, ShowcaseView } from '../../host/index.js';
-import { getFolder, isMarkdownPath } from '../../markdown/index.js';
+import { findDocumentationFile, findFolderReadme, getFolder, isMarkdownPath } from '../../markdown/index.js';
 
-export { getFolder };
+export { findDocumentationFile, findFolderReadme, getFolder };
 
 // #region Shown host information
 
@@ -338,28 +338,6 @@ export function getRootReadme(documentation: DocumentationFile[]): Documentation
  */
 export function isMarkdown(file: DocumentationFile): boolean {
   return isMarkdownPath(file.path);
-}
-
-/**
- * Finds a documentation file by its path: an exact match first, otherwise a case-insensitive one
- * @param documentation Documentation files
- * @param path POSIX-style path relative to the host repository's root
- * @returns The documentation file, or undefined if none has this path
- */
-export function findDocumentationFile(documentation: DocumentationFile[], path: string): DocumentationFile | undefined {
-  const lowerCase = path.toLowerCase();
-  return documentation.find((file) => file.path === path) ?? documentation.find((file) => file.path.toLowerCase() === lowerCase);
-}
-
-/**
- * Finds the `README` of a folder among the documentation files, matching the folder's path case-insensitively
- * @param documentation Documentation files
- * @param folder POSIX-style path of the folder relative to the host repository's root, or an empty string for the root
- * @returns The folder's `README`, or undefined if it has none among the documentation files
- */
-export function findFolderReadme(documentation: DocumentationFile[], folder: string): DocumentationFile | undefined {
-  const lowerCase = folder.toLowerCase();
-  return documentation.find((file) => file.kind === 'readme' && getFolder(file.path).toLowerCase() === lowerCase);
 }
 
 // #endregion

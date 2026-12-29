@@ -19,6 +19,7 @@ import {
 import { getProjectSettings, getShowcaseProject, mergeProjectInformation, resolveStack } from '../../adapters/stack/resolve/index.js';
 import { readConfiguration, CONFIGURATION_FILE_NAME, type Configuration, type StylingConfiguration } from '../../configuration/index.js';
 import type {
+  DocumentationEmbed,
   DocumentationFile,
   DocumentationKind,
   HostInformation,
@@ -33,7 +34,9 @@ import type {
 import { resolveExcerpt } from '../../excerpts/index.js';
 import { isText, LINKED_FILE_SIDEBAR_LIMIT } from '../../linked-files/index.js';
 import {
+  findDocumentationTarget,
   formatView,
+  getEmbedIdPrefix,
   getFolder,
   isMarkdownPath,
   isSourceView,
@@ -41,6 +44,7 @@ import {
   scanMarkdown,
   splitLink,
   toShowcaseView,
+  type MarkdownEmbed,
   type MarkdownHeading,
   type MarkdownLink,
   type ScannedShowcase,
@@ -336,17 +340,20 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
   const virtualFiles: VirtualFile[] = [];
   const links: _FoundLink[] = [];
   const headings = new Map<string, MarkdownHeading[]>();
+  const embeds = new Map<string, MarkdownEmbed[]>();
   for (const file of documentation.filter((file) => isMarkdownPath(file.path))) {
     const scan = scanMarkdown(file.path, file.content);
     const heading = scan.headings.find((found) => found.text);
     if (heading) file.heading = heading.text;
     headings.set(file.path, scan.headings);
+    embeds.set(file.path, scan.embeds);
     showcases.push(...scan.showcases);
     virtualFiles.push(...scan.virtualFiles);
     links.push(...scan.links.map((link) => ({ ...link, documentation: file.path, image: false })));
     links.push(...scan.images.map((link) => ({ ...link, documentation: file.path, image: true })));
     issues.push(...scan.errors.map(({ line, message }) => ({ severity: 'error' as const, message, path: file.path, line })));
   }
+  const headingIds = _checkEmbeds(documentation, embeds, headings, issues);
   links.sort((a, b) => _compare(a.documentation, b.documentation) || a.line - b.line);
   await _checkVirtualFiles(root, virtualFiles, issues);
   // Host checks are given the merged project, so none runs without one (D890)
@@ -373,7 +380,6 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
   // Resolve the navigation showroom.json configures, if any
   let navigation: NavigationItem[] | undefined;
   if (configuration.navigation && project) {
-    const headingIds = new Map([...headings].map(([path, found]) => [path, found.map(({ id }) => id)]));
     const resolution = resolveNavigation(configuration.navigation, { documentation, headingIds, projectName: project.name });
     issues.push(...resolution.issues.map(({ severity, message, path }) => ({ severity, message, path: path ?? CONFIGURATION_FILE_NAME })));
     navigation = resolution.items;
@@ -1010,6 +1016,77 @@ async function _resolveExcerpts(root: string, excerpts: readonly _Excerpt[], fil
     }
     view.excerpt.lines = resolved.lines;
   }
+}
+
+// #endregion
+
+// #region Embedded pages
+
+/**
+ * Resolves and checks each Markdown documentation file's embeds, setting its `embeds`: each leading to a documentation file, not the file itself,
+ * not embedded twice, and not giving its ids the prefix of another of the file's embedded pages (errors); a heading id an embedded page gives that
+ * the page already has is a warning (D1293, D1296 in PLAN-P44-embedded-pages.md)
+ * @param documentation Documentation files, whose `embeds` are set
+ * @param scanned Each Markdown documentation file's embeds, as scanning found them, by its path
+ * @param headings Each Markdown documentation file's headings, by its path
+ * @param issues Issues found so far, added to
+ * @returns The heading ids of each Markdown documentation file's page, by its path: its own, then each embedded page's, prefixed
+ */
+function _checkEmbeds(
+  documentation: DocumentationFile[],
+  scanned: ReadonlyMap<string, MarkdownEmbed[]>,
+  headings: ReadonlyMap<string, MarkdownHeading[]>,
+  issues: CheckIssue[],
+): Map<string, string[]> {
+  const ids = new Map([...headings].map(([path, found]) => [path, found.map(({ id }) => id)]));
+  for (const file of documentation) {
+    const found = scanned.get(file.path);
+    if (!found?.length) continue;
+    const embeds: DocumentationEmbed[] = [];
+    const prefixes = new Map<string, string>();
+    const pageIds = [...(ids.get(file.path) ?? [])];
+    const owners = new Map(pageIds.map((id) => [id, 'a heading of its own']));
+    for (const embed of found) {
+      const report = (severity: CheckIssueSeverity, message: string): void => void issues.push({ severity, message, path: file.path, line: embed.line });
+      const target = findDocumentationTarget(documentation, embed.target);
+      if (!target) {
+        report('error', `Embedded page "${embed.target.path}${embed.target.isFolder ? '/' : ''}" is no documentation file`);
+        continue;
+      }
+      if (target === file) {
+        report('error', "A documentation file can't embed itself");
+        continue;
+      }
+      if (embeds.some(({ path }) => path === target.path)) {
+        report('error', `Embedded page "${target.path}" is embedded twice in this file`);
+        continue;
+      }
+      const prefix = getEmbedIdPrefix(target.path);
+      const clash = prefixes.get(prefix);
+      if (clash !== undefined) {
+        report('error', `Embedded pages "${clash}" and "${target.path}" give their heading ids the same prefix, "${prefix}"; rename one of them`);
+        continue;
+      }
+      prefixes.set(prefix, target.path);
+      embeds.push({ path: target.path, line: embed.line, offset: embed.offset });
+      for (const { id } of headings.get(target.path) ?? []) {
+        const prefixed = `${prefix}${id}`;
+        const owner = owners.get(prefixed);
+        if (owner !== undefined) {
+          report(
+            'warning',
+            `Heading id "${prefixed}" is given twice on this page, by ${owner} and by embedded page "${target.path}"; links to it lead to the first`,
+          );
+        } else {
+          owners.set(prefixed, `embedded page "${target.path}"`);
+        }
+        pageIds.push(prefixed);
+      }
+    }
+    if (embeds.length) file.embeds = embeds;
+    ids.set(file.path, pageIds);
+  }
+  return ids;
 }
 
 // #endregion

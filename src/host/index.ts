@@ -73,6 +73,30 @@ export interface DocumentationFile {
    * The file's first heading, of any level, as plain text, if it is a Markdown file with a non-empty one; labels it in the navigation
    */
   heading?: string;
+  /**
+   * The pages it embeds, in document order, if it is a Markdown file embedding any: each a link titled `embed`, alone in its paragraph, shown in its
+   * place by the documentation file it leads to
+   */
+  embeds?: DocumentationEmbed[];
+}
+
+/**
+ * Represents a documentation file a Markdown documentation file embeds: shown in place of the paragraph holding its link, its heading ids prefixed
+ * with its path
+ */
+export interface DocumentationEmbed {
+  /**
+   * POSIX-style path of the embedded documentation file, relative to the host repository's root, as found (its own case, a folder's `README`)
+   */
+  path: string;
+  /**
+   * Line of the link, from 1
+   */
+  line: number;
+  /**
+   * Offset of the link in the embedding file's content, by which the showroom places it
+   */
+  offset: number;
 }
 
 // #endregion

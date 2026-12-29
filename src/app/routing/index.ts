@@ -4,7 +4,8 @@
 
 import { useSyncExternalStore } from 'react';
 import type { DocumentationFile } from '../../host/index.js';
-import { findDocumentationFile, findFolderReadme, isRootReadme } from '../host/index.js';
+import { findDocumentationTarget } from '../../markdown/index.js';
+import { isRootReadme } from '../host/index.js';
 
 // #region Routes
 
@@ -148,7 +149,7 @@ export function resolveRoute(route: Route, documentation: DocumentationFile[]): 
   }
   // A documentation file, else a folder's README, a trailing "/" naming a folder only, as a web server serves a folder's index (D1130)
   const folder = route.path.replace(/\/+$/, '');
-  const file = (folder === route.path ? findDocumentationFile(documentation, route.path) : undefined) ?? findFolderReadme(documentation, folder);
+  const file = findDocumentationTarget(documentation, { path: folder, isFolder: folder !== route.path });
   if (!file) {
     return { page: 'not-found' };
   }

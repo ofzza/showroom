@@ -321,4 +321,41 @@ describe('navigation', () => {
       ]);
     });
   });
+
+  describe('resolveNavigation() with embedded pages', () => {
+    // The pages' embeds (DocumentationFile.embeds) and the embedded pages' prefixed ids, as check gives them, on hand-written documentation files.
+
+    it('Counts the files a listed page embeds as listed, the home page among them, but never those only an embedded page embeds', () => {
+      // D1297, D1303 in PLAN-P44-embedded-pages.md: docs/b.md counts, as the listed docs/any.md embeds it, but docs/c.md, which only docs/b.md
+      // embeds, doesn't
+      const embeds = (...paths: string[]) => ({ embeds: paths.map((path, index) => ({ path, line: index + 1, offset: index })) });
+      const documentation = [
+        _file('LICENSE'),
+        { ..._file('README.md', 'Host'), ...embeds('LICENSE') },
+        { ..._file('docs/any.md'), ...embeds('docs/a.md', 'docs/b.md') },
+        _file('docs/a.md', 'A'),
+        { ..._file('docs/b.md', 'B'), ...embeds('docs/c.md') },
+        _file('docs/c.md', 'C'),
+        { ..._file('docs/unlisted.md'), ...embeds('docs/d.md') },
+        _file('docs/d.md', 'D'),
+      ];
+      const { items, issues } = resolveNavigation([{ path: '/' }, { title: 'All', path: 'docs/any.md' }, { path: 'docs/a*.md' }], {
+        ..._HOST,
+        documentation,
+      });
+      // The pattern still lists an embedded page (D1288)
+      expect(items.slice(2)).toEqual([{ kind: 'page', label: 'A', path: 'docs/a.md' }]);
+      const message = 'Not listed in showroom.json\'s "navigation", so the navigation leaves it out';
+      expect(issues).toEqual(['docs/c.md', 'docs/unlisted.md', 'docs/d.md'].map((path) => ({ severity: 'warning', message, path })));
+    });
+
+    it("Takes an anchor into an embedded page from the page's heading ids", () => {
+      const headingIds = new Map([['docs/any.md', ['any', 'embed-docs-a-md-install']]]);
+      const { issues } = resolveNavigation(
+        [{ path: 'docs/any.md#embed-docs-a-md-install' }, { title: 'Nowhere', path: 'docs/any.md#embed-docs-a-md-nowhere' }],
+        { ..._HOST, documentation: [_file('docs/any.md', 'Any')], headingIds },
+      );
+      expect(issues).toEqual([{ severity: 'warning', message: '"navigation" item 2: "docs/any.md" has no heading "#embed-docs-a-md-nowhere"' }]);
+    });
+  });
 });

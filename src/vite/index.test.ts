@@ -204,6 +204,12 @@ describe('vite', () => {
     expect(getShownHostInformation({ ..._HOST, navigation }).navigation).toEqual(navigation);
   });
 
+  it("Carries each documentation file's embeds, by which the showroom places the embedded pages", () => {
+    const embeds = [{ path: 'docs/a.md', line: 3, offset: 12 }];
+    const documentation = _HOST.documentation.map((file, index) => (index === 0 ? { ...file, embeds } : file));
+    expect(getShownHostInformation({ ..._HOST, documentation }).documentation[0].embeds).toEqual(embeds);
+  });
+
   it('Gets the shown showcases with their showcase frames, by URL-encoded relative URLs', () => {
     expect(getShownHostInformation(_HOST, { frames: _FRAMES, trusted: true }).showcases).toEqual([
       {

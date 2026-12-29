@@ -9,7 +9,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { parseSelectors } from '../excerpts/index.js';
-import type { Showcase, ShowcaseSourceView, ShowcaseTab, ShowcaseView, ShowcaseViewName, VirtualFile } from '../host/index.js';
+import type { DocumentationFile, Showcase, ShowcaseSourceView, ShowcaseTab, ShowcaseView, ShowcaseViewName, VirtualFile } from '../host/index.js';
 
 // #region Paths
 
@@ -132,6 +132,64 @@ export function resolvePath(from: string, path: string): ResolvedPath | undefine
   }
   const last = parts[parts.length - 1];
   return { path: segments.join('/'), isFolder: last === '' || last === '.' || last === '..' };
+}
+
+/**
+ * Finds a documentation file by its path: an exact match first, otherwise a case-insensitive one
+ * @param documentation Documentation files
+ * @param path POSIX-style path relative to the host repository's root
+ * @returns The documentation file, or undefined if none has this path
+ */
+export function findDocumentationFile<TFile extends Pick<DocumentationFile, 'path'>>(documentation: readonly TFile[], path: string): TFile | undefined {
+  const lowerCase = path.toLowerCase();
+  return documentation.find((file) => file.path === path) ?? documentation.find((file) => file.path.toLowerCase() === lowerCase);
+}
+
+/**
+ * Finds the `README` of a folder among the documentation files, matching the folder's path case-insensitively
+ * @param documentation Documentation files
+ * @param folder POSIX-style path of the folder relative to the host repository's root, or an empty string for the root
+ * @returns The folder's `README`, or undefined if it has none among the documentation files
+ */
+export function findFolderReadme<TFile extends Pick<DocumentationFile, 'path' | 'kind'>>(documentation: readonly TFile[], folder: string): TFile | undefined {
+  const lowerCase = folder.toLowerCase();
+  return documentation.find((file) => file.kind === 'readme' && getFolder(file.path).toLowerCase() === lowerCase);
+}
+
+/**
+ * Finds the documentation file a resolved path leads to, as the showroom's links resolve it: a documentation file by its path (unless the path can
+ * only name a folder), else the folder's `README`
+ * @param documentation Documentation files
+ * @param resolved The path, resolved against the host repository's root
+ * @returns The documentation file, or undefined if the path leads to none
+ */
+export function findDocumentationTarget<TFile extends Pick<DocumentationFile, 'path' | 'kind'>>(
+  documentation: readonly TFile[],
+  resolved: ResolvedPath,
+): TFile | undefined {
+  return (!resolved.isFolder ? findDocumentationFile(documentation, resolved.path) : undefined) ?? findFolderReadme(documentation, resolved.path);
+}
+
+// #endregion
+
+// #region Embedded pages
+
+/**
+ * The keyword a link's title holds to embed the documentation file it links to: case-sensitive, as the showcase marker's keyword is
+ */
+export const EMBED_KEYWORD = 'embed';
+
+/**
+ * Gets the prefix of an embedded page's heading ids: `embed-`, its path lower-cased with each run of characters other than letters and digits a
+ * `-` (none at its ends), then `-`; e.g. `embed-docs-b-md-` for `docs/b.md`
+ * @param path POSIX-style path of the embedded page, relative to the host repository's root
+ * @returns The prefix
+ */
+export function getEmbedIdPrefix(path: string): string {
+  return `embed-${path
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')}-`;
 }
 
 // #endregion
@@ -526,6 +584,25 @@ export interface MarkdownLink {
 }
 
 /**
+ * Represents an embed found in a documentation file: a link titled `embed`, alone in its paragraph, its target resolved against the root (whether it
+ * leads to a documentation file is for `check` to find)
+ */
+export interface MarkdownEmbed {
+  /**
+   * The link's target, resolved against the host repository's root
+   */
+  target: ResolvedPath;
+  /**
+   * Line of the link, from 1
+   */
+  line: number;
+  /**
+   * Offset of the link in the documentation file's content
+   */
+  offset: number;
+}
+
+/**
  * Represents an error found in a documentation file's showcase markers
  */
 export interface MarkdownError {
@@ -589,6 +666,10 @@ export interface MarkdownScan {
    * Headings, of any level, in document order
    */
   headings: MarkdownHeading[];
+  /**
+   * Embeds, in document order; their links are left out of `links`
+   */
+  embeds: MarkdownEmbed[];
   /**
    * Errors in the showcase markers
    */
@@ -667,7 +748,7 @@ export function isValidVirtualFileName(name: string): boolean {
  * @returns What the scan found
  */
 export function scanMarkdown(path: string, content: string): MarkdownScan {
-  const scan: MarkdownScan = { showcases: [], virtualFiles: [], links: [], images: [], headings: [], errors: [] };
+  const scan: MarkdownScan = { showcases: [], virtualFiles: [], links: [], images: [], headings: [], embeds: [], errors: [] };
   const slugger = new GithubSlugger();
   const folder = getFolder(path);
   const name = path.slice(path.lastIndexOf('/') + 1);
@@ -790,6 +871,19 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
       return;
     }
 
+    // Embeds: an inline link titled with the keyword, alone in its paragraph (D1292, D1304, D1305 in PLAN-P44-embedded-pages.md)
+    const words = (node.title ?? '').trim().split(/\s+/);
+    if (words[0] === EMBED_KEYWORD && (node.type === 'link' || node.type === 'image' || node.type === 'definition')) {
+      if (node.type !== 'link') {
+        error(node, `Only inline links can embed a page; ${node.type === 'image' ? 'an image' : 'a reference definition'} can't be titled "${EMBED_KEYWORD}"`);
+        return;
+      }
+      const embed = _resolveEmbed(path, node, ancestors, words);
+      if ('error' in embed) return error(node, embed.error);
+      scan.embeds.push({ target: embed.target, line: _line(node), offset: node.position?.start.offset ?? 0 });
+      return;
+    }
+
     // Images and reference definitions never hold a marker
     const titled = isShowcaseMarker((node.title ?? '').trim().split(/\s+/)[0]);
     if ((node.type === 'image' || node.type === 'definition') && titled) {
@@ -808,7 +902,7 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
         );
       }
       if (marker.display === 'block') {
-        const blockError = _checkBlockPlacement(node, ancestors);
+        const blockError = _checkBlockPlacement(node, ancestors, 'A linked showcase shown as a block');
         if (blockError) return error(node, blockError);
       }
       const entry = _resolveEntry(path, node.url ?? '');
@@ -824,6 +918,39 @@ export function scanMarkdown(path: string, content: string): MarkdownScan {
     }
   });
   return scan;
+}
+
+/**
+ * Resolves an embed's link: its title the keyword alone, alone in its paragraph, its target a relative path (or one from the root) with no query or
+ * fragment, inside the host repository
+ * @param from POSIX-style path of the documentation file holding the link
+ * @param node The link
+ * @param ancestors Its ancestors, from the root
+ * @param words The words of its title
+ * @returns Its target, resolved, or the error that prevents embedding it
+ */
+function _resolveEmbed(from: string, node: _Node, ancestors: _Node[], words: string[]): { target: ResolvedPath } | { error: string } {
+  const href = node.url ?? '';
+  if (words.length > 1) {
+    return { error: `An embedded page's link must be titled "${EMBED_KEYWORD}" alone, not "${node.title!.trim()}"` };
+  }
+  const placementError = _checkBlockPlacement(node, ancestors, "An embedded page's link");
+  if (placementError) return { error: placementError };
+  if (isAbsoluteUrl(href)) {
+    return { error: `An embedded page must be a documentation file of the host repository, not "${href}"` };
+  }
+  const target = splitLink(href);
+  if (!target) {
+    return { error: `An embedded page's link "${href}" can't be URL-decoded` };
+  }
+  if (target.query || target.fragment) {
+    return { error: `An embedded page's link can't have a query or fragment: "${href}"` };
+  }
+  const resolved = resolvePath(from, target.path);
+  if (!resolved) {
+    return { error: `An embedded page's link "${href}" leads outside the host repository` };
+  }
+  return { target: resolved };
 }
 
 /**
@@ -932,22 +1059,23 @@ function _getTabs(listed: ShowcaseTab[] | undefined, paths: string[]): ShowcaseT
 }
 
 /**
- * Checks where a linked showcase shown as a block is: alone in its paragraph (apart from whitespace), that paragraph anywhere but in a footnote
- * definition (in a list item, a blockquote, or neither)
+ * Checks where a link replaced by a block is (a linked showcase shown as a block, or an embedded page): alone in its paragraph (apart from
+ * whitespace), that paragraph anywhere but in a footnote definition (in a list item, a blockquote, or neither)
  * @param node The link
  * @param ancestors Its ancestors, from the root
+ * @param subject What the link is, starting the error's message
  * @returns The error, or undefined if it is placed as a block can be
  */
-function _checkBlockPlacement(node: _Node, ancestors: _Node[]): string | undefined {
+function _checkBlockPlacement(node: _Node, ancestors: _Node[], subject: string): string | undefined {
   const parent = ancestors[ancestors.length - 1];
   if (parent?.type !== 'paragraph') {
-    return `A linked showcase shown as a block must be alone in a paragraph, not in a "${parent?.type ?? 'root'}" node`;
+    return `${subject} must be alone in a paragraph, not in a "${parent?.type ?? 'root'}" node`;
   }
   if (parent.children!.some((child) => child !== node && !(child.type === 'text' && !child.value?.trim()))) {
-    return 'A linked showcase shown as a block must be alone in its paragraph';
+    return `${subject} must be alone in its paragraph`;
   }
   if (ancestors.some((ancestor) => ancestor.type === 'footnoteDefinition')) {
-    return "A linked showcase shown as a block can't be in a footnote";
+    return `${subject} can't be in a footnote`;
   }
   return undefined;
 }

@@ -13,15 +13,23 @@ import rehypeSlug from 'rehype-slug';
 import { Link, Tooltip, makeStyles, tokens } from '@fluentui/react-components';
 import { Code16Regular, Link16Regular, Play16Regular } from '@fluentui/react-icons';
 import type { DocumentationFile, LinkedFile } from '../../host/index.js';
-import { getOpeningTitleOffset } from '../../markdown/index.js';
+import { getEmbedIdPrefix, getOpeningTitleOffset, isMarkdownPath } from '../../markdown/index.js';
 import { CodeBlock } from '../code/index.js';
 import { ShowcaseBlock, SidebarShowcase } from '../code-pane/index.js';
 import { ShowcaseSidebar } from '../showcase-sidebar/index.js';
 import type { ShownShowcase, ShownVirtualFile } from '../host/index.js';
-import { resolveImage, resolveLink } from '../links/index.js';
+import { resolveImage, resolveLink, type LinkEmbedding } from '../links/index.js';
 import { NARROW_VIEWPORT } from '../layout/index.js';
 import { getDocumentationRoute, replaceRoute, scrollToAnchor } from '../routing/index.js';
-import { SHOWCASE_BLOCK_ELEMENT, SHOWCASE_ID_PROPERTY, SHOWCASE_VIRTUAL_FILE_ELEMENT, VirtualFileViews, remarkShowcaseFrames } from '../showcases/index.js';
+import {
+  EMBEDDED_PAGE_ELEMENT,
+  EMBEDDED_PAGE_PATH_PROPERTY,
+  SHOWCASE_BLOCK_ELEMENT,
+  SHOWCASE_ID_PROPERTY,
+  SHOWCASE_VIRTUAL_FILE_ELEMENT,
+  VirtualFileViews,
+  remarkShowcaseFrames,
+} from '../showcases/index.js';
 
 // #region Styles
 
@@ -95,6 +103,8 @@ const _useStyles = makeStyles({
     textDecorationStyle: 'dotted',
     cursor: 'help',
   },
+  // An embedded page that isn't Markdown, as its own page shows it
+  text: { fontFamily: tokens.fontFamilyMonospace, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', margin: '0' },
 });
 
 // #endregion
@@ -129,6 +139,19 @@ export interface MarkdownProps {
    * Content placed right after the level-1 heading the file opens with (see getOpeningTitleOffset()); not shown if it doesn't open with one
    */
   afterTitle?: ReactNode;
+  /**
+   * The documentation file whose page the content is shown in, whose route its headings link to; the file itself if not given (an embedded page's
+   * is the page embedding it)
+   */
+  routeFile?: DocumentationFile;
+  /**
+   * Prefix of its heading ids, for an embedded page (getEmbedIdPrefix()); none if not given
+   */
+  idPrefix?: string;
+  /**
+   * Whether its embeds are shown as embedded pages, or stay links (an embedded page's own, as there is no nesting); true if not given
+   */
+  embeds?: boolean;
 }
 
 /**
@@ -158,6 +181,9 @@ export function Markdown({
   virtualFiles = _NO_VIRTUAL_FILES,
   linkedFiles = _NO_LINKED_FILES,
   afterTitle,
+  routeFile = file,
+  idPrefix,
+  embeds = true,
 }: MarkdownProps): ReactNode {
   const styles = _useStyles();
   // What the showcase sidebar shows, if anything: a linked file, or a linked showcase shown inline (by id, so it follows the showcase's updates)
@@ -165,15 +191,25 @@ export function Markdown({
   const titleOffset = useMemo(() => (afterTitle === undefined ? undefined : getOpeningTitleOffset(file.content)), [afterTitle, file.content]);
   const fileShowcases = useMemo(() => showcases.filter((showcase) => showcase.documentation === file.path), [showcases, file.path]);
   const fileVirtualFiles = useMemo(() => virtualFiles.filter((virtualFile) => virtualFile.documentation === file.path), [virtualFiles, file.path]);
+  const fileEmbeds = embeds ? file.embeds : undefined;
   const remarkPlugins = useMemo<Options['remarkPlugins']>(
-    () => [remarkGfm, [remarkShowcaseFrames, { showcases: fileShowcases, virtualFiles: fileVirtualFiles }]],
-    [fileShowcases, fileVirtualFiles],
+    () => [remarkGfm, [remarkShowcaseFrames, { showcases: fileShowcases, virtualFiles: fileVirtualFiles, embeds: fileEmbeds }]],
+    [fileShowcases, fileVirtualFiles, fileEmbeds],
+  );
+  const rehypePlugins = useMemo<Options['rehypePlugins']>(() => [[rehypeSlug, { prefix: idPrefix }], rehypeHighlight], [idPrefix]);
+  // The lists every embedded page looks its own up in, through a context, so an update of the showcases remounts nothing (D1302 in
+  // PLAN-P44-embedded-pages.md)
+  const embedding = useMemo<_Embedding>(() => ({ showcases, virtualFiles, linkedFiles }), [showcases, virtualFiles, linkedFiles]);
+  // An embedded page's links to its own headings stay on the page embedding it (D1300)
+  const linkEmbedding = useMemo<LinkEmbedding | undefined>(
+    () => (idPrefix !== undefined && routeFile !== file ? { page: routeFile, idPrefix } : undefined),
+    [idPrefix, routeFile, file],
   );
   // Kept between renders, so react-markdown doesn't remount every link, image and showcase frame on each one; the theme and the showcases reach
   // showcase frames through contexts, so neither a theme change nor a showcase frame's new URL remounts them
   const components = useMemo<Components>(() => {
     const heading = (level: _HeadingLevel, props: ComponentProps<'h1'>): ReactNode => (
-      <MarkdownHeading level={level} file={file} className={styles.heading} linkClassName={styles.headingLink} {...props} />
+      <MarkdownHeading level={level} file={routeFile} className={styles.heading} linkClassName={styles.headingLink} {...props} />
     );
     return {
       a: ({ node, href, children }) => (
@@ -183,6 +219,7 @@ export function Markdown({
           from={file}
           documentation={documentation}
           linkedFiles={linkedFiles}
+          embedding={linkEmbedding}
           onShowFile={(shownFile) => setShown({ file: shownFile })}
           onShowShowcase={(showcase) => setShown({ showcase })}
           iconClassName={styles.icon}
@@ -225,19 +262,37 @@ export function Markdown({
       ...({
         [SHOWCASE_BLOCK_ELEMENT]: (props: Record<string, unknown>) => <PlacedShowcaseBlock id={props[SHOWCASE_ID_PROPERTY]} documentation={documentation} />,
         [SHOWCASE_VIRTUAL_FILE_ELEMENT]: (props: Record<string, unknown>) => <PlacedVirtualFile path={props[SHOWCASE_ID_PROPERTY]} />,
+        [EMBEDDED_PAGE_ELEMENT]: (props: Record<string, unknown>) => (
+          <PlacedEmbeddedPage path={props[EMBEDDED_PAGE_PATH_PROPERTY]} page={routeFile} documentation={documentation} />
+        ),
       } as Components),
     };
-  }, [file, documentation, linkedFiles, styles.icon, styles.iconLink, styles.unresolved, styles.heading, styles.headingLink, titleOffset, afterTitle]);
+  }, [
+    file,
+    routeFile,
+    linkEmbedding,
+    documentation,
+    linkedFiles,
+    styles.icon,
+    styles.iconLink,
+    styles.unresolved,
+    styles.heading,
+    styles.headingLink,
+    titleOffset,
+    afterTitle,
+  ]);
   const shownShowcase = shown && 'showcase' in shown ? fileShowcases.find((showcase) => showcase.id === shown.showcase) : undefined;
   return (
     <div className={styles.markdown}>
-      <_ShowcasesContext.Provider value={fileShowcases}>
-        <_VirtualFilesContext.Provider value={fileVirtualFiles}>
-          <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={[rehypeSlug, rehypeHighlight]} skipHtml components={components}>
-            {file.content}
-          </ReactMarkdown>
-        </_VirtualFilesContext.Provider>
-      </_ShowcasesContext.Provider>
+      <_EmbeddingContext.Provider value={embedding}>
+        <_ShowcasesContext.Provider value={fileShowcases}>
+          <_VirtualFilesContext.Provider value={fileVirtualFiles}>
+            <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} skipHtml components={components}>
+              {file.content}
+            </ReactMarkdown>
+          </_VirtualFilesContext.Provider>
+        </_ShowcasesContext.Provider>
+      </_EmbeddingContext.Provider>
       <ShowcaseSidebar file={shown && 'file' in shown ? shown.file : undefined} documentation={documentation} onClose={() => setShown(undefined)} />
       <SidebarShowcase showcase={shownShowcase} documentation={documentation} onClose={() => setShown(undefined)} />
     </div>
@@ -271,6 +326,61 @@ const _ShowcasesContext = createContext<ShownShowcase[]>(_NO_SHOWCASES);
  * The shown virtual files of the documentation file being rendered, which placed virtual files look theirs up in
  */
 const _VirtualFilesContext = createContext<ShownVirtualFile[]>(_NO_VIRTUAL_FILES);
+
+/**
+ * Represents the lists an embedded page looks its own showcases, virtual files and linked files up in
+ */
+interface _Embedding {
+  /**
+   * Every shown showcase
+   */
+  showcases: ShownShowcase[];
+  /**
+   * Every shown virtual file
+   */
+  virtualFiles: ShownVirtualFile[];
+  /**
+   * The linked files
+   */
+  linkedFiles: LinkedFile[];
+}
+
+/**
+ * The lists of the page being rendered, which its embedded pages look theirs up in
+ */
+const _EmbeddingContext = createContext<_Embedding>({ showcases: _NO_SHOWCASES, virtualFiles: _NO_VIRTUAL_FILES, linkedFiles: _NO_LINKED_FILES });
+
+/**
+ * Renders an embedded page the remark plugin placed (D1298 in PLAN-P44-embedded-pages.md): a Markdown documentation file as Markdown, with its own
+ * showcases, virtual files, links and images, its heading ids prefixed and linking to the page embedding it, and its own embeds left as links; any
+ * other documentation file as plain text, as its own page shows it
+ * @param props Properties of the component: the embedded page's path, the documentation file whose page embeds it, and the documentation files
+ * @returns The embedded page, or nothing if no documentation file has that path
+ */
+export function PlacedEmbeddedPage({ path, page, documentation }: { path: unknown; page: DocumentationFile; documentation: DocumentationFile[] }): ReactNode {
+  const { showcases, virtualFiles, linkedFiles } = useContext(_EmbeddingContext);
+  const styles = _useStyles();
+  const file = documentation.find((candidate) => candidate.path === path);
+  if (!file) return null;
+  return (
+    <div data-embedded-page={file.path}>
+      {isMarkdownPath(file.path) ? (
+        <Markdown
+          file={file}
+          documentation={documentation}
+          showcases={showcases}
+          virtualFiles={virtualFiles}
+          linkedFiles={linkedFiles}
+          routeFile={page}
+          idPrefix={getEmbedIdPrefix(file.path)}
+          embeds={false}
+        />
+      ) : (
+        <pre className={styles.text}>{file.content}</pre>
+      )}
+    </div>
+  );
+}
 
 /**
  * Renders a showcase shown as a block that the remark plugin placed, looking its showcase up by id in the documentation file's showcases
@@ -317,6 +427,10 @@ export interface MarkdownLinkProps {
    */
   linkedFiles: LinkedFile[];
   /**
+   * The page the documentation file holding the link is embedded in, if it is
+   */
+  embedding?: LinkEmbedding;
+  /**
    * Shows a linked file in the showcase sidebar
    */
   onShowFile: (file: LinkedFile) => void;
@@ -356,6 +470,7 @@ export function MarkdownLink({
   from,
   documentation,
   linkedFiles,
+  embedding,
   onShowFile,
   onShowShowcase,
   iconClassName,
@@ -363,7 +478,7 @@ export function MarkdownLink({
   unresolvedClassName,
   children,
 }: MarkdownLinkProps): ReactNode {
-  const link = href === undefined ? ({ kind: 'unresolved' } as const) : resolveLink(href, from, documentation, linkedFiles);
+  const link = href === undefined ? ({ kind: 'unresolved' } as const) : resolveLink(href, from, documentation, linkedFiles, embedding);
   // The linked showcase shown inline this link is the entry point of, if any
   const showcase = useContext(_ShowcasesContext).find((candidate) => candidate.offset === offset && candidate.display === 'inline');
   switch (link.kind) {
