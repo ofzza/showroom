@@ -267,6 +267,20 @@ describe('app/layout', () => {
       expect(css).toContain(`max-width:var(${LAYOUT_MAX_WIDTH_PROPERTY}, ${LAYOUT_MAX_WIDTH}px)`);
     });
 
+    it("Never shrinks the inline drawer below the Navigation's width", () => {
+      // Regression: a wide content (a long code line) once squashed the drawer, as both flex items shrank to fit the layout's width
+      const { html, css } = _renderStyled();
+      const _classOf = (declaration: string): string => {
+        const match = new RegExp(`\\.([\\w-]+)\\{${declaration.replace(/[()]/g, '\\$&')};?\\}`).exec(css);
+        expect(match, declaration).not.toBeNull();
+        return match![1];
+      };
+      const width = _classOf(`width:var(${NAVIGATION_WIDTH_PROPERTY}, ${NAVIGATION_WIDTH}px)`);
+      const drawer = new RegExp(`class="([^"]*\\b${width}\\b[^"]*)"`).exec(html);
+      expect(drawer).not.toBeNull();
+      expect(drawer![1].split(' ')).toContain(_classOf('flex-shrink:0'));
+    });
+
     it("Sets no custom property without a configured width, and the configured ones on the layout's root", () => {
       expect(_renderStyled().html).not.toContain('--showroom-');
       expect(_renderStyled({ defaultTheme: 'dark' }).html).not.toContain('--showroom-');

@@ -177,8 +177,9 @@ const _useStyles = makeStyles({
   },
   // The navigation and the content, centered together
   body: { display: 'flex', flexGrow: 1, minHeight: '0', width: '100%', maxWidth: _LAYOUT_MAX_WIDTH, margin: '0 auto' },
-  // Stretched to the page's height, but at most the viewport's (FluentUI's own cap is `100vh`), and kept in view while the page scrolls
-  drawer: { position: 'sticky', top: '0', maxHeight: '100dvh', width: _NAVIGATION_WIDTH, [NARROW_VIEWPORT]: { display: 'none' } },
+  // Stretched to the page's height, but at most the viewport's (FluentUI's own cap is `100vh`), and kept in view while the page scrolls; never
+  // shrunk below the Navigation's width (D1259 in SPEC-S24-styling.md) when the content is wide, as the content gives up the room instead
+  drawer: { position: 'sticky', top: '0', maxHeight: '100dvh', width: _NAVIGATION_WIDTH, flexShrink: 0, [NARROW_VIEWPORT]: { display: 'none' } },
   // The overlay drawer, as wide as the Navigation; FluentUI keeps it within the viewport (its `max-width: 100vw`)
   overlayDrawer: { width: _NAVIGATION_WIDTH },
   navigation: { listStyleType: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
