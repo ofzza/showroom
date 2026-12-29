@@ -291,6 +291,12 @@ approved 2026-12-28 (option chosen: "Approve and commit (Rec.)")
 
 [See Styling](./SPEC-S24-styling.md)
 
+## _`S25`_ Embedded pages
+
+approved 2026-12-29 (option chosen: "Approve and commit (Rec.)")
+
+[See Embedded pages](./SPEC-S25-embedded-pages.md)
+
 ## Pitfalls
 
 [See Pitfalls](./SPEC-pitfalls.md)
