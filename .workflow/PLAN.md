@@ -391,6 +391,10 @@ None (_`D61`_).
 
 - _`P43`_ Styling (approved 2026-12-28): _`S24`_ (SPEC-S24-styling.md), `showroom.json`'s `styling` section: the Navigation's width, the content's maximum width, the accent colour, the logo, the favicon and the default theme; one segment. [See Styling](./PLAN-P43-styling.md)
 
+## Embedded pages
+
+- _`P44`_ Embedded pages (approved 2026-12-29): _`S25`_ (SPEC-S25-embedded-pages.md), a documentation file embedding another with a link titled `embed`, shown in its place; one segment. [See Embedded pages](./PLAN-P44-embedded-pages.md)
+
 ## Known open issues
 
 - _`L1`_ Relative images in Markdown aren't shown (_`P2`_, _`D39`_): _`P1`_ doesn't collect image files. Deferred to keep _`P2`_ small. Segment: _`P9`_. Status: picked up by _`P9`_; resolved by _`D323`_ (SPEC.md), implemented by _`P9`_ 2026-11-13.

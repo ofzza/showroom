@@ -2,12 +2,12 @@
 
 ## Next session: start here
 
-- **Current (2026-12-29):** specification stage: _`S25`_ Embedded pages ([SPEC-S25-embedded-pages.md](./SPEC-S25-embedded-pages.md)) drafted, _`D1276`_–_`D1290`_ from the user's answers (its open choices _`O165`_ resolved), the Glossary's "Embedded page" added to `CONTRIBUTE.md`; _`S25`_ approved and committed 2026-12-29; **next:** planning _`P44`_.
+- **Current (2026-12-29):** specification stage: _`S25`_ Embedded pages ([SPEC-S25-embedded-pages.md](./SPEC-S25-embedded-pages.md)) drafted, _`D1276`_–_`D1290`_ from the user's answers (its open choices _`O165`_ resolved), the Glossary's "Embedded page" added to `CONTRIBUTE.md`; _`S25`_ approved and committed 2026-12-29; _`P44`_ ([PLAN-P44-embedded-pages.md](./PLAN-P44-embedded-pages.md)) drafted with _`D1291`_–_`D1309`_ (the review's fixes and answer among them), _`S25`_ revised (_`R89`_, _`R90`_); both approved and committed 2026-12-29; **next:** implementing _`P44`_, step 1.
 - **Before (2026-12-28):** _`S24`_ Styling ([SPEC-S24-styling.md](./SPEC-S24-styling.md)) and _`P43`_ ([PLAN-P43-styling.md](./PLAN-P43-styling.md)) approved and committed 2026-12-28; _`P43`_ implemented, browser-checked, approved and committed 2026-12-28, and released as 0.1.0-beta.5 (pushed, `master` fast-forwarded, published to npm under `beta` and `latest`). **Next:** nothing planned.
 - **Earlier (2026-12-27):** _`P42`_ ([PLAN-P42-targets.md](./PLAN-P42-targets.md)) implemented, approved and committed 2026-12-27, with _`D1255`_–_`D1257`_ from its checkpoint; not pushed. **Next:** nothing planned; NOTES.md's second bug (Angular Material's focus restore scrolling the page, `./.workflow/.temp/light-dark-bug/`) is not yet looked at.
 - **Before:** _`P41`_ (the main thread's builds by group) implemented and committed 2026-12-25, after _`P40`_ and the heap spike. **Next:** nothing planned; the earlier next steps below still stand.
 - **Stage:** implementation; _`P39`_, _`P40`_ and _`P41`_ (temporary folders, `serve`'s and `build`'s memory) implemented and committed 2026-12-24 to 2026-12-25 (_`P39`_ pushed; `ac75062`, `c73390b`, `88e4cf7`, `06b9ef2` not pushed). Sharing parsed source files across groups dropped (_`D1226`_ in PLAN-P41-main-thread-groups.md).
-- **Next free:** _`D1291`_, _`S26`_, _`P44`_, _`O166`_, _`L28`_, _`R89`_, _`H1`_, _`K39`_
+- **Next free:** _`D1310`_, _`S26`_, _`P45`_, _`O166`_, _`L28`_, _`R91`_, _`H1`_, _`K39`_
 - **Next:** _`P36`_ ([PLAN-P36-manual-height.md](./PLAN-P36-manual-height.md)) implemented and committed 2026-12-17, with _`D1126`_ from its browser check. Its _`O152`_ is resolved by _`D1127`_ (the `serve` tier's harness; the cs listen timeout is this machine's load), approved and committed 2026-12-17.
 - **Also:** _`P30`_ `serve`'s memory on large hosts ([PLAN-P30-serve-memory.md](./PLAN-P30-serve-memory.md)) implemented and committed 2026-11-28; its _`O147`_ deferred as _`L24`_ (_`D959`_), with a Vite bug report drafted for the user to file (`./.workflow/.temp/o147-spike/VITE-ISSUE.md`).
 - **Next step:** blox renames its markers to `overlay`, and the user checks blox's `select` page with `auto` and `overlay=all` (_`D1059`_); the user checks `README.md` › Overlays over the page's menus on the dogfooding `serve`. _`O145`_ (blox's checks), _`K32`_ (Safari) and _`L24`_'s drafted Vite report wait on the user.
@@ -18,12 +18,14 @@
 
 ## Waiting on me
 
+- `./.workflow/.temp/review-p44/` (the review record and stray-write snapshots); ask before deleting it.
+
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 
 ## Running
 
-- Nothing (the dogfooding `serve` was stopped by Claude Code for low memory on 2026-12-28, and not restarted).
+- Nothing. The dogfooding `serve` is stopped (Claude Code stopped it for low memory on 2026-12-28).
 
 ## History
 
@@ -620,3 +622,6 @@
 - 2026-12-29: Stop and report: Prettier formatted `.workflow/.temp/README.md` without the copy-and-compare step for agent-facing files; its text read unchanged. The user said "Resume".
 - 2026-12-29: _`S25`_'s open choices answered (the user: "Q1 (c) Q7 (b) ... rest, I approve of recommendations"), recorded as _`D1282`_–_`D1290`_; Glossary term "Embedded page" added.
 - 2026-12-29: _`S25`_ Embedded pages approved (option chosen: "Approve and commit (Rec.)").
+- 2026-12-29: Planning stage entered for _`P44`_ Embedded pages; its choices answered (P1 "A: check records them (Rec.)", P2 "Only if page listed (Rec.)", P3 "Yes, as plain text (Rec.)", P4 "A warning"), recorded as _`D1291`_–_`D1299`_; _`S25`_ revised (_`R89`_).
+- 2026-12-29: Zero-context review of _`P44`_ (one read-only agent): 10 findings, stray-write check clean; #3 answered "Scroll in place (Rec.)", the 9 fixes "Apply all (Rec.)"; recorded as _`D1300`_–_`D1309`_, _`S25`_ revised (_`R90`_).
+- 2026-12-29: _`P44`_ Embedded pages approved, and _`S25`_ re-approved with _`R89`_ and _`R90`_ (option chosen: "Approve and commit (Rec.)").

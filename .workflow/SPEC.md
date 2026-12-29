@@ -293,7 +293,7 @@ approved 2026-12-28 (option chosen: "Approve and commit (Rec.)")
 
 ## _`S25`_ Embedded pages
 
-approved 2026-12-29 (option chosen: "Approve and commit (Rec.)")
+approved 2026-12-29 (option chosen: "Approve and commit (Rec.)"); revised 2026-12-29 (_`R89`_, _`R90`_, SPEC-S25-embedded-pages.md), re-approved 2026-12-29 with _`P44`_ (option chosen: "Approve and commit (Rec.)")
 
 [See Embedded pages](./SPEC-S25-embedded-pages.md)
 
