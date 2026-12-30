@@ -27,5 +27,5 @@ The user, 2026-12-30, at the draft's checkpoint: "I'm changing mind. I stead, le
 
 ### Open points
 
-- [ ] _`O166`_ (from _`D1313`_, _`D1315`_; see _`K39`_ (SPEC-pitfalls.md)) **How the showroom's media queries get the configured breakpoint**: Griffel's `makeStyles` takes its media queries as keys at module level today; the derived breakpoint is only known from the virtual module (and, in the tests, from the rendered props). For planning, likely with a spike.
-- [ ] _`O167`_ (from _`D1315`_) **A `contentMinWidth` larger than `contentMaxWidth`**: whether `check` reports it (it can compare them only in the same unit), and which wins. For planning.
+- [x] _`O166`_ (resolved by _`D1319`_ (PLAN-P45-narrow-breakpoint.md)) (from _`D1313`_, _`D1315`_; see _`K39`_ (SPEC-pitfalls.md)) **How the showroom's media queries get the configured breakpoint**: Griffel's `makeStyles` takes its media queries as keys at module level today; the derived breakpoint is only known from the virtual module (and, in the tests, from the rendered props). For planning, likely with a spike.
+- [x] _`O167`_ (resolved by _`D1322`_ (PLAN-P45-narrow-breakpoint.md)) (from _`D1315`_) **A `contentMinWidth` larger than `contentMaxWidth`**: whether `check` reports it (it can compare them only in the same unit), and which wins. For planning.

@@ -394,6 +394,7 @@ None (_`D61`_).
 ## Embedded pages
 
 - _`P44`_ Embedded pages (approved and implemented 2026-12-29): _`S25`_ (SPEC-S25-embedded-pages.md), a documentation file embedding another with a link titled `embed`, shown in its place; one segment. [See Embedded pages](./PLAN-P44-embedded-pages.md)
+- _`P45`_ Narrow breakpoint (approved 2026-12-30): _`S26`_ (SPEC-S26-narrow-breakpoint.md), `styling.contentMinWidth` and the Narrow layout's breakpoint derived from it; one segment. [See Narrow breakpoint](./PLAN-P45-narrow-breakpoint.md)
 
 ## Known open issues
 
