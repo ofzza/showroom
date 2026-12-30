@@ -174,7 +174,7 @@ Every host repository needs a `showroom.json` file in its root. Without it, `sho
 | `cache`                  | no       | `true`              | `false` turns the [build cache](#the-build-cache) off for the host repository; `--no-cache` turns it off for one run.                                                                                                                                                                                                                                        |
 | `workers`                | no       | `1`                 | How many [build workers](#build-workers) build the showcases, a positive integer; `--workers` overrides it.                                                                                                                                                                                                                                                  |
 | `targets`                | no       | none                | The browsers showcases' JavaScript (`js`) and CSS (`css`) are built for, as `browserslist` queries: `{ "js": "<query>", "css": ["<query>", "<query>"] }` (see [Targets](#targets)). `extends` and `browserslist config` queries, and queries `browserslist` rejects, are errors.                                                                             |
-| `styling`                | no       | none                | The showroom's look: the Navigation's and the content's widths, the accent colour, the logo, the favicon and the default theme (see [`styling`](#styling)).                                                                                                                                                                                                  |
+| `styling`                | no       | none                | The showroom's look: the Navigation's and the content's widths (and the narrow layout's breakpoint), the accent colour, the logo, the favicon and the default theme (see [`styling`](#styling)).                                                                                                                                                             |
 
 Any other key is an error, which catches typos.
 
@@ -207,6 +207,7 @@ E.g. a TypeScript library whose `package.json` has no `name`, whose code is in `
   "styling": {
     "navigationWidth": "22rem",
     "contentMaxWidth": "none",
+    "contentMinWidth": "30rem",
     "accentColor": "#8a3ffc",
     "logo": { "light": "docs/logo-light.svg", "dark": "docs/logo-dark.svg" },
     "favicon": "docs/favicon.svg",
@@ -219,6 +220,7 @@ E.g. a TypeScript library whose `package.json` has no `name`, whose code is in `
 | ----------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `navigationWidth` | `320px`                         | The [navigation](#navigation)'s width, a CSS length (any unit, `calc()`, `min()`, `clamp()`, …), on wide viewports and in the narrow layout's menu alike, which is never wider than the viewport.                                                                                                                                                                                         |
 | `contentMaxWidth` | `960px`                         | The page's maximum width beside the navigation, a CSS length, or `none` for no maximum (the page fills the room beside the navigation). The layout, centered, is at most the two widths together, and fills the viewport with `none`.                                                                                                                                                     |
+| `contentMinWidth` | none                            | The page's minimum width beside the navigation, a positive number followed by `px`, `em` or `rem` (`400px`, `30rem`). The showroom switches to its narrow layout (the navigation in a menu opened from the header) below the width that leaves the page at least this wide: see [The narrow layout](#the-narrow-layout).                                                                  |
 | `accentColor`     | FluentUI's web blue             | The showroom's brand colour (links, the current page, buttons, …): a hex colour (`#rgb` or `#rrggbb`), from which `showroom` generates FluentUI's 16-shade brand palette, the colour as its primary shade (80); or the 16 shades themselves, `{ "10": "#…", "20": "#…", …, "160": "#…" }`, as FluentUI's theme designer exports them. One value builds both the light and the dark theme. |
 | `logo`            | none                            | An image shown before the project's name in the header, as high as its line: a path relative to the host repository's root (`docs/logo.svg`), or a path for each theme (`{ "light": "<path>", "dark": "<path>" }`).                                                                                                                                                                       |
 | `favicon`         | the logo, else `showroom`'s own | The browser tab's icon, a path relative to the host repository's root, of an `.svg`, `.png` or `.ico` file. Without it, the logo (its `light` image) is the favicon.                                                                                                                                                                                                                      |
@@ -227,6 +229,16 @@ E.g. a TypeScript library whose `package.json` has no `name`, whose code is in `
 The widths are checked loosely: any non-empty string that holds no `;`, `{`, `}`, `\`, `url(` or line break is taken, and the browser judges it. A width the browser rejects (e.g. `22 rem`) falls back to its default, with a warning in the browser's console naming the key.
 
 A generated palette's contrast isn't guaranteed for every colour (a very light or very dark accent colour can make light text on the brand colour, or links, hard to read): check yours in both themes, and give the 16 shades yourself where it falls short.
+
+#### The narrow layout
+
+Below a breakpoint, the showroom switches to its narrow layout: the navigation leaves the page for a menu opened from the header's button, and the header and the page get narrower paddings. The breakpoint is `768px`, unless `contentMinWidth` is set: it is then the navigation's width, plus `contentMinWidth`, plus the page's own padding (`48px`), so the page beside the navigation is at least `contentMinWidth` wide. With `"contentMinWidth": "400px"` and the default navigation, that is `320px + 400px + 48px`, today's `768px`; with `"navigationWidth": "20rem"` and `"contentMinWidth": "40rem"`, it is `20rem + 40rem + 48px`.
+
+- The breakpoint can only be derived when `navigationWidth` is left out, or is a number followed by `px`, `em` or `rem` too, as a media query can't take `calc()` of other units, percentages or `var()`. With any other `navigationWidth` (`calc(18rem + 2vw)`, `25%`), the breakpoint stays `768px`, and `check` warns that `contentMinWidth` can't be applied.
+- `check` also warns when `contentMinWidth` is larger than `contentMaxWidth` in the same unit: the page stays at most `contentMaxWidth` wide, and the navigation moves into its menu earlier than needed. Widths in different units aren't compared.
+- In a media query, `em` and `rem` are relative to the browser's default font size (usually `16px`), never to the page's.
+- A media query's width includes the page's vertical scrollbar: where the browser shows one beside the page (e.g. Windows' classic scrollbars, about `15px`), the page can be that much narrower than `contentMinWidth` just above the breakpoint.
+- `contentMinWidth` only moves the breakpoint: it never sets a minimum width on the page, so the showroom never scrolls sideways.
 
 The logo's and the favicon's images are [linked files](#linked-files): `serve` hands them out and `build` copies them, and `check` reports one that is missing (its path matched exactly, in its case), a folder, a documentation file, in the output folder or outside the host repository (through `..` or a symbolic link) as an error of `showroom.json`.
 
@@ -1185,7 +1197,7 @@ The showroom is the same in `showroom serve` and in what `showroom build` builds
   - absolute URLs open in a new tab;
   - other relative links (e.g. to a folder with no `README`, or a missing file) are shown as plain text;
   - relative images are shown from their linked files, or as their alt text when they're missing; absolute image URLs work.
-- **The narrow layout**: on a narrow (phone) viewport, below 768 px, the navigation opens from the header's menu button instead of staying in view.
+- **The narrow layout**: on a narrow (phone) viewport, below 768 px (or the breakpoint `styling`'s `contentMinWidth` derives, see [The narrow layout](#the-narrow-layout)), the navigation opens from the header's menu button instead of staying in view.
 
 ## `showroom check`
 

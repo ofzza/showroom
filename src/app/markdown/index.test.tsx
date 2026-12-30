@@ -4,11 +4,12 @@
 
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { FluentProvider, SSRProvider, webLightTheme } from '@fluentui/react-components';
+import { FluentProvider, RendererProvider, SSRProvider, createDOMRenderer, renderToStyleElements, webLightTheme } from '@fluentui/react-components';
 import type { DocumentationFile, LinkedFile } from '../../host/index.js';
 import type { ShownShowcase } from '../host/index.js';
 import { COLOURED_TOKEN_CLASSES, UNCOLOURED_TOKEN_CLASSES } from '../code/index.js';
 import { scanMarkdown } from '../../markdown/index.js';
+import { NarrowViewportContext, getNarrowViewport, prepareNarrowStyles } from '../layout/index.js';
 import { HEADING_LINK_LABEL, Markdown, UNRESOLVED_LINK_TOOLTIP } from './index.js';
 
 /**
@@ -72,6 +73,30 @@ describe('app/markdown', () => {
       expect(attributes).toContain(`aria-label="${HEADING_LINK_LABEL}"`);
       expect(icon).toMatch(/^<svg [^>]*aria-hidden="true"/);
     });
+  });
+
+  it("Hides a heading's link icon in the Narrow layout, at the breakpoint in force", () => {
+    // The heading link's narrow rule follows the derived breakpoint too (D1319 in PLAN-P45-narrow-breakpoint.md); read in the CSS Griffel collects
+    const file: DocumentationFile = { path: 'README.md', kind: 'readme', extension: '.md', content: '## Usage' };
+    const css = (query: string): string => {
+      const renderer = createDOMRenderer();
+      renderToString(
+        <RendererProvider renderer={renderer}>
+          <SSRProvider>
+            <FluentProvider theme={webLightTheme}>
+              <NarrowViewportContext.Provider value={query}>
+                <Markdown file={file} documentation={[file]} />
+              </NarrowViewportContext.Provider>
+            </FluentProvider>
+          </SSRProvider>
+        </RendererProvider>,
+      );
+      return renderToString(<>{renderToStyleElements(renderer)}</>);
+    };
+    expect(css(getNarrowViewport())).toMatch(/@media \(max-width: 767\.98px\)\{\.[\w-]+\{display:none;\}/);
+    const derived = getNarrowViewport('calc(320px + 400px + 48px)');
+    prepareNarrowStyles(derived);
+    expect(css(derived)).toMatch(/@media \(max-width: calc\(calc\(320px \+ 400px \+ 48px\) - 0\.02px\)\)\{\.[\w-]+\{display:none;\}/);
   });
 
   it("Links the root README's headings to the home page's route", () => {

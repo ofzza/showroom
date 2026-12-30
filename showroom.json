@@ -1,5 +1,6 @@
 {
   "stack": "typescript",
+  "styling": { "contentMinWidth": "400px" },
   "project": {
     "ignore": [".workflow/*", "test/*"],
     "documentation": ["CHANGELOG.md"]

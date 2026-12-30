@@ -10,7 +10,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeSlug from 'rehype-slug';
-import { Link, Tooltip, makeStyles, tokens } from '@fluentui/react-components';
+import { Link, Tooltip, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { Code16Regular, Link16Regular, Play16Regular } from '@fluentui/react-icons';
 import type { DocumentationFile, LinkedFile } from '../../host/index.js';
 import { getEmbedIdPrefix, getOpeningTitleOffset, isMarkdownPath } from '../../markdown/index.js';
@@ -19,7 +19,7 @@ import { ShowcaseBlock, SidebarShowcase } from '../code-pane/index.js';
 import { ShowcaseSidebar } from '../showcase-sidebar/index.js';
 import type { ShownShowcase, ShownVirtualFile } from '../host/index.js';
 import { resolveImage, resolveLink, type LinkEmbedding } from '../links/index.js';
-import { NARROW_VIEWPORT } from '../layout/index.js';
+import { createNarrowStyles } from '../layout/index.js';
 import { getDocumentationRoute, replaceRoute, scrollToAnchor } from '../routing/index.js';
 import {
   EMBEDDED_PAGE_ELEMENT,
@@ -71,7 +71,7 @@ const _useStyles = makeStyles({
     '& img': { maxWidth: '100%' },
   },
   // A heading linking to itself (D938, PLAN-P27-collapsed-inherited.md): its link icon in the left margin, so the heading never moves, shown on its
-  // hover or the icon's focus, and hidden on narrow viewports, where there is no margin (clicking the heading still links it)
+  // hover or the icon's focus, and hidden in the Narrow layout, where there is no margin (clicking the heading still links it; see _useNarrowStyles)
   heading: {
     position: 'relative',
     cursor: 'pointer',
@@ -88,7 +88,6 @@ const _useStyles = makeStyles({
     opacity: 0,
     ':focus-visible': { opacity: 1 },
     ':hover': { color: tokens.colorBrandForegroundLink },
-    [NARROW_VIEWPORT]: { display: 'none' },
   },
   // A link's icon, before its text, inside the link; the link underlined by a bottom border, as no underline is drawn under an inline SVG (D622)
   icon: { marginRight: '0.15em', verticalAlign: 'middle' },
@@ -106,6 +105,14 @@ const _useStyles = makeStyles({
   // An embedded page that isn't Markdown, as its own page shows it
   text: { fontFamily: tokens.fontFamilyMonospace, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', margin: '0' },
 });
+
+/**
+ * Styles of Markdown that differ in the Narrow layout, merged over the base ones (D1319 in PLAN-P45-narrow-breakpoint.md)
+ */
+const _useNarrowStyles = createNarrowStyles((narrow) => ({
+  // A heading's link icon, hidden where there is no margin for it
+  headingLink: { [narrow]: { display: 'none' } },
+}));
 
 // #endregion
 
@@ -186,6 +193,8 @@ export function Markdown({
   embeds = true,
 }: MarkdownProps): ReactNode {
   const styles = _useStyles();
+  const narrow = _useNarrowStyles();
+  const headingLinkClassName = mergeClasses(styles.headingLink, narrow.headingLink);
   // What the showcase sidebar shows, if anything: a linked file, or a linked showcase shown inline (by id, so it follows the showcase's updates)
   const [shown, setShown] = useState<{ file: LinkedFile } | { showcase: string } | undefined>(undefined);
   const titleOffset = useMemo(() => (afterTitle === undefined ? undefined : getOpeningTitleOffset(file.content)), [afterTitle, file.content]);
@@ -209,7 +218,7 @@ export function Markdown({
   // showcase frames through contexts, so neither a theme change nor a showcase frame's new URL remounts them
   const components = useMemo<Components>(() => {
     const heading = (level: _HeadingLevel, props: ComponentProps<'h1'>): ReactNode => (
-      <MarkdownHeading level={level} file={routeFile} className={styles.heading} linkClassName={styles.headingLink} {...props} />
+      <MarkdownHeading level={level} file={routeFile} className={styles.heading} linkClassName={headingLinkClassName} {...props} />
     );
     return {
       a: ({ node, href, children }) => (
@@ -277,7 +286,7 @@ export function Markdown({
     styles.iconLink,
     styles.unresolved,
     styles.heading,
-    styles.headingLink,
+    headingLinkClassName,
     titleOffset,
     afterTitle,
   ]);

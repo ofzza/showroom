@@ -8,6 +8,7 @@ import { getStackAdapterNames } from '../adapters/stack/index.js';
 import type { ShowcaseViewName } from '../host/index.js';
 import { checkOverlaySetting, checkShowcaseViews } from '../markdown/index.js';
 import { NAVIGATION_URL_SCHEMES, isAllowedNavigationUrl, isNavigationGlob, isNavigationUrl } from '../navigation/index.js';
+import { isMediaLength } from '../styling/index.js';
 import { TARGET_KEYS, checkTargetQueries } from '../targets/index.js';
 
 // #region Configuration
@@ -93,6 +94,11 @@ export interface StylingConfiguration {
    * The content's maximum width, a CSS length, `960px` by default, or `none` for no maximum; the layout is at most the Navigation's width plus it
    */
   contentMaxWidth?: string;
+  /**
+   * The content's minimum width beside the inline Navigation, a positive number followed by `px`, `em` or `rem`; the Narrow layout's breakpoint is
+   * derived from it, the Navigation's width and the layout's spacing (where the Navigation's width is such a length too), else it is `768px`
+   */
+  contentMinWidth?: string;
   /**
    * The showroom's brand colour: a hex colour (`#rgb` or `#rrggbb`), from which a 16-shade palette is generated (the colour as its shade 80), or the
    * 16 shades themselves, by their keys `10` to `160`, each a hex colour; one value builds both the light and the dark theme
@@ -393,7 +399,15 @@ function _checkTargets(targets: Record<string, unknown>): string[] {
 /**
  * Keys `styling` may hold
  */
-const _STYLING_KEYS: readonly (keyof StylingConfiguration)[] = ['navigationWidth', 'contentMaxWidth', 'accentColor', 'logo', 'favicon', 'defaultTheme'];
+const _STYLING_KEYS: readonly (keyof StylingConfiguration)[] = [
+  'navigationWidth',
+  'contentMaxWidth',
+  'contentMinWidth',
+  'accentColor',
+  'logo',
+  'favicon',
+  'defaultTheme',
+];
 
 /**
  * Keys of the 16 shades of a brand palette, `10` to `160`
@@ -441,6 +455,9 @@ function _checkStyling(styling: Record<string, unknown>): string[] {
       case 'navigationWidth':
       case 'contentMaxWidth':
         if (!_isLooseCssLength(value)) problem(key, 'a CSS length: a non-empty string without ";", "{", "}", "\\", "url(" or a line break');
+        break;
+      case 'contentMinWidth':
+        if (!isMediaLength(value)) problem(key, 'a positive number followed by "px", "em" or "rem" (e.g. "400px")');
         break;
       case 'accentColor':
         if (_isObject(value)) {

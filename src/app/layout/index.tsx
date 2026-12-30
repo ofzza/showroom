@@ -1,9 +1,9 @@
 /**
  * The showroom's layout: a header with the project's name and version and the theme toggle, the navigation, and the page. On a wide viewport the
- * navigation is an inline drawer that stays in view; on a narrow one, an overlay drawer opened by the header's menu button.
+ * navigation is an inline drawer that stays in view; in the Narrow layout, an overlay drawer opened by the header's menu button.
  */
 
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Badge,
   Button,
@@ -17,6 +17,7 @@ import {
   makeStyles,
   mergeClasses,
   tokens,
+  type GriffelStyle,
 } from '@fluentui/react-components';
 import { ChevronDown16Regular, ChevronRight16Regular, Dismiss24Regular, Document16Regular, Navigation24Regular, Open16Regular } from '@fluentui/react-icons';
 import type { ProjectInformation } from '../../host/index.js';
@@ -28,10 +29,73 @@ import type { ThemeName } from '../theme/index.js';
 // #region Styles
 
 /**
- * Media query matching a narrow (phone) viewport, below the showroom's breakpoint of 768 px: every style that differs on one uses it, so the layout
- * switches through CSS alone, and server-side rendering and the first paint agree
+ * Media query matching a viewport of the Narrow layout, below the showroom's default breakpoint of 768 px, used where the breakpoint isn't derived
+ * (see getNarrowViewport()); every style that differs in the Narrow layout uses the media query in force, so the layout switches through CSS alone,
+ * and server-side rendering and the first paint agree
  */
 export const NARROW_VIEWPORT = '@media (max-width: 767.98px)';
+
+/**
+ * Gets the media query matching a viewport of the Narrow layout (D1323 in PLAN-P45-narrow-breakpoint.md): below the derived breakpoint, in the form
+ * `NARROW_VIEWPORT` has, else `NARROW_VIEWPORT` itself
+ * @param breakpoint The derived breakpoint (`ShownStyling.narrowBreakpoint`), if any
+ * @returns The media query
+ */
+export function getNarrowViewport(breakpoint?: string): string {
+  return breakpoint === undefined ? NARROW_VIEWPORT : `@media (max-width: calc(${breakpoint} - 0.02px))`;
+}
+
+/**
+ * The media query of the Narrow layout in force, which the hooks of createNarrowStyles() read; `NARROW_VIEWPORT` unless the showroom provides the
+ * derived one
+ */
+export const NarrowViewportContext = createContext(NARROW_VIEWPORT);
+
+/**
+ * Prepares the style sets of createNarrowStyles(), one function each, called with a media query
+ */
+const _narrowStyleSets: ((query: string) => void)[] = [];
+
+/**
+ * The media queries a hook of createNarrowStyles() found unprepared already, so each is warned about once
+ */
+const _warnedQueries = new Set<string>();
+
+/**
+ * Creates a set of styles that differ in the Narrow layout (D1319 in PLAN-P45-narrow-breakpoint.md), made with `makeStyles()` once per media query
+ * by prepareNarrowStyles(), outside any component, as Griffel refuses `makeStyles()` while rendering; `NARROW_VIEWPORT`'s is made at once. Call it
+ * at module level, and merge its classes over the base styles' with `mergeClasses()`
+ * @param build Gets the styles from the media query in force, each style keying its rules by it
+ * @returns A hook giving the classes of the media query in force (`NarrowViewportContext`); of `NARROW_VIEWPORT`, with one `console.warn`, where
+ * that query wasn't prepared
+ */
+export function createNarrowStyles<TSlots extends string>(build: (query: string) => Record<TSlots, GriffelStyle>): () => Record<TSlots, string> {
+  const hooks = new Map<string, () => Record<TSlots, string>>();
+  const prepare = (query: string): void => {
+    if (!hooks.has(query)) hooks.set(query, makeStyles(build(query)));
+  };
+  prepare(NARROW_VIEWPORT);
+  _narrowStyleSets.push(prepare);
+  return function useNarrowStyles(): Record<TSlots, string> {
+    const query = useContext(NarrowViewportContext);
+    const classes = hooks.get(query);
+    if (classes) return classes();
+    if (!_warnedQueries.has(query)) {
+      _warnedQueries.add(query);
+      console.warn(`The Narrow layout's media query "${query}" wasn't prepared; the default breakpoint applies`);
+    }
+    return hooks.get(NARROW_VIEWPORT)!();
+  };
+}
+
+/**
+ * Prepares every set of styles that differ in the Narrow layout for a media query (see createNarrowStyles()); call it outside any component, before
+ * rendering with that query, as `mount()` does
+ * @param query The media query (see getNarrowViewport())
+ */
+export function prepareNarrowStyles(query: string): void {
+  for (const prepare of _narrowStyleSets) prepare(query);
+}
 
 /**
  * The content's maximum width, in pixels
@@ -149,9 +213,8 @@ const _useStyles = makeStyles({
     alignItems: 'center',
     gap: tokens.spacingHorizontalM,
     padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalL}`,
-    [NARROW_VIEWPORT]: { gap: tokens.spacingHorizontalS, padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}` },
   },
-  menu: { display: 'none', [NARROW_VIEWPORT]: { display: 'inline-flex' } },
+  menu: { display: 'none' },
   // A link to the home page, in the header's text colour, on one line, cut off with an ellipsis when the header is too narrow for it (the full name
   // is the element's tooltip)
   name: {
@@ -170,16 +233,12 @@ const _useStyles = makeStyles({
   logo: { height: tokens.lineHeightBase500, width: 'auto', verticalAlign: 'top', marginRight: tokens.spacingHorizontalS },
   version: { flexShrink: 0 },
   toggle: { marginLeft: 'auto' },
-  // On a narrow viewport, only the switch shows, leaving the header to the project's name; screen readers still get the label
-  toggleLabel: {
-    whiteSpace: 'nowrap',
-    [NARROW_VIEWPORT]: { position: 'absolute', width: '1px', height: '1px', padding: '0', margin: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' },
-  },
+  toggleLabel: { whiteSpace: 'nowrap' },
   // The navigation and the content, centered together
   body: { display: 'flex', flexGrow: 1, minHeight: '0', width: '100%', maxWidth: _LAYOUT_MAX_WIDTH, margin: '0 auto' },
   // Stretched to the page's height, but at most the viewport's (FluentUI's own cap is `100vh`), and kept in view while the page scrolls; never
   // shrunk below the Navigation's width (D1259 in SPEC-S24-styling.md) when the content is wide, as the content gives up the room instead
-  drawer: { position: 'sticky', top: '0', maxHeight: '100dvh', width: _NAVIGATION_WIDTH, flexShrink: 0, [NARROW_VIEWPORT]: { display: 'none' } },
+  drawer: { position: 'sticky', top: '0', maxHeight: '100dvh', width: _NAVIGATION_WIDTH, flexShrink: 0 },
   // The overlay drawer, as wide as the Navigation; FluentUI keeps it within the viewport (its `max-width: 100vw`)
   overlayDrawer: { width: _NAVIGATION_WIDTH },
   navigation: { listStyleType: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
@@ -221,9 +280,22 @@ const _useStyles = makeStyles({
     minWidth: '0',
     padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
     maxWidth: _CONTENT_MAX_WIDTH,
-    [NARROW_VIEWPORT]: { padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalM}` },
   },
 });
+
+/**
+ * Styles of the layout that differ in the Narrow layout, merged over the base ones
+ */
+const _useNarrowStyles = createNarrowStyles((narrow) => ({
+  headerContent: { [narrow]: { gap: tokens.spacingHorizontalS, padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}` } },
+  menu: { [narrow]: { display: 'inline-flex' } },
+  // In the Narrow layout, only the switch shows, leaving the header to the project's name; screen readers still get the label
+  toggleLabel: {
+    [narrow]: { position: 'absolute', width: '1px', height: '1px', padding: '0', margin: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' },
+  },
+  drawer: { [narrow]: { display: 'none' } },
+  main: { [narrow]: { padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalM}` } },
+}));
 
 // #endregion
 
@@ -430,6 +502,7 @@ export interface LayoutProps {
  */
 export function Layout({ project, navigation, current, anchor, theme, styling, onThemeChange, children }: LayoutProps): ReactNode {
   const styles = _useStyles();
+  const narrow = _useNarrowStyles();
   const style = getLayoutStyle(styling);
   const logo = styling?.logo?.[theme];
   const currentItem = getCurrentItemHref(navigation, current, anchor);
@@ -440,9 +513,9 @@ export function Layout({ project, navigation, current, anchor, theme, styling, o
   return (
     <div className={styles.root} style={style}>
       <header className={styles.header}>
-        <div className={styles.headerContent}>
+        <div className={mergeClasses(styles.headerContent, narrow.headerContent)}>
           <Button
-            className={styles.menu}
+            className={mergeClasses(styles.menu, narrow.menu)}
             appearance="subtle"
             icon={<Navigation24Regular />}
             aria-label="Open the navigation"
@@ -460,14 +533,14 @@ export function Layout({ project, navigation, current, anchor, theme, styling, o
           ) : null}
           <Switch
             className={styles.toggle}
-            label={{ children: 'Dark theme', className: styles.toggleLabel }}
+            label={{ children: 'Dark theme', className: mergeClasses(styles.toggleLabel, narrow.toggleLabel) }}
             checked={theme === 'dark'}
             onChange={(_event, data) => onThemeChange(data.checked ? 'dark' : 'light')}
           />
         </div>
       </header>
       <div className={styles.body}>
-        <InlineDrawer open separator size="small" className={styles.drawer}>
+        <InlineDrawer open separator size="small" className={mergeClasses(styles.drawer, narrow.drawer)}>
           <DrawerBody>
             <_Navigation navigation={navigation} current={currentItem} />
           </DrawerBody>
@@ -485,7 +558,7 @@ export function Layout({ project, navigation, current, anchor, theme, styling, o
             <_Navigation navigation={navigation} current={currentItem} onNavigate={() => setMenuOpen(false)} />
           </DrawerBody>
         </OverlayDrawer>
-        <main className={styles.main}>{children}</main>
+        <main className={mergeClasses(styles.main, narrow.main)}>{children}</main>
       </div>
     </div>
   );

@@ -2,7 +2,7 @@
 
 ## Next session: start here
 
-- **Now (2026-12-30):** specification stage: _`S26`_ Narrow breakpoint ([SPEC-S26-narrow-breakpoint.md](./SPEC-S26-narrow-breakpoint.md)) drafted, _`D1310`_–_`D1314`_ from the user's answers, then changed at its checkpoint by _`D1315`_–_`D1318`_ (`styling.contentMinWidth`, a number with `px`, `em` or `rem`; the breakpoint derived as `navigationWidth` + `contentMinWidth` + the layout's spacing where `navigationWidth` is one too, else `768px`; no explicit breakpoint key), the Glossary's "Narrow layout" added to `CONTRIBUTE.md`, _`O166`_, _`O167`_ and _`K39`_ (generating Griffel's media queries from configuration) for planning. _`S26`_ approved and committed 2026-12-30. _`P45`_ ([PLAN-P45-narrow-breakpoint.md](./PLAN-P45-narrow-breakpoint.md)) drafted 2026-12-30 with _`D1319`_–_`D1325`_, after the _`K39`_ spike (`./.workflow/.temp/spike-narrow-breakpoint/`). _`P45`_ approved and committed 2026-12-30. **Next:** implement _`P45`_, step 1 (`src/styling/`).
+- **Now (2026-12-30):** specification stage: _`S26`_ Narrow breakpoint ([SPEC-S26-narrow-breakpoint.md](./SPEC-S26-narrow-breakpoint.md)) drafted, _`D1310`_–_`D1314`_ from the user's answers, then changed at its checkpoint by _`D1315`_–_`D1318`_ (`styling.contentMinWidth`, a number with `px`, `em` or `rem`; the breakpoint derived as `navigationWidth` + `contentMinWidth` + the layout's spacing where `navigationWidth` is one too, else `768px`; no explicit breakpoint key), the Glossary's "Narrow layout" added to `CONTRIBUTE.md`, _`O166`_, _`O167`_ and _`K39`_ (generating Griffel's media queries from configuration) for planning. _`S26`_ approved and committed 2026-12-30. _`P45`_ ([PLAN-P45-narrow-breakpoint.md](./PLAN-P45-narrow-breakpoint.md)) drafted 2026-12-30 with _`D1319`_–_`D1325`_, after the _`K39`_ spike (`./.workflow/.temp/spike-narrow-breakpoint/`). _`P45`_ approved and committed 2026-12-30; implemented, browser-checked, approved and committed 2026-12-30 (not pushed). **Next:** nothing planned; `./.workflow/.temp/spike-narrow-breakpoint/` and `p45-ci/` can be deleted once the user confirms.
 - **Before (2026-12-29):** fast path: the inline Navigation drawer never shrinks (`flex-shrink: 0`), released as 0.1.0-beta.7 with the build workers' shared abort flag.
 - **Current (2026-12-29):** implementation stage: _`S25`_ Embedded pages ([SPEC-S25-embedded-pages.md](./SPEC-S25-embedded-pages.md)) drafted, _`D1276`_–_`D1290`_ from the user's answers (its open choices _`O165`_ resolved), the Glossary's "Embedded page" added to `CONTRIBUTE.md`; _`S25`_ approved and committed 2026-12-29; _`P44`_ ([PLAN-P44-embedded-pages.md](./PLAN-P44-embedded-pages.md)) drafted with _`D1291`_–_`D1309`_ (the review's fixes and answer among them), _`S25`_ revised (_`R89`_, _`R90`_); both approved and committed 2026-12-29; _`P44`_ implemented, browser-checked, approved and committed 2026-12-29, and released as 0.1.0-beta.6 (pushed, `master` fast-forwarded, published to npm under `beta` and `latest`). **Next:** nothing planned.
 - **Before (2026-12-28):** _`S24`_ Styling ([SPEC-S24-styling.md](./SPEC-S24-styling.md)) and _`P43`_ ([PLAN-P43-styling.md](./PLAN-P43-styling.md)) approved and committed 2026-12-28; _`P43`_ implemented, browser-checked, approved and committed 2026-12-28, and released as 0.1.0-beta.5 (pushed, `master` fast-forwarded, published to npm under `beta` and `latest`). **Next:** nothing planned.
@@ -20,12 +20,13 @@
 
 ## Waiting on me
 
+- Deleting `./.workflow/.temp/spike-narrow-breakpoint/` (its conclusions are in _`P45`_'s evidence) and `./.workflow/.temp/p45-ci/` (CI and `serve` logs).
 - `./.workflow/.temp/select-picker/` (blox's report, the reproduction host, the spikes' NOTES.md, screenshots, `ci-p33.log`, an AGENTS.md backup); ask before deleting it.
 - `./.workflow/.temp/o147-spike/VITE-ISSUE.md`: the drafted Vite bug report, for the user to review and file (or not); the spike folder holds its reproduction and runs; ask before deleting it.
 
 ## Running
 
-- Nothing. The dogfooding `serve` is stopped (Claude Code stopped it for low memory on 2026-12-28).
+- The dogfooding `serve` on port 5399 (`node dist/cli/bin.js serve --trust --port 5399`, started 2026-12-30, log in `./.workflow/.temp/p45-ci/serve.log`).
 
 ## History
 
@@ -634,3 +635,4 @@
 - 2026-12-30: _`S26`_ Narrow breakpoint drafted (_`D1310`_–_`D1314`_), changed at its checkpoint (the user: "I'm changing mind. I stead, lets specify content minimal width (we already specify max) and derive breakpoint if possible. If not default to 768px") to `styling.contentMinWidth` and a derived breakpoint (_`D1315`_–_`D1318`_), and approved (option chosen: "Approve and commit (Rec.)"); the Glossary's "Narrow layout" added.
 - 2026-12-30: _`K39`_ spike (`./.workflow/.temp/spike-narrow-breakpoint/`): `makeStyles()` throws inside a component in development; made before rendering, once per media query, it renders on the server and applies in Chromium (written into _`P45`_'s evidence).
 - 2026-12-30: _`P45`_ Narrow breakpoint drafted (_`D1319`_–_`D1325`_; _`O166`_, _`O167`_, _`K39`_ resolved) and approved (option chosen: "Approve and commit (Rec.)").
+- 2026-12-30: _`P45`_ Narrow breakpoint implemented (`npm run ci` green; the user's browser check), approved (option chosen: "Approve and commit (Rec.)").

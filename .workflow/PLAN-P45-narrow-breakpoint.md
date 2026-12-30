@@ -1,6 +1,6 @@
 # _`P45`_ Narrow breakpoint
 
-approved 2026-12-30 (option chosen: "Approve and commit (Rec.)")
+approved 2026-12-30 (option chosen: "Approve and commit (Rec.)"); implemented 2026-12-30 (option chosen: "Approve and commit (Rec.)"); step 3 tested on scratch copies of `styling`, leaving the fixture unchanged (its `navigationWidth` uses `calc()`, so a `contentMinWidth` there would warn); `getMediaLengthUnit()` added for _`D1322`_'s same-unit comparison
 
 Implements _`S26`_ (SPEC-S26-narrow-breakpoint.md): `styling.contentMinWidth`, and the Narrow layout's breakpoint derived from it, `navigationWidth` and the layout's spacing, else `768px`. Takes _`O166`_, _`O167`_ (SPEC-S26-narrow-breakpoint.md) and pitfall _`K39`_ (SPEC-pitfalls.md) as its open points. One segment.
 

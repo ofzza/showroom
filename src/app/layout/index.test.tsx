@@ -16,9 +16,15 @@ import {
   LAYOUT_MAX_WIDTH_PROPERTY,
   Layout,
   NAVIGATION_WIDTH,
+  NARROW_VIEWPORT,
   NAVIGATION_WIDTH_PROPERTY,
+  NarrowViewportContext,
+  createNarrowStyles,
   getLayoutStyle,
+  getNarrowViewport,
+  prepareNarrowStyles,
 } from './index.js';
+import { DEFAULT_NAVIGATION_WIDTH, LAYOUT_SPACING } from '../../styling/index.js';
 
 /**
  * The default navigation's items, as getNavigationItems() gives them
@@ -332,6 +338,90 @@ describe('app/layout', () => {
       );
       expect(_renderStyled({ logo }, 'dark').html).toMatch(/<img [^>]*src="files\/dark.svg\?hash=2" alt="" data-showroom-logo="dark"\/>p<\/a>/);
       expect(_renderStyled().html).not.toContain('<img');
+    });
+  });
+  describe('Narrow layout', () => {
+    // The Narrow layout's styles made per media query before rendering (D1319, D1323 in PLAN-P45-narrow-breakpoint.md): rendered on the server with
+    // the default media query and with a derived one (prepared first, provided by the context), the CSS Griffel's server renderer collects read for
+    // each; and the derivation's constants kept equal to the layout's (D1320).
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /**
+     * Renders the layout to HTML on the server with a media query of the Narrow layout, collecting the CSS Griffel's styles give
+     * @param query The media query provided, if any (the default otherwise)
+     * @returns The rendered HTML and the collected CSS
+     */
+    function _renderNarrow(query?: string): { html: string; css: string } {
+      const renderer = createDOMRenderer();
+      const layout = (
+        <Layout project={{ name: 'p' }} navigation={_NAVIGATION} theme="light" onThemeChange={() => undefined}>
+          <p>The page</p>
+        </Layout>
+      );
+      const html = renderToString(
+        <RendererProvider renderer={renderer}>
+          <SSRProvider>
+            <FluentProvider theme={webLightTheme}>
+              {query === undefined ? layout : <NarrowViewportContext.Provider value={query}>{layout}</NarrowViewportContext.Provider>}
+            </FluentProvider>
+          </SSRProvider>
+        </RendererProvider>,
+      ).replaceAll('<!-- -->', '');
+      return { html, css: renderToString(<>{renderToStyleElements(renderer)}</>) };
+    }
+
+    it("Gets the Narrow layout's media query from the derived breakpoint, else the default", () => {
+      expect(NARROW_VIEWPORT).toBe('@media (max-width: 767.98px)');
+      expect(getNarrowViewport()).toBe(NARROW_VIEWPORT);
+      expect(getNarrowViewport('calc(320px + 400px + 48px)')).toBe('@media (max-width: calc(calc(320px + 400px + 48px) - 0.02px))');
+    });
+
+    it("Switches the layout's styles at the default breakpoint", () => {
+      const { css } = _renderNarrow();
+      expect(css).toContain('@media (max-width: 767.98px){');
+      expect(css).toMatch(/@media \(max-width: 767\.98px\)\{\.[\w-]+\{display:inline-flex;\}/);
+      expect(css).toMatch(/@media \(max-width: 767\.98px\)\{\.[\w-]+\{display:none;\}/);
+    });
+
+    it("Switches the layout's styles at a derived breakpoint, prepared before rendering, with the same classes on each render", () => {
+      const query = getNarrowViewport('calc(20rem + 30em + 48px)');
+      prepareNarrowStyles(query);
+      const first = _renderNarrow(query);
+      expect(first.css).toContain('@media (max-width: calc(calc(20rem + 30em + 48px) - 0.02px)){');
+      expect(first.css).toMatch(/calc\(20rem \+ 30em \+ 48px\) - 0\.02px\)\)\{\.[\w-]+\{display:inline-flex;\}/);
+      // Only the derived breakpoint's rules: the layout's styles never switch at 768 px too
+      expect(first.css).not.toContain('767.98px');
+      expect(_renderNarrow(query)).toEqual(first);
+      expect(_renderNarrow().html).not.toEqual(first.html);
+    });
+
+    it("Takes the default breakpoint's classes for a media query not prepared, warning once", () => {
+      // makeStyles() can't be called while rendering (D1319), so a query mount() didn't prepare can't get styles of its own
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const query = getNarrowViewport('calc(1px + 2px + 48px)');
+      expect(_renderNarrow(query)).toEqual(_renderNarrow());
+      _renderNarrow(query);
+      expect(warn.mock.calls).toEqual([[`The Narrow layout's media query "${query}" wasn't prepared; the default breakpoint applies`]]);
+    });
+
+    it('Prepares a style set created later for the queries prepared before it, and each query once', () => {
+      const build = vi.fn((narrow: string) => ({ slot: { [narrow]: { color: 'red' } } }));
+      const useSet = createNarrowStyles(build);
+      expect(build.mock.calls).toEqual([[NARROW_VIEWPORT]]);
+      prepareNarrowStyles('@media (max-width: 100px)');
+      prepareNarrowStyles('@media (max-width: 100px)');
+      expect(build.mock.calls).toEqual([[NARROW_VIEWPORT], ['@media (max-width: 100px)']]);
+      expect(typeof useSet).toBe('function');
+    });
+
+    it("Keeps the derivation's constants equal to the layout's", () => {
+      // The breakpoint counts the content's padding on each side (D1317 in SPEC-S26-narrow-breakpoint.md); a change to it must change LAYOUT_SPACING
+      expect(DEFAULT_NAVIGATION_WIDTH).toBe(`${NAVIGATION_WIDTH}px`);
+      expect(LAYOUT_SPACING).toBe(`${2 * parseFloat(webLightTheme.spacingHorizontalXXL)}px`);
+      expect(_renderNarrow().css).toMatch(/\{padding[\w-]*:[^;}]*var\(--spacingHorizontalXXL\)/);
     });
   });
 });

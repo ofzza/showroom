@@ -265,6 +265,15 @@ export interface ShownStyling {
    */
   contentMaxWidth?: string;
   /**
+   * The content's minimum width beside the inline Navigation, as configured
+   */
+  contentMinWidth?: string;
+  /**
+   * The Narrow layout's breakpoint derived from the widths (`calc(<navigationWidth> + <contentMinWidth> + <the layout's spacing>)`), left out where
+   * it isn't derived (the default, 768 px, applies)
+   */
+  narrowBreakpoint?: string;
+  /**
    * The accent colour: a hex colour, or the 16 shades of a brand palette by their keys `10` to `160`
    */
   accentColor?: string | Record<string, string>;

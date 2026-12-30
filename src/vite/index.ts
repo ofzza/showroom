@@ -16,6 +16,7 @@ import type { CheckIssue } from '../cli/check/index.js';
 import type { HostInformation, LinkedFile, Showcase, ShowcaseView } from '../host/index.js';
 import { LINKED_FILES_FOLDER, getLanguage, getLinkedFileUrl } from '../linked-files/index.js';
 import { getRelativePath, getShowcaseSources, isSourceView } from '../markdown/index.js';
+import { getNarrowBreakpoint } from '../styling/index.js';
 import type { ShownHostInformation, ShownIssue, ShownStyling, ShownTab, ShownTabSource } from '../app/host/index.js';
 import type { StylingConfiguration } from '../configuration/index.js';
 import {
@@ -181,7 +182,8 @@ export function getShownHostInformation(
 
 /**
  * Gets the shown styling (D1268 in PLAN-P43-styling.md): the configured styling, its logo's and favicon's paths as linked files' URLs, each with its
- * content's hash where it has one; the favicon the logo's light image where only a logo is configured
+ * content's hash where it has one; the favicon the logo's light image where only a logo is configured; and the Narrow layout's breakpoint where
+ * it is derived (D1323 in PLAN-P45-narrow-breakpoint.md)
  * @param styling The host information's styling, its images' paths resolved from the root
  * @param hashes The hashes of the linked files, by path (see getTabFileHashes())
  * @returns The shown styling, a key not configured left out
@@ -195,7 +197,8 @@ export function getShownStyling(styling: StylingConfiguration, hashes: ReadonlyM
   const logos =
     logo === undefined ? undefined : typeof logo === 'string' ? { light: url(logo), dark: url(logo) } : { light: url(logo.light), dark: url(logo.dark) };
   const icon = favicon !== undefined ? url(favicon) : logos?.light;
-  return { ...rest, ...(logos ? { logo: logos } : {}), ...(icon ? { favicon: icon } : {}) };
+  const narrowBreakpoint = getNarrowBreakpoint(styling);
+  return { ...rest, ...(logos ? { logo: logos } : {}), ...(icon ? { favicon: icon } : {}), ...(narrowBreakpoint ? { narrowBreakpoint } : {}) };
 }
 
 /**

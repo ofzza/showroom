@@ -594,6 +594,19 @@ describe('vite', () => {
       expect(getShownStyling({ logo: 'a.svg', favicon: 'b.ico' })).toEqual({ logo: { light: 'files/a.svg', dark: 'files/a.svg' }, favicon: 'files/b.ico' });
       expect(getShownStyling({ defaultTheme: 'light' })).toEqual({ defaultTheme: 'light' });
     });
+
+    it("Carries the Narrow layout's breakpoint where it is derived only", () => {
+      expect(getShownStyling({ contentMinWidth: '400px' })).toEqual({ contentMinWidth: '400px', narrowBreakpoint: 'calc(320px + 400px + 48px)' });
+      expect(getShownStyling({ navigationWidth: '20rem', contentMinWidth: '30em' })).toEqual({
+        navigationWidth: '20rem',
+        contentMinWidth: '30em',
+        narrowBreakpoint: 'calc(20rem + 30em + 48px)',
+      });
+      expect(getShownStyling({ navigationWidth: 'calc(18rem + 2vw)', contentMinWidth: '400px' })).toEqual({
+        navigationWidth: 'calc(18rem + 2vw)',
+        contentMinWidth: '400px',
+      });
+    });
   });
 
   describe("Copying the showcase frames' files into the build", () => {

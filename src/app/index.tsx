@@ -11,7 +11,7 @@ import type { ShownHostInformation, ShownShowcaseUpdate } from './host/index.js'
 import { applyShowcaseUpdates, getRootReadme } from './host/index.js';
 import { TrustedContext } from './code-pane/index.js';
 import { IssuesBar, type RunInProgress } from './issues/index.js';
-import { Layout } from './layout/index.js';
+import { Layout, NarrowViewportContext, getNarrowViewport, prepareNarrowStyles } from './layout/index.js';
 import { getNavigationItems } from './navigation/index.js';
 import { DocumentationPage, HomePage, NotFoundPage } from './pages/index.js';
 import { formatRoute, parseRoute, resolveRoute, scrollToAnchor, useHash } from './routing/index.js';
@@ -127,18 +127,20 @@ export function App({ data, issues = _NO_ISSUES, running, route, theme: initialT
     <FluentProvider theme={getTheme(theme, data.styling?.accentColor)}>
       <ThemeContext.Provider value={theme}>
         <TrustedContext.Provider value={data.trusted}>
-          <Layout
-            project={data.project}
-            navigation={navigation}
-            current={current}
-            anchor={anchor}
-            theme={theme}
-            styling={data.styling}
-            onThemeChange={onThemeChange}
-          >
-            <IssuesBar issues={issues} running={running} />
-            {page}
-          </Layout>
+          <NarrowViewportContext.Provider value={getNarrowViewport(data.styling?.narrowBreakpoint)}>
+            <Layout
+              project={data.project}
+              navigation={navigation}
+              current={current}
+              anchor={anchor}
+              theme={theme}
+              styling={data.styling}
+              onThemeChange={onThemeChange}
+            >
+              <IssuesBar issues={issues} running={running} />
+              {page}
+            </Layout>
+          </NarrowViewportContext.Provider>
         </TrustedContext.Provider>
       </ThemeContext.Provider>
     </FluentProvider>
@@ -261,6 +263,9 @@ export function applyUpdate<TState extends MountedState>(state: TState, update: 
 export function mount(element: Element, data: ShownHostInformation, issues: CheckIssue[] = [], running?: RunInProgress): (update: ShowroomUpdate) => void {
   // The configured favicon, else the logo's; a change of either reloads the page (D1268, D1271 in PLAN-P43-styling.md)
   applyFavicon(document, data.styling?.favicon);
+  // The Narrow layout's styles for the derived breakpoint, made before rendering, as Griffel refuses makeStyles() while rendering (D1319 in
+  // PLAN-P45-narrow-breakpoint.md); a change of the breakpoint reloads the page, as any styling change does
+  prepareNarrowStyles(getNarrowViewport(data.styling?.narrowBreakpoint));
   const store = createShowroomStore({ data, issues, ...(running ? { running } : {}) });
   createRoot(element).render(
     <StrictMode>

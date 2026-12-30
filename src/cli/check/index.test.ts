@@ -993,6 +993,59 @@ describe('cli/check', () => {
     });
   });
 
+  describe('Narrow breakpoint', () => {
+    // contentMinWidth's warnings (D1322 in PLAN-P45-narrow-breakpoint.md) on a scratch copy of the styling fixture, rewriting its showroom.json for
+    // each case: none where the breakpoint is derived, and where the widths aren't compared.
+
+    /**
+     * Checks a scratch copy of the styling fixture with a styling of its own
+     * @param styling The styling written into its showroom.json
+     * @returns The check's issues and the carried styling
+     */
+    async function _checkWith(styling: Record<string, string>) {
+      const host = await copyFixture('styling');
+      try {
+        await writeFile(join(host.path, 'showroom.json'), JSON.stringify({ stack: 'typescript', styling }));
+        const result = await check(host.path);
+        return { issues: result.issues, styling: result.host?.styling };
+      } finally {
+        await host.remove();
+      }
+    }
+
+    it("Carries the content's minimum width, with no warning where the breakpoint is derived", async () => {
+      expect(await _checkWith({ contentMinWidth: '400px' })).toEqual({ issues: [], styling: { contentMinWidth: '400px' } });
+      expect((await _checkWith({ navigationWidth: '20rem', contentMinWidth: '30em', contentMaxWidth: '60em' })).issues).toEqual([]);
+    });
+
+    it("Warns of a Navigation width a media query can't take", async () => {
+      expect((await _checkWith({ navigationWidth: 'calc(18rem + 2vw)', contentMinWidth: '400px' })).issues).toEqual([
+        {
+          severity: 'warning',
+          message:
+            '"styling": "contentMinWidth" can\'t be applied: "navigationWidth" "calc(18rem + 2vw)" is not a number followed by "px", "em" or "rem", so the Narrow layout\'s breakpoint stays 768px',
+          path: 'showroom.json',
+        },
+      ]);
+      // Without a content's minimum width, the Navigation's width is never judged
+      expect((await _checkWith({ navigationWidth: 'calc(18rem + 2vw)' })).issues).toEqual([]);
+    });
+
+    it("Warns of a content's minimum width larger than its maximum width in the same unit only", async () => {
+      expect((await _checkWith({ contentMinWidth: '70rem', contentMaxWidth: '60rem' })).issues).toEqual([
+        {
+          severity: 'warning',
+          message:
+            '"styling": "contentMinWidth" "70rem" is larger than "contentMaxWidth" "60rem": the content stays at most "60rem" wide, and the Navigation moves into the overlay drawer earlier than needed',
+          path: 'showroom.json',
+        },
+      ]);
+      for (const contentMaxWidth of ['700px', '70rem', 'none', 'calc(50rem + 10px)', '50em']) {
+        expect((await _checkWith({ contentMinWidth: '70rem', contentMaxWidth })).issues).toEqual([]);
+      }
+    });
+  });
+
   describe('Embedded pages', () => {
     // Embeds resolved and checked on the embeds fixture (a page embedding Markdown files, one with a showcase, a link, an image and an embed of its
     // own, a folder's README, and the home page embedding a non-Markdown file; a navigation listing an anchor into an embedded page, and a pattern

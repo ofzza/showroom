@@ -34,7 +34,15 @@ describe('configuration', () => {
         workers: 2,
         cache: false,
         targets: { js: 'defaults', css: ['chrome >= 120', 'firefox >= 121'] },
-        styling: { navigationWidth: '22rem', contentMaxWidth: 'none', accentColor: '#0f6cbd', logo: 'logo.svg', favicon: 'icon.png', defaultTheme: 'dark' },
+        styling: {
+          navigationWidth: '22rem',
+          contentMaxWidth: 'none',
+          contentMinWidth: '30rem',
+          accentColor: '#0f6cbd',
+          logo: 'logo.svg',
+          favicon: 'icon.png',
+          defaultTheme: 'dark',
+        },
       };
       expect(validateConfiguration(value)).toEqual({ configuration: value, errors: [] });
     });
@@ -211,6 +219,11 @@ describe('configuration', () => {
         { navigationWidth: 'calc(20rem + 2vw)', contentMaxWidth: 'min(80ch, 100%)' },
         { contentMaxWidth: 'none' },
         { contentMaxWidth: 'clamp(40rem, 70vw, 80rem)' },
+        { contentMinWidth: '400px' },
+        { contentMinWidth: '30em', navigationWidth: '20rem' },
+        { contentMinWidth: '.5rem' },
+        // A Navigation width a media query can't take is no error: check warns, and the breakpoint stays 768 px (D1316 in SPEC-S26-narrow-breakpoint.md)
+        { contentMinWidth: '25rem', navigationWidth: 'calc(10rem + 2vw)' },
         { accentColor: '#abc' },
         { accentColor: '#0F6CBD' },
         { accentColor: shades },
@@ -231,8 +244,8 @@ describe('configuration', () => {
       for (const styling of ['dark', [], null, 1]) expect(_errors(styling)).toEqual(['showroom.json: "styling" must be an object']);
       // The user's first names for the widths (D1259, D1260 in SPEC-S24-styling.md) are unknown keys
       expect(_errors({ menuWidth: '20rem', contentWidth: '60rem' })).toEqual([
-        'showroom.json: "styling": unknown key "menuWidth"; the keys are "navigationWidth", "contentMaxWidth", "accentColor", "logo", "favicon", "defaultTheme"',
-        'showroom.json: "styling": unknown key "contentWidth"; the keys are "navigationWidth", "contentMaxWidth", "accentColor", "logo", "favicon", "defaultTheme"',
+        'showroom.json: "styling": unknown key "menuWidth"; the keys are "navigationWidth", "contentMaxWidth", "contentMinWidth", "accentColor", "logo", "favicon", "defaultTheme"',
+        'showroom.json: "styling": unknown key "contentWidth"; the keys are "navigationWidth", "contentMaxWidth", "contentMinWidth", "accentColor", "logo", "favicon", "defaultTheme"',
       ]);
     });
 
@@ -241,6 +254,14 @@ describe('configuration', () => {
         expect(_errors({ navigationWidth: width, contentMaxWidth: width })).toEqual([
           'showroom.json: "styling": "navigationWidth" must be a CSS length: a non-empty string without ";", "{", "}", "\\", "url(" or a line break',
           'showroom.json: "styling": "contentMaxWidth" must be a CSS length: a non-empty string without ";", "{", "}", "\\", "url(" or a line break',
+        ]);
+      }
+    });
+
+    it("Rejects a content's minimum width that is no positive number followed by px, em or rem", () => {
+      for (const contentMinWidth of ['', '400', '0px', '-1px', '40vw', '50%', 'calc(20rem + 10px)', '400 px', 'none', 400, null]) {
+        expect(_errors({ contentMinWidth })).toEqual([
+          'showroom.json: "styling": "contentMinWidth" must be a positive number followed by "px", "em" or "rem" (e.g. "400px")',
         ]);
       }
     });

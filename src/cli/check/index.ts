@@ -17,6 +17,7 @@ import {
   loadCustomShowcaseAdapters,
 } from '../../adapters/showcase/registry/index.js';
 import { getProjectSettings, getShowcaseProject, mergeProjectInformation, resolveStack } from '../../adapters/stack/resolve/index.js';
+import { DEFAULT_NARROW_BREAKPOINT, getMediaLengthUnit, isMediaLength } from '../../styling/index.js';
 import { readConfiguration, CONFIGURATION_FILE_NAME, type Configuration, type StylingConfiguration } from '../../configuration/index.js';
 import type {
   DocumentationEmbed,
@@ -365,6 +366,7 @@ export async function checkHost(root: string, options: CheckOptions, report: 'ch
   const wanted = new Set(excerpts.map(({ view }) => view.path));
   const checkedStyling = configuration.styling && (await _checkStyling(root, configuration.styling, documentation, outputFolder.relativePath, issues));
   const styling = checkedStyling?.styling;
+  if (styling) _checkNarrowBreakpoint(styling, issues);
   // The styling's images are linked files too (D1267 in PLAN-P43-styling.md): those that passed are collected with no link's warning, those that
   // failed are left out with theirs
   const linking: _IncludedFiles = {
@@ -878,6 +880,35 @@ async function _checkStyling(
     ...(favicon === undefined ? {} : { favicon: await check('favicon', favicon) }),
   };
   return { styling: resolved, passed: [...passed].filter((path) => !failed.has(path)), failed: [...failed] };
+}
+
+/**
+ * Checks what the styling's widths make of the Narrow layout's breakpoint (D1322 in PLAN-P45-narrow-breakpoint.md), each a warning at `showroom.json`:
+ * a content's minimum width with a Navigation width a media query can't take (the breakpoint stays the default), and a content's minimum width
+ * larger than its maximum width in the same unit (mixed units, `none` and any other maximum aren't compared)
+ * @param styling The configuration's styling
+ * @param issues Issues to add the warnings to
+ */
+function _checkNarrowBreakpoint(styling: StylingConfiguration, issues: CheckIssue[]): void {
+  const { navigationWidth, contentMinWidth, contentMaxWidth } = styling;
+  if (contentMinWidth === undefined) return;
+  const warn = (message: string): void => void issues.push({ severity: 'warning', message: `"styling": ${message}`, path: CONFIGURATION_FILE_NAME });
+  if (navigationWidth !== undefined && !isMediaLength(navigationWidth)) {
+    warn(
+      `"contentMinWidth" can't be applied: "navigationWidth" "${navigationWidth}" is not a number followed by "px", "em" or "rem", so the Narrow layout's breakpoint stays ${DEFAULT_NARROW_BREAKPOINT}px`,
+    );
+  }
+  const unit = getMediaLengthUnit(contentMinWidth);
+  if (
+    contentMaxWidth !== undefined &&
+    unit !== undefined &&
+    getMediaLengthUnit(contentMaxWidth) === unit &&
+    parseFloat(contentMinWidth) > parseFloat(contentMaxWidth)
+  ) {
+    warn(
+      `"contentMinWidth" "${contentMinWidth}" is larger than "contentMaxWidth" "${contentMaxWidth}": the content stays at most "${contentMaxWidth}" wide, and the Navigation moves into the overlay drawer earlier than needed`,
+    );
+  }
 }
 
 /**

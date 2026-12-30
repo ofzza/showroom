@@ -4,11 +4,12 @@
 
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { SSRProvider, webDarkTheme, webLightTheme } from '@fluentui/react-components';
+import { RendererProvider, SSRProvider, createDOMRenderer, renderToStyleElements, webDarkTheme, webLightTheme } from '@fluentui/react-components';
 import type { ThemeName } from './theme/index.js';
 import type { ShownShowcase, ShownTab } from './host/index.js';
 import { App, MountedShowroom, applyUpdate, createShowroomStore, mount, type MountedState, type ShownHostInformation } from './index.js';
 import { RUN_LINE } from './issues/index.js';
+import { getNarrowViewport, prepareNarrowStyles } from './layout/index.js';
 
 /**
  * Shown host information of a small host repository
@@ -119,6 +120,27 @@ describe('app', () => {
     };
     expect(_render('#/docs/guide.md', 'dark', data)).toMatch(/<iframe [^>]*src="showcases\/docs\/guide.md\/1\/index.html\?hash=0123abcd&amp;theme=dark"/);
     expect(_render(undefined, 'dark', data)).not.toContain('<iframe');
+  });
+
+  it("Switches to the Narrow layout at the styling's derived breakpoint", () => {
+    // App provides the media query of the shown styling's breakpoint (D1319, D1323 in PLAN-P45-narrow-breakpoint.md), which mount() prepares first
+    const css = (data: ShownHostInformation): string => {
+      const renderer = createDOMRenderer();
+      renderToString(
+        <RendererProvider renderer={renderer}>
+          <SSRProvider>
+            <App data={data} />
+          </SSRProvider>
+        </RendererProvider>,
+      );
+      return renderToString(<>{renderToStyleElements(renderer)}</>);
+    };
+    expect(css(_DATA)).toContain('@media (max-width: 767.98px){');
+    const narrowBreakpoint = 'calc(320px + 30rem + 48px)';
+    prepareNarrowStyles(getNarrowViewport(narrowBreakpoint));
+    const derived = css({ ..._DATA, styling: { contentMinWidth: '30rem', narrowBreakpoint } });
+    expect(derived).toContain('@media (max-width: calc(calc(320px + 30rem + 48px) - 0.02px)){');
+    expect(derived).not.toContain('767.98px');
   });
 
   it('Exports mount()', () => {

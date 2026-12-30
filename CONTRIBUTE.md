@@ -82,6 +82,7 @@ src/
     worker/             The build worker: building whole groups of showcases in a worker thread, posting each build result back
   build-cache/          The build cache: built-in showcase adapters' build results kept between runs in `showroom`'s cache folder, their key, lookups and pruning, removing a deleted host repository's, and `showroom cache clear`
   targets/              Targets: each showcase's browserslist config and showroom.json's `targets`, resolved per key by specificity with `showroom`'s own `browserslist`, and mapped to Vite's targets
+  styling/              The Narrow layout's breakpoint derived from `styling`'s widths: the lengths a media query takes, the layout's spacing (Node-free)
   processes/            Running the programs of recorded showcases under showroom's limits: resolving commands, the cleaned environment, the time limit, the output cap; `showroom`'s cache folder, the process identity run folders record, and the command line's clean-up
   host-copy/            The host copy, kept in step with the host repository, and the run session owning its run folder (its owner file, and its folders for Vite, the scratch folders and `serve`'s showcase frames); sweeping the run folders of commands no longer running
   frame/                The frame script and its postMessage contract with the showroom (browser code, Node-free)
@@ -107,7 +108,7 @@ src/
     showcases/          Placing showcase blocks and shown virtual files in rendered Markdown, their iframes (shown, or hidden), and the markdown and source views
       resize/           The resize grip under a showcase frame in a demo view: dragging, keys, its ARIA values
     pages/              The home, documentation and not-found pages
-    layout/             The header (the logo, if configured) and the navigation (inline, or an overlay on narrow viewports), centered at a maximum width
+    layout/             The header (the logo, if configured) and the navigation (inline, or an overlay in the Narrow layout), centered at a maximum width; the Narrow layout's styles per media query
 build/mermaid/          The shared Mermaid bundle's build: Mermaid bundled by Vite into dist/mermaid/, for showcase frames that draw diagrams (never compiled into dist/ itself)
 test/fixtures/          Fixture host repositories the tests run against
 test/.gitignore         What no fixture commits, one block per stack; a fixture's exceptions in a .gitignore of its own
@@ -117,7 +118,7 @@ examples/               README.md's own linked showcases' pages, and the showcas
 Every module lives in `src/`, as an `index.ts` + `index.test.ts` pair. `src/index.ts` re-exports the public ones: `src/host/`, `src/configuration/`, `src/adapters/stack/` (with its stack adapters), the `ShowcaseAdapter` interface and its types from `src/adapters/showcase/`, and `src/cli/` (`main()`) with `src/cli/check/` (`check()`). The rest is internal, and never re-exported:
 
 - the showroom's modules in `src/app/`, which are browser code;
-- `src/markdown/`, `src/navigation/`, `src/excerpts/`, `src/linked-files/`, `src/showcases/`, `src/build-cache/`, `src/targets/`, `src/frame/`, `src/vite/` and `src/testing/`;
+- `src/markdown/`, `src/navigation/`, `src/excerpts/`, `src/linked-files/`, `src/showcases/`, `src/build-cache/`, `src/targets/`, `src/styling/`, `src/frame/`, `src/vite/` and `src/testing/`;
 - the showcase adapter registry and the built-in showcase adapters;
 - the stack's resolution, `src/adapters/stack/resolve/`;
 - `src/cli/serve/`, `src/cli/build/` and `src/cli/check/internal/`, which only the command line uses.
@@ -206,7 +207,7 @@ The showroom (`src/app/`):
 - **Marks a showcase's state**: the status marks come from the showcase's checks and issues, and `runtime`'s from its console panel's state (the warnings and errors since the load, dropped lines included, and `ready`). The issue lines are marked in the code blocks of the views and the tabs (the gutter's line in the issue's colour, and a band across the line). A showcase that doesn't build shows a "Not built" placeholder in place of its showcase frame.
 - **Is styled** with Griffel's `makeStyles` and FluentUI tokens, so everything, highlighted code included, follows the light or dark theme.
 - **Follows `showroom.json`'s `styling`**, carried in the shown host information (its images as linked files' hashed URLs): the configured widths are CSS custom properties on the layout's root (and on the overlay drawer, which FluentUI renders in a portal outside it), which the layout's styles read with the defaults as their fallbacks, each first checked with `CSS.supports()`; the accent colour builds the FluentUI themes of a brand palette, generated in OKLCH from a hex colour (`getBrandPalette()`, `src/app/theme/`) or given whole; the logo is an image in the header, and `mount()` sets the favicon.
-- **Switches to narrow viewports** (below 768 px: the navigation in an overlay drawer, opened from the header) through CSS media queries alone (`NARROW_VIEWPORT`, `src/app/layout/`), so the page rendered on the server and the first paint agree.
+- **Switches to the Narrow layout** (below 768 px, or the breakpoint derived from `styling`'s `navigationWidth` and `contentMinWidth`, `src/styling/`, carried as `ShownStyling.narrowBreakpoint`: the navigation in an overlay drawer, opened from the header) through CSS media queries alone, so the page rendered on the server and the first paint agree. The styles that differ there are made per media query with `createNarrowStyles()` (`src/app/layout/`), as Griffel refuses `makeStyles()` while rendering: `mount()` prepares the derived query (`prepareNarrowStyles()`) before rendering, and `App` provides it through `NarrowViewportContext`.
 
 #### `showroom serve`
 
