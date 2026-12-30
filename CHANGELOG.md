@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-beta.8 (2026-12-30)
+
 ### Added
 
 - **The narrow layout's breakpoint**: `styling`'s new `contentMinWidth` (a number followed by `px`, `em` or `rem`) is the page's minimum width beside the navigation; the showroom switches to its narrow layout below the navigation's width plus it plus the page's padding (`48px`), instead of `768px`. The breakpoint stays `768px` without it, or with a `navigationWidth` a media query can't take, of which `check` warns, as of a `contentMinWidth` larger than `contentMaxWidth` in the same unit (see README.md › The narrow layout). `StylingConfiguration` has `contentMinWidth`.
