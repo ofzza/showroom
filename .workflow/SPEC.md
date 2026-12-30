@@ -297,6 +297,12 @@ approved 2026-12-29 (option chosen: "Approve and commit (Rec.)"); revised 2026-1
 
 [See Embedded pages](./SPEC-S25-embedded-pages.md)
 
+## _`S26`_ Narrow breakpoint
+
+approved 2026-12-30 (option chosen: "Approve and commit (Rec.)")
+
+[See Narrow breakpoint](./SPEC-S26-narrow-breakpoint.md)
+
 ## Pitfalls
 
 [See Pitfalls](./SPEC-pitfalls.md)
