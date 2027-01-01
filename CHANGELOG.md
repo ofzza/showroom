@@ -4,6 +4,8 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 ## Unreleased
 
+## 0.1.0-beta.9 (2027-01-01)
+
 ### Changed
 
 - The build cache takes about half the disk space, and half the writes: its entries store texts as UTF-8, where most showcases' bundles and source maps were stored as UTF-16 (on a host of 642 showcases, a development cache of 6.7 GB is now about 3.3 GB). Entries written by earlier versions are no longer used, and are pruned.
