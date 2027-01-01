@@ -33,6 +33,8 @@ import {
   getRecordingFailure,
   getShowcaseFrameDiskPath,
   getShowcaseFrameFolder,
+  getReusableFrameFiles,
+  getShowcaseFrameDigest,
   getShowcaseFrameHash,
   getShowcaseFrameUrl,
   getShownIssue,
@@ -112,6 +114,12 @@ describe('showcases', () => {
       expect(getShowcaseFrameHash([files[0], { path: 'a.png', content: '\x01\x02' }])).toBe(hash);
     });
 
+    it("Takes the hash from the digest's first 8 digits", () => {
+      const files = [{ path: 'index.html', content: '<p>x</p>' }];
+      expect(getShowcaseFrameDigest(files)).toMatch(/^[0-9a-f]{64}$/);
+      expect(getShowcaseFrameDigest(files).slice(0, 8)).toBe(getShowcaseFrameHash(files));
+    });
+
     it('Changes the hash with any path or content', () => {
       const hash = getShowcaseFrameHash([{ path: 'index.html', content: '<p>x</p>' }]);
       expect(getShowcaseFrameHash([{ path: 'index.html', content: '<p>y</p>' }])).not.toBe(hash);
@@ -167,6 +175,23 @@ describe('showcases', () => {
       scratch = await createScratchFolder();
       await writeFile(join(scratch.path, 'showcases'), '');
       await expect(keepFilesOnDisk(scratch.path, 'showcases/README.md/1', [{ path: 'index.html', content: '<p>x</p>' }])).rejects.toThrow();
+    });
+
+    it("Reuses a served frame's files only for the same folder and digest, all of its files on disk", () => {
+      // D1326, D1327 (.workflow/PLAN-P46-reused-frames.md)
+      const files = [
+        { path: 'index.html', disk: '/frames/run-a/showcases/README.md/1/index.html' },
+        { path: 'index.js', disk: '/frames/run-a/showcases/README.md/1/index.js' },
+      ];
+      const served = { folder: 'showcases/README.md/1', page: 'index.html', files, digest: 'a'.repeat(64), reads: [] };
+      expect(getReusableFrameFiles(served, 'showcases/README.md/1', 'a'.repeat(64))).toEqual(files);
+      expect(getReusableFrameFiles(served, 'showcases/README.md/1', 'b'.repeat(64))).toBeUndefined();
+      expect(getReusableFrameFiles(served, 'showcases/README.md/2', 'a'.repeat(64))).toBeUndefined();
+      expect(getReusableFrameFiles(undefined, 'showcases/README.md/1', 'a'.repeat(64))).toBeUndefined();
+      expect(getReusableFrameFiles({ ...served, digest: undefined }, 'showcases/README.md/1', 'a'.repeat(64))).toBeUndefined();
+      // A frame held in memory (build, the library) has nothing on disk to reuse
+      const inMemory = [files[0], { path: 'index.js', content: 'run();' }];
+      expect(getReusableFrameFiles({ ...served, files: inMemory }, 'showcases/README.md/1', 'a'.repeat(64))).toBeUndefined();
     });
 
     it("Gives a showcase frame's URL its kept hash, and refuses to hash files on disk", () => {

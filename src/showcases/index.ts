@@ -108,6 +108,12 @@ export interface ShowcaseFrame {
    */
   hash?: string;
   /**
+   * The whole SHA-256 of the showcase frame's content, of which `hash` is the first 8 digits (see getShowcaseFrameDigest()); buildShowcases() always
+   * sets it, and a later run given this frame as a served one (BuildShowcasesOptions' `servedFrames`) reuses its files on disk when its own frame's
+   * digest is the same (D1326, D1327)
+   */
+  digest?: string;
+  /**
    * POSIX-style paths, relative to the host repository's root, of the files the build read
    */
   reads: string[];
@@ -139,11 +145,11 @@ export function getShowcaseFrameFolder(showcase: Pick<Showcase, 'id' | 'document
 export const HASH_PARAMETER = 'hash';
 
 /**
- * Gets the hash of a showcase frame's content: the SHA-256 of its files, sorted by path, each path and content preceded by its length in bytes
+ * Gets the digest of a showcase frame's content: the SHA-256 of its files, sorted by path, each path and content preceded by its length in bytes
  * @param files Files of the showcase frame, its page with the frame script
- * @returns The first 8 hexadecimal digits of the hash
+ * @returns The hash, in hexadecimal, whole
  */
-export function getShowcaseFrameHash(files: readonly ShowcaseBuildFile[]): string {
+export function getShowcaseFrameDigest(files: readonly ShowcaseBuildFile[]): string {
   const hash = createHash('sha256');
   const encoder = new TextEncoder();
   for (const file of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
@@ -152,7 +158,30 @@ export function getShowcaseFrameHash(files: readonly ShowcaseBuildFile[]): strin
       hash.update(part);
     }
   }
-  return hash.digest('hex').slice(0, 8);
+  return hash.digest('hex');
+}
+
+/**
+ * Gets the hash of a showcase frame's content, its URL's `?hash=`: the first 8 hexadecimal digits of its digest (see getShowcaseFrameDigest())
+ * @param files Files of the showcase frame, its page with the frame script
+ * @returns The first 8 hexadecimal digits of the digest
+ */
+export function getShowcaseFrameHash(files: readonly ShowcaseBuildFile[]): string {
+  return getShowcaseFrameDigest(files).slice(0, 8);
+}
+
+/**
+ * Gets the files on disk of a served showcase frame that a showcase frame built again can take instead of writing its own (D1326): the served
+ * frame's, when it has the same folder and digest, and every file of it is on disk
+ * @param served The showcase frame served in that folder, if any
+ * @param folder POSIX-style path of the built showcase frame's folder
+ * @param digest Digest of the built showcase frame's content (see getShowcaseFrameDigest())
+ * @returns The served frame's files, or undefined when they can't be taken
+ */
+export function getReusableFrameFiles(served: ShowcaseFrame | undefined, folder: string, digest: string): ShowcaseFrameDiskFile[] | undefined {
+  if (!served || served.folder !== folder || served.digest !== digest || !served.files.length) return undefined;
+  const files = served.files.filter(isShowcaseFrameDiskFile);
+  return files.length === served.files.length ? files : undefined;
 }
 
 /**
@@ -934,6 +963,12 @@ export interface BuildShowcasesOptions {
    */
   framesFolder?: string;
   /**
+   * The showcase frames served before this run (internal, `serve`'s): with `framesFolder`, a showcase frame whose folder and digest equal a served
+   * one's, all of whose files are on disk, takes its files instead of writing its own (see getReusableFrameFiles(), D1326); its folder is the
+   * caller's to keep until it no longer serves them
+   */
+  servedFrames?: ReadonlyMap<string, ShowcaseFrame>;
+  /**
    * Stops the run once aborted (internal, `serve`'s, never given to a showcase adapter): no further showcase is built, a recorded showcase's program
    * in progress is killed (see RunSession's createShowcaseHostCopy()), the showcase adapters are closed and the scratch folder removed, and it rejects
    * with the signal's reason; the showcase build in progress runs to its end (one per build worker)
@@ -1084,6 +1119,7 @@ export async function buildShowcases({
   outDir,
   mermaidDir = getMermaidDir(),
   framesFolder,
+  servedFrames,
   signal,
   workers = configuration.workers ?? 1,
   workerModule = getBuildWorkerModule(),
@@ -1096,6 +1132,7 @@ export async function buildShowcases({
   const checks = new Map<string, string[]>();
   const shownIssues = new Map<string, ShownIssue[]>();
   const frames = new Map<string, ShowcaseFrame>();
+  const servedByFolder = new Map([...(servedFrames?.values() ?? [])].map((frame) => [frame.folder, frame]));
   const recordings = new Map<string, ShowcaseRecording>();
   const absoluteRoot = resolve(root);
   const script = getFrameScript();
@@ -1282,16 +1319,22 @@ export async function buildShowcases({
       );
       // Its hash is of its files as built, so its URL is the same whether they are kept on disk or not
       const frameFolder = getShowcaseFrameFolder(showcase);
-      const hash = getShowcaseFrameHash(scripted);
+      const digest = getShowcaseFrameDigest(scripted);
+      const hash = digest.slice(0, 8);
       let kept: ShowcaseFrameFile[] = scripted;
       if (framesFolder !== undefined) {
+        // A frame served with the same content keeps its files, written by an earlier run (D1326)
+        const reused = getReusableFrameFiles(servedByFolder.get(frameFolder), frameFolder, digest);
         try {
-          kept = await keepFilesOnDisk(framesFolder, frameFolder, scripted);
+          kept = reused ?? (await keepFilesOnDisk(framesFolder, frameFolder, scripted));
         } catch (err) {
           return { checked: rest, frameError: (err as Error).message };
         }
       }
-      return { checked: rest, frame: { folder: frameFolder, page, files: kept, hash, reads: checked.reads, ...(mermaid ? { mermaid } : {}) } };
+      return {
+        checked: rest,
+        frame: { folder: frameFolder, page, files: kept, hash, digest, reads: checked.reads, ...(mermaid ? { mermaid } : {}) },
+      };
     };
 
     /**

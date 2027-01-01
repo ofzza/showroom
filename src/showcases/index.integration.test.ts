@@ -29,20 +29,26 @@ import {
 /**
  * Checks a fixture, then builds its showcases
  * @param name Name of the fixture
- * @param options The run's mode, maps folder and build workers
+ * @param options The run's mode, frames folder, served frames and build workers
  * @returns The outcome of buildShowcases()
  */
-async function _build(name: string, options: Pick<BuildShowcasesOptions, 'mode' | 'framesFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
+async function _build(
+  name: string,
+  options: Pick<BuildShowcasesOptions, 'mode' | 'framesFolder' | 'servedFrames' | 'workers' | 'workerModule' | 'cache'> = {},
+) {
   return _buildAt(join(FIXTURES, name), options);
 }
 
 /**
  * Checks a host repository, then builds its showcases
  * @param root Its root
- * @param options The run's mode, maps folder, build workers and build cache
+ * @param options The run's mode, frames folder, served frames, build workers and build cache
  * @returns The outcome of buildShowcases()
  */
-async function _buildAt(root: string, options: Pick<BuildShowcasesOptions, 'mode' | 'framesFolder' | 'workers' | 'workerModule' | 'cache'> = {}) {
+async function _buildAt(
+  root: string,
+  options: Pick<BuildShowcasesOptions, 'mode' | 'framesFolder' | 'servedFrames' | 'workers' | 'workerModule' | 'cache'> = {},
+) {
   const name = root;
   const { host } = await check(root, { trust: true });
   const { configuration } = await readConfiguration(root);
@@ -234,6 +240,34 @@ describe('showcases (integration)', () => {
       expect([...inMemory.frames.values()].flatMap((frame) => frame.files).some(isShowcaseFrameDiskFile)).toBe(false);
     } finally {
       await scratch.remove();
+    }
+  });
+
+  it("Reuses a served frame's files for a frame built with the same content, writing only a changed showcase's", async () => {
+    // D1326 (.workflow/PLAN-P46-reused-frames.md): serve's next run writes nothing for unchanged frames, whose URLs stay the same
+    const host = await copyFixture('showcase-ts');
+    const scratch = await createScratchFolder();
+    try {
+      const first = await _buildAt(host.path, { mode: 'development', framesFolder: join(scratch.path, 'a') });
+      const again = await _buildAt(host.path, { mode: 'development', framesFolder: join(scratch.path, 'b'), servedFrames: first.frames });
+      expect(existsSync(join(scratch.path, 'b'))).toBe(false);
+      expect([...again.frames.keys()]).toEqual([...first.frames.keys()]);
+      for (const [id, frame] of again.frames) {
+        expect(frame.files).toEqual(first.frames.get(id)!.files);
+        expect(getShowcaseFrameUrl(frame)).toBe(getShowcaseFrameUrl(first.frames.get(id)!));
+      }
+      // A changed showcase's frame is written anew, in the run's own folder; the others still reuse the first run's
+      await appendFile(join(host.path, 'demos', 'linked.ts'), '\n// changed\n');
+      const changed = await _buildAt(host.path, { mode: 'development', framesFolder: join(scratch.path, 'c'), servedFrames: again.frames });
+      const written = [...changed.frames].filter(([, frame]) =>
+        frame.files.some((file) => isShowcaseFrameDiskFile(file) && file.disk.startsWith(join(scratch.path, 'c'))),
+      );
+      expect(written.map(([id]) => id)).toEqual(['README.md#3']);
+      expect(getShowcaseFrameUrl(changed.frames.get('README.md#3')!)).not.toBe(getShowcaseFrameUrl(first.frames.get('README.md#3')!));
+      for (const [id, frame] of changed.frames) if (id !== 'README.md#3') expect(frame.files).toEqual(first.frames.get(id)!.files);
+    } finally {
+      await scratch.remove();
+      await host.remove();
     }
   });
 

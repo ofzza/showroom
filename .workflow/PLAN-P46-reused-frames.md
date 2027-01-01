@@ -1,6 +1,6 @@
 # _`P46`_ Reused showcase frames in `serve`
 
-approved 2027-01-01 (option chosen: "Approve, then implement (Rec.)")
+approved 2027-01-01 (option chosen: "Approve, then implement (Rec.)"); implemented 2027-01-01 (option chosen: "Approve and commit (Rec.)"); `getUnusedFramesFolders()` kept, used by `removeUnusedFrameFiles()`, instead of replaced (step 2)
 
 Picks up _`L26`_ (PLAN.md): a `serve` run writes every showcase frame anew (_`D1203`_ (PLAN-P39-temporary-folders-and-serve-memory.md)), even when it is unchanged. Keeps a served frame's files for a frame built again with the same content, and removes the frame files no served frame refers to after each run. One segment. Not a specification change: `serve` serves the same frames at the same URLs.
 
@@ -8,6 +8,8 @@ Picks up _`L26`_ (PLAN.md): a `serve` run writes every showcase frame anew (_`D1
 
 - Measured 2027-01-01 on a copy of blox (642 showcases; `./.workflow/.temp/bench-blox/REPORT.md`): a cold `serve` wrote 10.1 GB, 3.4 GB of it showcase frames (5.2 MB a showcase in development mode, two thirds of it source maps); one update after a one-line change wrote 3.36 GB in its 16.3 s, though every showcase came from the build cache.
 - Checked 2027-01-01: `serve` keeps a run's frames folder while any served frame's file is in it (`getUnusedFramesFolders()`, _`D1187`_ (PLAN-P39-temporary-folders-and-serve-memory.md)), and runs are one at a time, the served frames swapped whole (_`D1187`_), so the frames served when a run starts stay on disk until after it settles. A frame's `hash` is the first 8 hexadecimal digits of the SHA-256 of its files, sorted by path, each path and content preceded by its length (`getShowcaseFrameHash()`), taken after the frame script is inserted.
+
+- Measured 2027-01-01 on the blox copy, with _`P46`_ and the build cache stored as UTF-8 (`./.workflow/.temp/p46/`): a cold `serve` wrote 6.85 GB (10.1 GB before: 3.4 GB of cache, 3.4 GB of frames); each of two updates after a one-line change wrote nothing, in 8.1 s and 7.9 s (16.3 s before, 12.7 s with the UTF-8 cache alone); the frames folders stayed at 3369 MB after each.
 
 ### Decisions
 

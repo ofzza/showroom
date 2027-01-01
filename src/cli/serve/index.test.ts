@@ -4,12 +4,15 @@
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import ignore from 'ignore';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CheckIssue, CheckResult } from '../check/index.js';
 import type { HostInformation, LinkedFile } from '../../host/index.js';
 import { getShowcaseFrameFolder, type ShowcaseFrame } from '../../showcases/index.js';
 import { getViewName } from '../../markdown/index.js';
+import { createScratchFolder } from '../../testing/index.js';
 import { getShownHostInformation } from '../../vite/index.js';
 import type { ShownHostInformation, ShownIssue } from '../../app/host/index.js';
 import {
@@ -20,6 +23,7 @@ import {
   createHostWatcher,
   createReadyHandler,
   getUnusedFramesFolders,
+  removeUnusedFrameFiles,
   createIgnored,
   getWatchTargets,
   getRestartWarnings,
@@ -450,6 +454,53 @@ describe('cli/serve', () => {
       // A folder whose name starts another's is still told apart
       expect(getUnusedFramesFolders([run1, run2], frames)).toEqual([run1]);
       expect(getUnusedFramesFolders([run1, run2], new Map())).toEqual([run1, run2]);
+    });
+  });
+
+  describe('removeUnusedFrameFiles', () => {
+    // Removing the frame files no served showcase frame refers to after a run (D1328 in .workflow/PLAN-P46-reused-frames.md), in frames folders
+    // written into a scratch folder: a frame reused from an older run's folder keeps its files there, and nothing else of that folder.
+
+    it("Keeps the served frames' files, removes every other file, and a folder with none served whole", async () => {
+      const scratch = await createScratchFolder();
+      try {
+        const [run1, run2, aborted] = ['run-1', 'run-2', 'run-3'].map((name) => join(scratch.path, name));
+        const write = async (folder: string, path: string) => {
+          const file = join(folder, 'showcases', 'README.md', path);
+          await mkdir(join(file, '..'), { recursive: true });
+          await writeFile(file, path);
+          return file;
+        };
+        // The first frame reused from run-1, the second rebuilt in run-2; run-3 aborted
+        const reused = [await write(run1, '1/index.html'), await write(run1, '1/assets/index.js')];
+        await write(run1, '2/index.html');
+        const rebuilt = await write(run2, '2/index.html');
+        await write(aborted, '1/index.html');
+        const frames = new Map<string, ShowcaseFrame>([
+          [
+            'README.md#1',
+            {
+              folder: 'showcases/README.md/1',
+              page: 'index.html',
+              files: reused.map((disk, i) => ({ path: ['index.html', 'assets/index.js'][i], disk })),
+              reads: [],
+            },
+          ],
+          ['README.md#2', { folder: 'showcases/README.md/2', page: 'index.html', files: [{ path: 'index.html', disk: rebuilt }], reads: [] }],
+        ]);
+        expect(await removeUnusedFrameFiles([run1, run2, aborted], frames)).toEqual([aborted]);
+        expect(existsSync(aborted)).toBe(false);
+        const files = async (folder: string) =>
+          (await readdir(folder, { recursive: true, withFileTypes: true }))
+            .filter((entry) => entry.isFile())
+            .map((entry) => join(entry.parentPath, entry.name));
+        expect((await files(run1)).sort()).toEqual([...reused].sort());
+        expect(await files(run2)).toEqual([rebuilt]);
+        // A folder that is gone already is no error
+        expect(await removeUnusedFrameFiles([join(scratch.path, 'run-gone')], new Map())).toEqual([join(scratch.path, 'run-gone')]);
+      } finally {
+        await scratch.remove();
+      }
     });
   });
 

@@ -6,7 +6,7 @@
  * dynamic `import()`, so library users and `showroom check` never load Vite, and not re-exported.
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Ignore } from 'ignore';
 import { createServer, type ViteDevServer } from 'vite';
@@ -541,6 +541,33 @@ export function getUnusedFramesFolders(folders: Iterable<string>, frames: Readon
   return [...folders].filter((folder) => !disk.some((path) => path.startsWith(`${folder}${sep}`)));
 }
 
+/**
+ * Removes every file of showcase frames' folders (see BuildShowcasesOptions' `framesFolder`) that no showcase frame served refers to (D1328): a
+ * folder none of whose files is served whole (see getUnusedFramesFolders()), and from the others each file that isn't served, so a frame a later
+ * run reused keeps its files, and its folder nothing else (D1326); what an aborted or failed run wrote goes too. Never rejects: what can't be
+ * removed is left.
+ * @param folders Absolute paths of the folders made so far, and not removed
+ * @param frames The showcase frames served
+ * @returns The folders removed whole
+ */
+export async function removeUnusedFrameFiles(folders: Iterable<string>, frames: ReadonlyMap<string, ShowcaseFrame>): Promise<string[]> {
+  const list = [...folders];
+  const unused = getUnusedFramesFolders(list, frames);
+  const served = new Set([...frames.values()].flatMap(({ files }) => files.filter(isShowcaseFrameDiskFile).map((file) => file.disk)));
+  const remove = (path: string, recursive = false) => rm(path, { recursive, force: true, maxRetries: 3 }).catch(() => undefined);
+  await Promise.all(
+    list.map(async (folder) => {
+      if (unused.includes(folder)) return remove(folder, true);
+      const entries = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        const path = join(entry.parentPath, entry.name);
+        if (entry.isFile() && !served.has(path)) await remove(path);
+      }
+    }),
+  );
+  return unused;
+}
+
 // #endregion
 
 // #region Serve
@@ -738,13 +765,15 @@ export async function serve({
   // `finally` below removes it (D1182)
   const session = createRunSession({ passEnv });
   const cacheDir = await session.getOwnFolder('vite');
-  // Each run's showcase frames go into a folder of their own, removed once no showcase frame served refers to it (D1187)
+  // Each run's showcase frames go into a folder of their own, a frame built with a served one's content reusing its files (D1326); after each run,
+  // the files no showcase frame served refers to are removed, and a folder with none served whole (D1187, D1328)
   const framesFolders = new Set<string>();
+  let served: ReadonlyMap<string, ShowcaseFrame> | undefined;
   const settle = (frames: ReadonlyMap<string, ShowcaseFrame>) => {
-    for (const folder of getUnusedFramesFolders(framesFolders, frames)) {
-      framesFolders.delete(folder);
-      void rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
-    }
+    served = frames;
+    const folders = [...framesFolders];
+    for (const folder of getUnusedFramesFolders(folders, frames)) framesFolders.delete(folder);
+    void removeUnusedFrameFiles(folders, frames);
   };
   const build = async (host: HostInformation, signal?: AbortSignal) => {
     // An aborted run makes nothing; a frames folder made is registered before anything throws, so the run's settling removes it
@@ -755,6 +784,7 @@ export async function serve({
       trust: trusted,
       session,
       framesFolder,
+      servedFrames: served,
       outDir,
       mermaidDir,
       signal,
