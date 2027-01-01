@@ -175,7 +175,7 @@ export interface CachedBuildResult {
 /**
  * Version of the entries' format, in every key, so a `showroom` writing them differently never reads an older one
  */
-const _FORMAT = 2;
+const _FORMAT = 3;
 
 /**
  * Names of the lockfiles in the key, in every folder from a documentation file's up to the file system's root
@@ -335,7 +335,7 @@ export function getOwnToolVersions(): Record<string, string | null> {
 
 /**
  * Represents the head of an entry of the build cache, as stored: an entry's file holds its length (4 bytes, big-endian), the head, then the checked
- * build result, each serialized with `node:v8`, so a lookup reads the head alone, and the result (with its source maps, in development mode) is read
+ * build result (its texts as UTF-8 bytes, _StoredResult), each serialized with `node:v8`, so a lookup reads the head alone, and the result (with its source maps, in development mode) is read
  * only when it is used
  */
 interface _EntryHead {
@@ -347,6 +347,66 @@ interface _EntryHead {
    * The files the build read, each with the hash of its content then (null for a missing one): relative to the root, POSIX-style, or absolute
    */
   reads: [string, string | null][];
+}
+
+/**
+ * Represents a file of a checked build result, as an entry of the build cache stores it: a text as its UTF-8 bytes, as `node:v8` would store it as
+ * UTF-16, two bytes a character, once it holds a character outside Latin-1 (most bundles and source maps do: on blox, a development cache of 3.3 GB
+ * of files took 6.7 GB); a text that isn't well-formed (a lone surrogate) stays a string, as UTF-8 can't hold it
+ */
+interface _StoredFile {
+  /**
+   * POSIX-style path of the file, relative to the showcase frame's folder
+   */
+  path: string;
+  /**
+   * Its content: bytes, a text's UTF-8 bytes, or a text that isn't well-formed
+   */
+  content: string | Uint8Array;
+  /**
+   * Whether its bytes are a text's
+   */
+  text: boolean;
+}
+
+/**
+ * Represents a checked build result, as an entry of the build cache stores it, its texts as UTF-8 bytes
+ */
+interface _StoredResult extends Omit<CachedBuildResult, 'files'> {
+  files: _StoredFile[];
+}
+
+/**
+ * Turns a checked build result into what an entry stores, each well-formed text as its UTF-8 bytes
+ * @param result The checked build result
+ * @returns What the entry stores
+ */
+function _toStoredResult(result: CachedBuildResult): _StoredResult {
+  const encoder = new TextEncoder();
+  return {
+    ...result,
+    files: result.files.map(({ path, content }) =>
+      typeof content === 'string' && content.isWellFormed() ? { path, content: encoder.encode(content), text: true } : { path, content, text: false },
+    ),
+  };
+}
+
+/**
+ * Turns what an entry stores back into the checked build result: its texts decoded (a byte order mark kept), its bytes a plain Uint8Array
+ * @param stored What the entry stores
+ * @returns The checked build result
+ */
+function _fromStoredResult(stored: _StoredResult): CachedBuildResult {
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  return {
+    ...stored,
+    files: stored.files.map(({ path, content, text }) => {
+      if (typeof content === 'string') return { path, content };
+      // node:v8 gives a Buffer back, a Uint8Array of its own prototype
+      const bytes = new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
+      return { path, content: text ? decoder.decode(bytes) : bytes };
+    }),
+  };
 }
 
 /**
@@ -571,12 +631,7 @@ export function createBuildCache({ root, mode, virtualFiles, cacheFolder }: Buil
         const content = await readFile(getEntryPath(key));
         const length = content.readUInt32BE(0);
         if ((deserialize(content.subarray(4, 4 + length)) as _EntryHead).key !== key) return undefined;
-        const result = deserialize(content.subarray(4 + length)) as CachedBuildResult;
-        const files = result.files.map(({ path: filePath, content: fileContent }) => ({
-          path: filePath,
-          content: typeof fileContent === 'string' ? fileContent : new Uint8Array(fileContent.buffer, fileContent.byteOffset, fileContent.byteLength),
-        }));
-        return { ...result, files };
+        return _fromStoredResult(deserialize(content.subarray(4 + length)) as _StoredResult);
       } catch (_err) {
         return undefined;
       }
@@ -601,7 +656,7 @@ export function createBuildCache({ root, mode, virtualFiles, cacheFolder }: Buil
         await mkdir(folder, { recursive: true });
         await writeRoot();
         const temporary = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-        await writeFile(temporary, Buffer.concat([length, head, serialize(result)]));
+        await writeFile(temporary, Buffer.concat([length, head, serialize(_toStoredResult(result))]));
         try {
           await rename(temporary, path);
         } catch (err) {

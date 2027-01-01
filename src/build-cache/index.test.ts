@@ -3,7 +3,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type { ShowcaseBuildRequest } from '../adapters/showcase/index.js';
@@ -295,6 +295,29 @@ describe('build-cache', () => {
       const loaded = await run.load(hit);
       expect(loaded).toEqual(_result());
       expect(Object.getPrototypeOf(loaded!.files[1].content)).toBe(Uint8Array.prototype);
+    });
+
+    it('Stores texts as UTF-8 bytes, loading them back whole: characters outside Latin-1, a byte order mark, a lone surrogate', async () => {
+      // node:v8 stores a string holding any character outside Latin-1 as UTF-16: blox's development cache took 6.7 GB for 3.3 GB of files
+      const text = 'ɵɵdefineComponent… → ❤ 😀 '.repeat(10000);
+      const files = [
+        { path: 'index.html', content: text },
+        { path: 'bom.js', content: '\uFEFFconst a = 1;' },
+        { path: 'lone.js', content: 'const a = "\uD83D";' },
+        { path: 'a.bin', content: new Uint8Array([0xef, 0xbb, 0xbf, 0xff]) },
+      ];
+      const run = await create();
+      await run.store(await run.lookup(_request(root)), _result({ files }));
+      const folder = join(getBuildCacheFolder(root, cacheFolder), 'production');
+      const [name] = await readdir(folder);
+      const { size } = await stat(join(folder, name));
+      const utf8 = Buffer.byteLength(text);
+      expect(size).toBeGreaterThan(utf8);
+      expect(size).toBeLessThan(utf8 * 1.1);
+      const again = await create();
+      const loaded = await again.load(await again.lookup(_request(root)));
+      expect(loaded).toEqual(_result({ files }));
+      expect(Object.getPrototypeOf(loaded!.files[3].content)).toBe(Uint8Array.prototype);
     });
 
     it("Looks up by an entry's head alone, loading its result only when asked, and none from an entry removed since", async () => {
