@@ -396,6 +396,7 @@ None (_`D61`_).
 - _`P44`_ Embedded pages (approved and implemented 2026-12-29): _`S25`_ (SPEC-S25-embedded-pages.md), a documentation file embedding another with a link titled `embed`, shown in its place; one segment. [See Embedded pages](./PLAN-P44-embedded-pages.md)
 - _`P45`_ Narrow breakpoint (approved and implemented 2026-12-30): _`S26`_ (SPEC-S26-narrow-breakpoint.md), `styling.contentMinWidth` and the Narrow layout's breakpoint derived from it; one segment. [See Narrow breakpoint](./PLAN-P45-narrow-breakpoint.md)
 - _`P46`_ Reused showcase frames in `serve` (approved and implemented 2027-01-01): picks up _`L26`_, a `serve` run keeping a served frame's files for a frame built with the same content; one segment. [See Reused showcase frames in `serve`](./PLAN-P46-reused-frames.md)
+- _`P47`_ Waiting out bursts of changes in `serve` (approved and implemented 2027-01-01): the wait before a run doubling with each change that aborts one, up to 5 s, so an install rewriting the host's packages doesn't keep restarting runs; one segment. [See Waiting out bursts of changes in `serve`](./PLAN-P47-change-bursts.md)
 
 ## Known open issues
 

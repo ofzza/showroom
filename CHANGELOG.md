@@ -8,6 +8,7 @@ All notable changes to `@ofzza/showroom`, by version as published to npm. This p
 
 - The build cache takes about half the disk space, and half the writes: its entries store texts as UTF-8, where most showcases' bundles and source maps were stored as UTF-16 (on a host of 642 showcases, a development cache of 6.7 GB is now about 3.3 GB). Entries written by earlier versions are no longer used, and are pruned.
 - `serve` writes only the showcase frames that changed: a showcase built again with the same content keeps its frame's files from an earlier run, where every run used to write every frame anew (on a host of 642 showcases, 3.4 GB after a one-line change). Its URL is unchanged.
+- `serve` waits longer for changes to stop while they keep restarting its run: each restart doubles the wait, from 100 ms up to 5 s, and a run that ends sets it back. Something writing to the host repository for a while, such as an `npm install` rebuilding the host's packages, no longer keeps starting runs, which loaded the machine until the install ended. The terminal says how long it waits (`Changed again: restarting once changes stop for 1.6 s…`).
 
 ## 0.1.0-beta.8 (2026-12-30)
 

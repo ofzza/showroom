@@ -18,6 +18,7 @@ import type { ShownHostInformation, ShownIssue } from '../../app/host/index.js';
 import {
   ISSUES_EVENT,
   READY_EVENT,
+  MAX_WATCH_DELAY,
   RUN_EVENT,
   SHOWCASES_EVENT,
   createHostWatcher,
@@ -733,6 +734,43 @@ describe('cli/serve', () => {
       expect(record.reloads).toBe(1);
     });
 
+    it('Waits twice as long after each change that aborts a run, up to its longest wait, and as long as before once a run ends', async () => {
+      // D1330, D1333 (.workflow/PLAN-P47-change-bursts.md): an install rewriting the host's packages for a while kept restarting runs on blox
+      vi.useFakeTimers();
+      const { build, signals, release } = _waitingBuild();
+      const { watcher, record } = _watcher(await _initial(_host('first', [], 1)), [{ passed: true, trusted: true, host: _host('second', [], 1), issues: [] }], {
+        build,
+        delay: 1500,
+      });
+      void watcher.update();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(signals).toHaveLength(1);
+      // Each aborting change doubles the wait: 3 s, then 5 s at most
+      expect(MAX_WATCH_DELAY).toBe(5000);
+      for (const [index, wait] of [3000, 5000, 5000].entries()) {
+        watcher.notify();
+        expect(record.stdout.split('\n').at(-2)).toBe(`Changed again: restarting once changes stop for ${wait / 1000} s…`);
+        // A change while waiting, with no run to abort, starts the same wait again, never a longer one
+        await vi.advanceTimersByTimeAsync(1000);
+        watcher.notify();
+        await vi.advanceTimersByTimeAsync(wait - 1);
+        expect(signals).toHaveLength(index + 1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signals).toHaveLength(index + 2);
+      }
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(record.reloads).toBe(1);
+      // The run ended unaborted: the next one waits the delay, and the next abort doubles it from there
+      watcher.notify();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(signals).toHaveLength(5);
+      watcher.notify();
+      expect(record.stdout.split('\n').at(-2)).toBe('Changed again: restarting once changes stop for 3 s…');
+      expect(record.stdout.match(/Changed again/g)).toHaveLength(4);
+      await watcher.close();
+    });
+
     it('Checks again after a run that changes interrupted', async () => {
       // A change during a running check could be missed by it, so one more run follows
       let finish: () => void = () => undefined;
@@ -860,7 +898,7 @@ describe('cli/serve', () => {
       expect(watcher.isRunning()).toBe(false);
       expect(record.runs).toEqual([true, false]);
       expect(record.order).toEqual([RUN_EVENT, RUN_EVENT, 'reload']);
-      expect(record.stdout).toMatch(/^Updating after a change…\nChanged again: restarting…\nUpdated in \d+\.\d s\.\n$/);
+      expect(record.stdout).toMatch(/^Updating after a change…\nChanged again: restarting once changes stop for 40 ms…\nUpdated in \d+\.\d s\.\n$/);
     });
 
     it('Ends a run after a failed check too, and keeps one in progress while a direct update waits for it', async () => {

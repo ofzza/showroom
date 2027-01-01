@@ -245,7 +245,8 @@ export interface HostWatcherOptions {
    */
   output: CliOutput;
   /**
-   * Time to wait after the last change before checking again, in milliseconds
+   * Time to wait after the last change before checking again, in milliseconds; doubled with each change that aborts a run, up to MAX_WATCH_DELAY,
+   * and set back once a run ends without being aborted
    */
   delay?: number;
   /**
@@ -277,7 +278,8 @@ export interface HostWatcherOptions {
 export interface HostWatcher {
   /**
    * Notifies the watcher of a change: aborts the run in progress at once, if any (it changes nothing, and stops before its next showcase's build),
-   * and reruns once changes stop for the delay, and the aborted run has stopped
+   * and reruns once changes stop for the wait (the delay, doubled with each change that aborts a run, up to MAX_WATCH_DELAY, and set back once a run
+   * ends unaborted), and the aborted run has stopped
    */
   notify: () => void;
   /**
@@ -321,6 +323,21 @@ export interface HostWatcher {
  * Default time to wait after the last change before checking again, in milliseconds
  */
 export const DEFAULT_WATCH_DELAY = 100;
+
+/**
+ * Longest time to wait after the last change before checking again, in milliseconds: the wait doubles with each change that aborts a run, up to it
+ * (D1330, D1336), so something writing to the host repository for a while (an install rebuilding the host's packages) doesn't keep restarting runs
+ */
+export const MAX_WATCH_DELAY = 5000;
+
+/**
+ * Formats a wait for the terminal: in milliseconds below a second, else in seconds
+ * @param wait The wait, in milliseconds
+ * @returns The wait, e.g. `200 ms`, `1.6 s` or `5 s`
+ */
+function _formatWait(wait: number): string {
+  return wait < 1000 ? `${wait} ms` : `${Number((wait / 1000).toFixed(1))} s`;
+}
 
 /**
  * Runs the first build of `serve`, or a later one: builds the showcases of a passed check, and gets the state to serve. The files to watch are the
@@ -373,6 +390,8 @@ export async function runBuild(
  */
 export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
   const delay = options.delay ?? DEFAULT_WATCH_DELAY;
+  // The wait after the last change, growing while changes keep aborting runs (D1330)
+  let wait = delay;
   let state = options.initial;
   let matcher = options.matcher;
   let written = formatIssues(state.issues);
@@ -468,6 +487,8 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
           controller = current;
           try {
             await run(current.signal);
+            // A run that ends unaborted sets the wait back
+            if (!current.signal.aborted) wait = delay;
           } catch (err) {
             // An aborted run settles as one that changed nothing
             if (!current.signal.aborted) throw err;
@@ -489,15 +510,17 @@ export function createHostWatcher(options: HostWatcherOptions): HostWatcher {
     notify: () => {
       if (closed) return;
       // The run in progress may have read the host repository before this change: it stops, and the next run starts after the delay
+      // Each abort doubles the wait, so a burst of changes waits longer and longer before the next run (D1330, D1333)
       if (controller && !controller.signal.aborted) {
         controller.abort();
-        options.output.stdout('Changed again: restarting…\n');
+        wait = Math.max(delay, Math.min(wait * 2, MAX_WATCH_DELAY));
+        options.output.stdout(`Changed again: restarting once changes stop for ${_formatWait(wait)}…\n`);
       }
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
         void update().catch((err: Error) => options.output.stderr(`error: ${escapeControlCharacters(err.message, true)}\n`));
-      }, delay);
+      }, wait);
     },
     update,
     getHost: () => state.host,
